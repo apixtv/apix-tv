@@ -2,9 +2,9 @@ import com.codingfeline.buildkonfig.compiler.FieldSpec
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    alias(libs.plugins.kotlin.multiplatform)
-    alias(libs.plugins.android.multiplatform.library)
-    alias(libs.plugins.buildkonfig)
+    id("org.jetbrains.kotlin.multiplatform")
+    id("com.android.kotlin.multiplatform.library")
+    id("com.codingfeline.buildkonfig")
 }
 
 kotlin {
@@ -16,10 +16,7 @@ kotlin {
     }
     jvm()
     compilerOptions {
-        freeCompilerArgs.addAll(
-            "-Xexpect-actual-classes",
-            "-Xannotation-default-target=param-property"
-        )
+        freeCompilerArgs.add("-Xexpect-actual-classes")
     }
     sourceSets {
         all {
