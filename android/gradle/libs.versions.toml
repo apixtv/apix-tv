@@ -1,52 +1,51 @@
 # https://docs.gradle.org/current/userguide/plugins.html#sec:version_catalog_plugin_application
 # https://docs.gradle.org/current/userguide/dependency_versions.html#sec:strict-version
 [versions]
-activityKtx = "1.13.0"
+activityKtx = "1.8.2"
 androidGradlePlugin = "8.2.2"
 animeDb = "1.0.2"
-annotation = "1.10.0"
-appcompat = "1.7.1"
-biometric = "1.4.0-alpha07"
-buildkonfigGradlePlugin = "0.15.1"
-coil = { strictly = "3.3.0" } # Later versions require jvmTarget 11 or later
+annotation = "1.7.1"
+appcompat = "1.6.1"
+biometric = "1.1.0"
+buildkonfigGradlePlugin = "0.21.2"
+coil = { strictly = "3.0.0-alpha04" } # Later versions require jvmTarget 11 or later
 colorpicker = "6b46b49"
 conscryptAndroid = { strictly = "2.5.2" } # 2.5.3 crashes everything
-constraintlayout = "2.2.1"
-coreKtx = "1.18.0"
-cryptography = "0.6.0"
+constraintlayout = "2.1.4"
+coreKtx = "1.12.0"
+cryptography = "0.3.1"
 desugar_jdk_libs_nio = "2.1.5"
 dokkaGradlePlugin = "2.2.0"
 espressoCore = "3.7.0"
-fragmentKtx = "1.8.9"
+fragmentKtx = "1.6.2"
 instancioCore = "5.6.0"
 jacksonModuleKotlin = { strictly = "2.13.1" } # Later versions don't support minSdk <26 (Crashes on Android TV's and FireSticks)
 json = "20260522"
-jsoup = "1.22.1"
+jsoup = "1.17.2"
 junit = "4.13.2"
 junitKtx = "1.3.0"
 junitVersion = "1.3.0"
 juniversalchardet = "2.5.0"
 kotlinGradlePlugin = "1.9.22"
-kotlinxAtomicfu = "0.33.0"
-kotlinxCollectionsImmutable = "0.4.0"
-kotlinxCoroutinesCore = "1.11.0"
-kotlinxDatetime = "0.8.0"
-kotlinxSerializationJson = "1.11.0"
+kotlinxAtomicfu = "1.9.23"
+kotlinxCollectionsImmutable = "0.3.7"
+kotlinxCoroutinesCore = "1.7.3"
+kotlinxDatetime = "0.5.0"
+kotlinxSerializationJson = "1.6.3"
 ksoup = "0.2.6"
-ktor = "3.5.0"
-lifecycleKtx = "2.10.0"
-material = "1.14.0"
-media3 = "1.2.0"
-navigationKtx = "2.9.8"
+ktor = "2.3.7"
+lifecycleKtx = "2.7.0"
+material = "1.11.0"
+media3 = "1.9.3"
+navigationKtx = "2.7.7"
 newpipeextractor = "v0.26.3"
-nextlibMedia3 = "1.9.3-0.12.0"
 nicehttp = "0.4.18"
 overlappingpanels = "0.1.5"
 paletteKtx = "1.0.0"
 preferenceKtx = "1.2.1"
 previewseekbarMedia3 = "1.1.1.0"
 qrcodeKotlin = "4.5.0"
-rhino = { strictly = "1.8.1" } # Requires minSdk 26 or later beginning at version 1.9.0
+rhino = { strictly = "1.7.14" } # Requires minSdk 26 or later beginning at version 1.9.0
 safefile = "0.0.8"
 shimmer = "0.5.0"
 tmdbJava = "2.13.0"
@@ -59,8 +58,8 @@ zipline = "1.27.0"
 jvmTarget = "1.8"
 jdkToolchain = "17"
 minSdk = "23"
-compileSdk = "35"
-targetSdk = "35"
+compileSdk = "36"
+targetSdk = "36"
 
 versionCode = "68"
 versionName = "4.7.0"
@@ -117,8 +116,6 @@ media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
 navigation-fragment-ktx = { module = "androidx.navigation:navigation-fragment-ktx", version.ref = "navigationKtx" }
 navigation-ui-ktx = { module = "androidx.navigation:navigation-ui-ktx", version.ref = "navigationKtx" }
 newpipeextractor = { module = "com.github.teamnewpipe:NewPipeExtractor", version.ref = "newpipeextractor" }
-nextlib-media3ext = { module = "io.github.anilbeesetti:nextlib-media3ext", version.ref = "nextlibMedia3" }
-nextlib-mediainfo = { module = "io.github.anilbeesetti:nextlib-mediainfo", version.ref = "nextlibMedia3" }
 nicehttp = { module = "com.github.Blatzar:NiceHttp", version.ref = "nicehttp" }
 overlappingpanels = { module = "com.github.discord:OverlappingPanels", version.ref = "overlappingpanels" }
 palette-ktx = { module = "androidx.palette:palette-ktx", version.ref = "paletteKtx" }
