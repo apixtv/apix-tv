@@ -9,17 +9,20 @@ plugins {
 
 kotlin {
     androidTarget {
-        namespace = "com.lagradost.api"
-        compileSdk = 35
-        defaultConfig {
-            minSdk = 23
+        compilations.all {
+            compilerOptions.configure {
+                jvmTarget.set(JvmTarget.JVM_1_8)
+            }
         }
-        compilerOptions { jvmTarget.set(JvmTarget.JVM_1_8) }
+        publishLibraryVariants("debug", "release")
     }
+    
     jvm()
+    
     compilerOptions {
         freeCompilerArgs.add("-Xexpect-actual-classes")
     }
+    
     sourceSets {
         all {
             languageSettings {
