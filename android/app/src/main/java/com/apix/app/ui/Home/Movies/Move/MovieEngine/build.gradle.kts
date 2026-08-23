@@ -14,9 +14,11 @@ android {
         "../Core/Shared",
         "../Core/CoreLibraryCompat/src/main/java"
     )
-    compileSdk = 35
+    // Unified with :app
+    compileSdk = 36
     defaultConfig {
-        minSdk = 23
+        minSdk = 24
+        targetSdk = 35
         consumerProguardFiles("consumer-rules.pro")
         buildConfigField("long", "BUILD_DATE", "${System.currentTimeMillis()}L")
         buildConfigField("String", "SIMKL_CLIENT_ID", "\"${System.getenv("SIMKL_CLIENT_ID") ?: ""}\"")
