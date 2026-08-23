@@ -8,10 +8,12 @@ plugins {
 }
 
 kotlin {
-    android {
+    androidTarget {
         namespace = "com.lagradost.api"
         compileSdk = 35
-        minSdk = 23
+        defaultConfig {
+            minSdk = 23
+        }
         compilerOptions { jvmTarget.set(JvmTarget.JVM_1_8) }
     }
     jvm()
@@ -47,6 +49,14 @@ kotlin {
         }
         androidMain { dependsOn(jvmCommonMain) }
         jvmMain { dependsOn(jvmCommonMain) }
+    }
+}
+
+android {
+    namespace = "com.lagradost.api"
+    compileSdk = 35
+    defaultConfig {
+        minSdk = 23
     }
 }
 
