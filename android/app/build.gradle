@@ -84,6 +84,9 @@ android {
         }
     }
 
+    // The embedded Movies engine is a separate Gradle library module located
+    // inside the Home/Movies/Move tree. Exclude its source tree from :app so
+    // the Player/Plug classes are compiled exactly once.
     sourceSets {
         main.java.exclude 'com/apix/app/ui/Home/Movies/Move/**'
     }
@@ -112,14 +115,16 @@ android {
         buildConfig true
     }
 
-    // Kotlin 2.x Compose compiler is supplied by org.jetbrains.kotlin.plugin.compose.
-    // Do not pin the project to the legacy Kotlin 1.x compiler extension.
+    composeOptions {
+        kotlinCompilerExtensionVersion = "1.5.14"
+    }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    // Kotlin 2.0+ compilerOptions DSL
     kotlin {
         compilerOptions {
             jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
@@ -132,7 +137,7 @@ android {
 }
 
 dependencies {
-    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.0.21"
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.0.20"
 
     implementation 'androidx.compose.ui:ui:1.6.1'
     implementation 'androidx.compose.ui:ui-graphics:1.6.1'
@@ -165,6 +170,7 @@ dependencies {
     implementation 'com.google.android.gms:play-services-ads:23.0.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'com.google.code.gson:gson:2.10.1'
+    // Embedded local HTTP server for the on-device IPTV proxy (manifest rewriting).
     implementation 'org.nanohttpd:nanohttpd:2.3.1'
     implementation 'androidx.leanback:leanback:1.0.0'
     implementation 'androidx.compose.material3:material3-window-size-class'
