@@ -11,11 +11,10 @@ import androidx.media3.exoplayer.text.TextRenderer
 /**
  * Host-compatible renderer factory.
  *
- * The original Movies project used NextLib's FFmpeg renderer factory, but the
- * current APiX host uses Kotlin 1.9.22. The current NextLib artifact pulls a
- * Kotlin 2.x runtime, so referencing it directly makes the Movies module
- * incompatible with the host toolchain. This class preserves the player API
- * and the subtitle-renderer fix while relying only on stock Media3.
+ * The original Movies project used NextLib's FFmpeg renderer factory. APiX now
+ * uses Kotlin 2.0.21 and a shared Media3 1.9.3 stack, so the embedded Movies
+ * engine intentionally does not depend on NextLib. This class preserves the
+ * player API and the subtitle-renderer behavior while relying only on stock Media3.
  */
 @UnstableApi
 class FixedNextRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
