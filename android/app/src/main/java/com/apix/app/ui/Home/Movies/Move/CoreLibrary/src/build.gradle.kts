@@ -11,18 +11,22 @@ kotlin {
     androidTarget {
         compilations.all {
             compilerOptions.configure {
-                jvmTarget.set(JvmTarget.JVM_1_8)
+                jvmTarget.set(JvmTarget.JVM_17)
             }
         }
         publishLibraryVariants("debug", "release")
     }
-    
-    jvm()
-    
+
+    jvm {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
     compilerOptions {
         freeCompilerArgs.add("-Xexpect-actual-classes")
     }
-    
+
     sourceSets {
         all {
             languageSettings {
@@ -57,7 +61,6 @@ kotlin {
 
 android {
     namespace = "com.lagradost.api"
-    // Unified with :app
     compileSdk = 36
     defaultConfig {
         minSdk = 24
