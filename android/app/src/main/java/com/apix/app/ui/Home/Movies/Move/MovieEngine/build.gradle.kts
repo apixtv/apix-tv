@@ -18,8 +18,8 @@ android {
             )
         }
     }
-    
-    compileSdk = 35
+
+    compileSdk = 36
     defaultConfig {
         minSdk = 23
         consumerProguardFiles("consumer-rules.pro")
@@ -38,12 +38,12 @@ android {
         buildConfigField("String", "FLAVOR", "\"stable\"")
         buildConfigField("int", "VERSION_CODE", "68")
     }
-    buildFeatures { buildConfig = true; viewBinding = true; compose = true }
-    
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.8"
+    buildFeatures {
+        buildConfig = true
+        viewBinding = true
+        compose = true
     }
-    
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -69,18 +69,10 @@ dependencies {
     implementation(libs.bundles.coil)
     implementation(libs.bundles.media3)
     implementation(libs.video)
-    implementation(libs.bundles.nextlib)
     implementation(libs.anime.db)
     implementation(libs.colorpicker)
     implementation(libs.newpipeextractor)
     implementation(libs.juniversalchardet)
-    implementation("androidx.activity:activity-compose:1.8.2")
-    implementation("androidx.compose.ui:ui:1.5.4")
-    implementation("androidx.compose.ui:ui-tooling-preview:1.5.4")
-    implementation("androidx.compose.foundation:foundation:1.5.4")
-    implementation("androidx.compose.material3:material3:1.1.2")
-    implementation("androidx.compose.material:material-icons-core:1.5.4")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.6.2")
     implementation(libs.shimmer)
     implementation(libs.palette.ktx)
     implementation(libs.tvprovider)
