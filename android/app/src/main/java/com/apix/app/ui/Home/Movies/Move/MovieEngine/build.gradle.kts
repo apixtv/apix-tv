@@ -2,7 +2,6 @@ plugins {
     alias(libs.plugins.android.library)
     id("org.jetbrains.kotlin.android")
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.kotlin.compose)
 }
 
 android {
@@ -20,7 +19,8 @@ android {
         }
     }
 
-    compileSdk = 36
+    // Movies adapts to the original APiX host instead of changing the host.
+    compileSdk = 34
     defaultConfig {
         minSdk = 23
         consumerProguardFiles("consumer-rules.pro")
@@ -45,12 +45,17 @@ android {
         compose = true
     }
 
+    composeOptions {
+        // Kotlin 1.9.22 host baseline uses the legacy Compose compiler extension.
+        kotlinCompilerExtensionVersion = "1.5.10"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
         isCoreLibraryDesugaringEnabled = true
     }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packagingOptions { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 
 dependencies {
