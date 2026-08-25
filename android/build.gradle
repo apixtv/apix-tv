@@ -1,190 +1,23 @@
-plugins {
-    id 'com.android.application'
-    id 'org.jetbrains.kotlin.android' version '2.0.21'
-    id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21'
-}
-
-apply plugin: 'kotlin-kapt'
-
-android {
-    namespace 'com.apix.app'
-    compileSdk 36
-
-    defaultConfig {
-        applicationId "com.apix.app"
-        minSdk 24
-        targetSdk 35
-        versionCode 2
-        versionName "1.8"
-
-        // حل خطأ DataProcessor.kt المفقود في السجلات
-        buildConfigField "String", "X_DP_K", "\"7a3f8b9d4e2c1a5f6b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a\""
-
-        def envFile = rootProject.file("../.env")
-        def envProps = new Properties()
-        if (envFile.exists()) {
-            envFile.withInputStream { stream -> envProps.load(stream) }
-        }
-        def cleanEnv = { value ->
-            value == null ? null : value.toString().trim().replaceAll('^"|"$', '')
-        }
-
-        def cloudUrl = System.getenv("CLOUD_URL")
-                    ?: cleanEnv(envProps.getProperty("VITE_SUPABASE_URL")) ?: ""
-        def cloudKey = System.getenv("CLOUD_ANON_KEY")
-                    ?: cleanEnv(envProps.getProperty("VITE_SUPABASE_PUBLISHABLE_KEY")) ?: ""
-        def encKey   = System.getenv("ENCRYPTION_SECRET_KEY")
-                    ?: "0000000000000000000000000000000000000000000000000000000000000000"
-        def hmacSec  = System.getenv("APP_API_HMAC_SECRET")
-                    ?: "default_hmac_secret_32bytes_here!"
-        def keySalt  = System.getenv("INTERNAL_KEY_SALT")
-                    ?: "default_salt_value_16b"
-        def extKey   = System.getenv("EXTERNAL_PANEL_DECRYPTION_KEY")
-                     ?: "7a3f8b9d4e2c1a5f6b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a"
-        def sigHash  = System.getenv("SIGNATURE_HASH") ?: "__HASH__"
-        // White-label gateway: when WORKER_URL is provided the app talks ONLY to
-        // the Cloudflare Worker, which hides Supabase. Falls back to direct cloud.
-        def workerUrl = System.getenv("WORKER_URL")
-                    ?: cleanEnv(envProps.getProperty("WORKER_URL")) ?: ""
-        // Optional SSL pinning: comma-separated base64 SHA-256 SPKI pins for the
-        // Worker host. Empty = pinning disabled (network_security_config still
-        // blocks user-installed CAs). Injected via CI from the WORKER_PINS secret.
-        def workerPins = System.getenv("WORKER_PINS")
-                    ?: cleanEnv(envProps.getProperty("WORKER_PINS")) ?: ""
-
-        buildConfigField "String", "CLOUD_URL",      "\"${cloudUrl}\""
-        buildConfigField "String", "CLOUD_ANON_KEY", "\"${cloudKey}\""
-        buildConfigField "String", "WORKER_URL",     "\"${workerUrl}\""
-        buildConfigField "String", "WORKER_PINS",    "\"${workerPins}\""
-
-        externalNativeBuild {
-            cmake {
-                cppFlags "-std=c++17"
-                arguments "-DENC_KEY=${encKey}",
-                          "-DHMAC_SECRET=${hmacSec}",
-                          "-DKEY_SALT=${keySalt}",
-                          "-DEXT_KEY=${extKey}",
-                          "-DCLOUD_URL=${cloudUrl}",
-                          "-DCLOUD_ANON_KEY=${cloudKey}",
-                          "-DWORKER_URL=${workerUrl}"
-            }
-        }
-
-        ndk {
-            abiFilters "arm64-v8a", "armeabi-v7a", "x86_64"
-        }
-
-        vectorDrawables { useSupportLibrary true }
+// Top-level build file where you can add configuration options common to all sub-projects/modules.
+buildscript {
+    ext.kotlin_version = '1.9.22'
+    repositories {
+        google()
+        mavenCentral()
     }
-
-    externalNativeBuild {
-        cmake {
-            path "src/main/cpp/CMakeLists.txt"
-            version "3.22.1"
-        }
-    }
-
-    // The embedded Movies engine is a separate Gradle library module located
-    // inside the Home/Movies/Move tree. Exclude its source tree from :app so
-    // the Player/Plug classes are compiled exactly once.
-    sourceSets {
-        main.java.exclude 'com/apix/app/ui/Home/Movies/Move/**'
-    }
-
-    buildTypes {
-        release {
-            externalNativeBuild {
-                cmake { arguments "-DAPIX_RELEASE_BUILD=1" }
-            }
-            minifyEnabled true
-            shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
-                          'proguard-rules.pro'
-        }
-        debug {
-            externalNativeBuild {
-                cmake { arguments "-DAPIX_RELEASE_BUILD=0" }
-            }
-            debuggable true
-        }
-    }
-
-    buildFeatures {
-        compose true
-        viewBinding true
-        buildConfig true
-    }
-
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.14"
-    }
-
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
-
-    // Kotlin 2.0+ compilerOptions DSL
-    kotlin {
-        compilerOptions {
-            jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
-        }
-    }
-
-    packaging {
-        resources { excludes += '/META-INF/{AL2.0,LGPL2.1}' }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.2.0'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
     }
 }
 
-dependencies {
-    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.0.20"
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
 
-    implementation 'androidx.compose.ui:ui:1.6.1'
-    implementation 'androidx.compose.ui:ui-graphics:1.6.1'
-    implementation 'androidx.compose.ui:ui-tooling-preview:1.6.1'
-    implementation 'androidx.compose.material3:material3:1.2.0'
-    implementation 'androidx.compose.material:material-icons-core:1.6.1'
-    implementation 'androidx.compose.foundation:foundation:1.6.1'
-    implementation 'androidx.compose.runtime:runtime-livedata:1.6.1'
-    implementation 'androidx.activity:activity-compose:1.8.2'
-    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0'
-    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.7.0'
-    implementation 'androidx.navigation:navigation-compose:2.7.7'
-
-    implementation 'androidx.appcompat:appcompat:1.6.1'
-    implementation 'androidx.core:core-ktx:1.12.0'
-    implementation 'com.google.android.material:material:1.11.0'
-    implementation 'io.coil-kt:coil-compose:2.5.0'
-    implementation 'androidx.security:security-crypto:1.1.0-alpha06'
-    implementation 'androidx.work:work-runtime-ktx:2.9.0'
-    implementation 'androidx.preference:preference-ktx:1.2.1'
-    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
-
-    implementation 'androidx.media3:media3-exoplayer:1.9.3'
-    implementation 'androidx.media3:media3-ui:1.9.3'
-    implementation 'androidx.media3:media3-exoplayer-hls:1.9.3'
-    implementation 'androidx.media3:media3-exoplayer-dash:1.9.3'
-    implementation 'androidx.media3:media3-exoplayer-rtsp:1.9.3'
-    implementation 'androidx.media3:media3-datasource-okhttp:1.9.3'
-
-    implementation 'com.google.android.gms:play-services-ads:23.0.0'
-    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
-    implementation 'com.google.code.gson:gson:2.10.1'
-    // Embedded local HTTP server for the on-device IPTV proxy (manifest rewriting).
-    implementation 'org.nanohttpd:nanohttpd:2.3.1'
-    implementation 'androidx.leanback:leanback:1.0.0'
-    implementation 'androidx.compose.material3:material3-window-size-class'
-
-    def room_version = "2.6.1"
-    implementation "androidx.room:room-runtime:$room_version"
-    implementation "androidx.room:room-ktx:$room_version"
-    kapt "androidx.room:room-compiler:$room_version"
-
-    implementation "net.zetetic:android-database-sqlcipher:4.5.4"
-    implementation "androidx.sqlite:sqlite-ktx:2.4.0"
-    implementation project(':movies')
-    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
-
-    debugImplementation 'androidx.compose.ui:ui-tooling'
-    debugImplementation 'androidx.compose.ui:ui-test-manifest'
+tasks.register('clean', Delete) {
+    delete rootProject.buildDir
 }
