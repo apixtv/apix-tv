@@ -1,16 +1,17 @@
-# https://docs.gradle.org/current/userguide/plugins.html#sec:version_catalog_plugin_application
-# https://docs.gradle.org/current/userguide/dependency_versions.html#sec:strict-version
+# APiX host-compatible catalog retained for the embedded Movies modules.
+# Host baseline restored from the pre-Movies project: Kotlin 1.9.22, AGP 8.2.0,
+# Media3 1.2.1, compile/target SDK 34, JVM 17.
 [versions]
 activityKtx = "1.8.2"
-androidGradlePlugin = "8.7.3"
+androidGradlePlugin = "8.2.0"
 animeDb = "1.0.2"
 annotation = "1.7.1"
 appcompat = "1.6.1"
 biometric = "1.1.0"
 buildkonfigGradlePlugin = "0.21.2"
-coil = { strictly = "3.0.0-alpha04" } # Later versions require jvmTarget 11 or later
+coil = { strictly = "3.0.0-alpha04" }
 colorpicker = "6b46b49"
-conscryptAndroid = { strictly = "2.5.2" } # 2.5.3 crashes everything
+conscryptAndroid = { strictly = "2.5.2" }
 constraintlayout = "2.1.4"
 coreKtx = "1.12.0"
 cryptography = "0.3.1"
@@ -19,14 +20,14 @@ dokkaGradlePlugin = "2.2.0"
 espressoCore = "3.7.0"
 fragmentKtx = "1.6.2"
 instancioCore = "5.6.0"
-jacksonModuleKotlin = { strictly = "2.13.1" } # Later versions don't support minSdk <26 (Crashes on Android TV's and FireSticks)
+jacksonModuleKotlin = { strictly = "2.13.1" }
 json = "20260522"
 jsoup = "1.17.2"
 junit = "4.13.2"
 junitKtx = "1.3.0"
 junitVersion = "1.3.0"
 juniversalchardet = "2.5.0"
-kotlinGradlePlugin = "2.0.21"
+kotlinGradlePlugin = "1.9.22"
 kotlinxAtomicfu = "0.27.0"
 kotlinxCollectionsImmutable = "0.3.7"
 kotlinxCoroutinesCore = "1.7.3"
@@ -36,7 +37,7 @@ ksoup = "0.2.6"
 ktor = "2.3.7"
 lifecycleKtx = "2.7.0"
 material = "1.11.0"
-media3 = "1.9.3"
+media3 = "1.2.1"
 navigationKtx = "2.7.7"
 newpipeextractor = "v0.26.3"
 nicehttp = "0.4.18"
@@ -45,7 +46,7 @@ paletteKtx = "1.0.0"
 preferenceKtx = "1.2.1"
 previewseekbarMedia3 = "1.1.1.0"
 qrcodeKotlin = "4.5.0"
-rhino = { strictly = "1.7.14" } # Requires minSdk 26 or later beginning at version 1.9.0
+rhino = { strictly = "1.7.14" }
 safefile = "0.0.8"
 shimmer = "0.5.0"
 tmdbJava = "2.13.0"
@@ -55,12 +56,11 @@ video = "1.0.0"
 workRuntimeKtx = "2.11.2"
 zipline = "1.27.0"
 
-jvmTarget = "1.8"
+jvmTarget = "17"
 jdkToolchain = "17"
 minSdk = "23"
-compileSdk = "36"
-targetSdk = "36"
-
+compileSdk = "34"
+targetSdk = "34"
 versionCode = "68"
 versionName = "4.7.0"
 
@@ -105,7 +105,7 @@ lifecycle-viewmodel-ktx = { module = "androidx.lifecycle:lifecycle-viewmodel-ktx
 material = { module = "com.google.android.material:material", version.ref = "material" }
 media3-cast = { module = "androidx.media3:media3-cast", version.ref = "media3" }
 media3-common = { module = "androidx.media3:media3-common", version.ref = "media3" }
-media3-container  = { module = "androidx.media3:media3-container", version.ref = "media3" }
+media3-container = { module = "androidx.media3:media3-container", version.ref = "media3" }
 media3-datasource-cronet = { group = "androidx.media3", name = "media3-datasource-cronet", version.ref = "media3" }
 media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "media3" }
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
@@ -139,10 +139,9 @@ android-lint = { id = "com.android.lint", version.ref = "androidGradlePlugin" }
 android-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "androidGradlePlugin" }
 buildkonfig = { id = "com.codingfeline.buildkonfig", version.ref = "buildkonfigGradlePlugin" }
 dokka = { id = "org.jetbrains.dokka", version.ref = "dokkaGradlePlugin" }
-kotlin-jvm = { id = "org.jetbrains.kotlin.jvm" , version.ref = "kotlinGradlePlugin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlinGradlePlugin" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlinGradlePlugin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlinGradlePlugin" }
-kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlinGradlePlugin" }
 
 [bundles]
 coil = ["coil", "coil-network-okhttp", "coil-compose"]
