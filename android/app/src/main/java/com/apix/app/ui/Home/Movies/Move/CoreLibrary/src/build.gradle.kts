@@ -1,9 +1,8 @@
 import com.codingfeline.buildkonfig.compiler.FieldSpec
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.0.21"
+    alias(libs.plugins.kotlin.serialization)
     id("com.android.library")
     alias(libs.plugins.buildkonfig)
 }
@@ -11,21 +10,21 @@ plugins {
 kotlin {
     androidTarget {
         compilations.all {
-            compilerOptions.configure {
-                jvmTarget.set(JvmTarget.JVM_17)
+            kotlinOptions {
+                jvmTarget = "17"
+                freeCompilerArgs = freeCompilerArgs + "-Xexpect-actual-classes"
             }
         }
         publishLibraryVariants("debug", "release")
     }
 
     jvm {
-        compilerOptions {
-            jvmTarget.set(JvmTarget.JVM_17)
+        compilations.all {
+            kotlinOptions {
+                jvmTarget = "17"
+                freeCompilerArgs = freeCompilerArgs + "-Xexpect-actual-classes"
+            }
         }
-    }
-
-    compilerOptions {
-        freeCompilerArgs.add("-Xexpect-actual-classes")
     }
 
     sourceSets {
@@ -35,28 +34,40 @@ kotlin {
                 optIn("com.lagradost.cloudstream3.Prerelease")
             }
         }
-        commonMain.dependencies {
-            implementation(libs.annotation)
-            implementation(libs.jackson.module.kotlin)
-            implementation(libs.jsoup)
-            implementation(libs.kotlinx.atomicfu)
-            implementation(libs.kotlinx.coroutines.core)
-            implementation(libs.kotlinx.datetime)
-            implementation(libs.kotlinx.serialization.json)
-            implementation(libs.ksoup)
-            implementation(libs.ktor.http)
-            implementation(libs.nicehttp)
-            implementation(libs.rhino)
-            implementation(libs.tmdb.java)
-            implementation(libs.bundles.cryptography)
-            implementation("me.xdrop:fuzzywuzzy:1.4.0")
+
+        val commonMain by getting {
+            dependencies {
+                implementation(libs.annotation)
+                implementation(libs.jackson.module.kotlin)
+                implementation(libs.jsoup)
+                implementation(libs.kotlinx.atomicfu)
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.datetime)
+                implementation(libs.kotlinx.serialization.json)
+                implementation(libs.ksoup)
+                implementation(libs.ktor.http)
+                implementation(libs.nicehttp)
+                implementation(libs.rhino)
+                implementation(libs.tmdb.java)
+                implementation(libs.bundles.cryptography)
+                implementation("me.xdrop:fuzzywuzzy:1.4.0")
+            }
         }
+
         val jvmCommonMain by creating {
-            dependsOn(commonMain.get())
-            dependencies { implementation(libs.newpipeextractor) }
+            dependsOn(commonMain)
+            dependencies {
+                implementation(libs.newpipeextractor)
+            }
         }
-        androidMain { dependsOn(jvmCommonMain) }
-        jvmMain { dependsOn(jvmCommonMain) }
+
+        val androidMain by getting {
+            dependsOn(jvmCommonMain)
+        }
+
+        val jvmMain by getting {
+            dependsOn(jvmCommonMain)
+        }
     }
 }
 
@@ -64,8 +75,11 @@ android {
     namespace = "com.lagradost.api"
     compileSdk = 34
     defaultConfig {
-        minSdk = 24
-        targetSdk = 34
+        minSdk = 23
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 }
 
