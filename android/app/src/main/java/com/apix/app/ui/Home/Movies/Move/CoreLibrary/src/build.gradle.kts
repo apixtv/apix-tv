@@ -61,10 +61,10 @@ kotlin {
 
 android {
     namespace = "com.lagradost.api"
-    compileSdk = 36
+    compileSdk = 34
     defaultConfig {
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 34
     }
 }
 
