@@ -2,11 +2,8 @@ import com.codingfeline.buildkonfig.compiler.FieldSpec
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    // Kotlin Gradle plugin 1.9.22 is already supplied by the APiX host
-    // buildscript classpath. Do not request a second version through the
-    // version-catalog alias; Gradle cannot compare a plugin already on the
-    // classpath with the requested version and reports an unknown version.
-    id("org.jetbrains.kotlin.multiplatform")
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.kotlin.serialization)
     id("com.android.library")
     alias(libs.plugins.buildkonfig)
 }
