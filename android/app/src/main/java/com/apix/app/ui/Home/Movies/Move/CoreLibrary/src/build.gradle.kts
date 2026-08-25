@@ -2,10 +2,11 @@ import com.codingfeline.buildkonfig.compiler.FieldSpec
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    // Use the pre-Android-KMP-plugin model because the APiX host is restored to
-    // AGP 8.2.0. Kotlin 1.9.22 KMP supports an Android target through the
-    // standard Android library plugin.
-    alias(libs.plugins.kotlin.multiplatform)
+    // Kotlin Gradle plugin 1.9.22 is already supplied by the APiX host
+    // buildscript classpath. Do not request a second version through the
+    // version-catalog alias; Gradle cannot compare a plugin already on the
+    // classpath with the requested version and reports an unknown version.
+    id("org.jetbrains.kotlin.multiplatform")
     id("com.android.library")
     alias(libs.plugins.buildkonfig)
 }
