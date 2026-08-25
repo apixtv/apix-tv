@@ -1,7 +1,7 @@
 plugins {
-    alias(libs.plugins.android.library)
+    id("com.android.library")
     id("org.jetbrains.kotlin.android")
-    alias(libs.plugins.kotlin.serialization)
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 android {
@@ -19,7 +19,6 @@ android {
         }
     }
 
-    // Movies adapts to the original APiX host instead of changing the host.
     compileSdk = 34
     defaultConfig {
         minSdk = 23
@@ -46,7 +45,6 @@ android {
     }
 
     composeOptions {
-        // Kotlin 1.9.22 host baseline uses the legacy Compose compiler extension.
         kotlinCompilerExtensionVersion = "1.5.10"
     }
 
