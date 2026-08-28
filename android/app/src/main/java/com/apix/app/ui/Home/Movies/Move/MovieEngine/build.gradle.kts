@@ -78,7 +78,10 @@ dependencies {
     implementation(libs.preference.ktx)
     implementation(libs.material)
     implementation(libs.constraintlayout)
-    implementation(libs.bundles.coil)
+    // Coil 2.x includes OkHttp networking in the core artifact. The separate
+    // coil-network-okhttp artifact only exists in Coil 3.x.
+    implementation(libs.coil)
+    implementation(libs.coil.compose)
     implementation(libs.bundles.media3)
     implementation(libs.video)
     implementation(libs.anime.db)
@@ -105,4 +108,3 @@ dependencies {
     implementation(libs.work.runtime.ktx)
     implementation(libs.nicehttp)
 }
-

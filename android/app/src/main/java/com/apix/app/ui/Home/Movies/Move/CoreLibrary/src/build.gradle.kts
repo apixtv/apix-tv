@@ -54,6 +54,9 @@ dependencies {
     implementation(libs.nicehttp)
     implementation(libs.rhino)
     implementation(libs.tmdb.java)
-    implementation(libs.bundles.cryptography)
+    // Keep the 0.3.1 API used by the imported extractors, but select its
+    // concrete JVM/Android provider; provider-optimal starts at 0.5.0.
+    implementation(libs.cryptography.core)
+    implementation("dev.whyoleg.cryptography:cryptography-provider-jdk:0.3.1")
     implementation("me.xdrop:fuzzywuzzy:1.4.0")
 }
