@@ -8,7 +8,7 @@ annotation = "1.7.1"
 appcompat = "1.6.1"
 biometric = "1.1.0"
 buildkonfigGradlePlugin = "0.21.2"
-coil = "2.5.0"
+coil = "3.3.0" # Coil 3 is required by the movies engine image loader
 colorpicker = "6b46b49"
 conscryptAndroid = "2.5.2"
 constraintlayout = "2.1.4"
@@ -72,9 +72,9 @@ anime-db = { module = "com.github.recloudstream:anime-db", version.ref = "animeD
 annotation = { module = "androidx.annotation:annotation", version.ref = "annotation" }
 appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
-coil = { module = "io.coil-kt:coil", version.ref = "coil" }
-coil-network-okhttp = { module = "io.coil-kt:coil-network-okhttp", version.ref = "coil" }
-coil-compose = { module = "io.coil-kt:coil-compose", version.ref = "coil" }
+coil = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
+coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
+coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 colorpicker = { module = "com.github.recloudstream:color-picker-android", version.ref = "colorpicker" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }

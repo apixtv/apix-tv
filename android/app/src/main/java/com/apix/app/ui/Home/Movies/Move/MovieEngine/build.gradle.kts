@@ -78,9 +78,9 @@ dependencies {
     implementation(libs.preference.ktx)
     implementation(libs.material)
     implementation(libs.constraintlayout)
-    // Coil 2.x includes OkHttp networking in the core artifact. The separate
-    // coil-network-okhttp artifact only exists in Coil 3.x.
+    // Coil 3.x: the engine image loader (ImageModuleCoil) uses the coil3 API.
     implementation(libs.coil)
+    implementation(libs.coil.network.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.bundles.media3)
     implementation(libs.video)
