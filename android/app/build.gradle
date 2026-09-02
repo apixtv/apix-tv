@@ -7,7 +7,10 @@ apply plugin: 'kotlin-kapt'
 
 android {
     namespace 'com.apix.app'
-    compileSdk 34
+    // Compile against the SDK the movies engine's transitive Compose / Media
+    // libraries require. minSdk / targetSdk are kept where the app has always
+    // shipped to avoid altering install eligibility or runtime behaviour.
+    compileSdk 35
 
     defaultConfig {
         applicationId "com.apix.app"
@@ -114,12 +117,15 @@ android {
     }
 
     composeOptions {
-        kotlinCompilerExtensionVersion '1.5.10'
+        // Matches Kotlin 1.9.24 (see libs.versions.toml composeCompiler).
+        kotlinCompilerExtensionVersion '1.5.14'
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+        // Required because :movies depends on core library desugaring.
+        coreLibraryDesugaringEnabled true
     }
 
     kotlinOptions { jvmTarget = '17' }
@@ -132,7 +138,9 @@ android {
 dependencies {
     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
 
-    def composeBom = platform('androidx.compose:compose-bom:2024.02.00')
+    // Kept in sync with libs.versions.toml (composeBom) so :app and :movies
+    // resolve the same Compose artifact versions.
+    def composeBom = platform('androidx.compose:compose-bom:2024.09.00')
     implementation composeBom
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.ui:ui-graphics'

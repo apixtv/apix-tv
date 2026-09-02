@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.lagradost.api"
-    compileSdk = 34
+    compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
         minSdk = 23
