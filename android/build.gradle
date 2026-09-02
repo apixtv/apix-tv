@@ -1,12 +1,12 @@
-// Top-level build file where you can add configuration options common to all sub-projects/modules.
+// Top-level build file — single source of truth for the Android toolchain.
 buildscript {
-    ext.kotlin_version = '1.9.22'
+    ext.kotlin_version = '1.9.24'
     repositories {
         google()
         mavenCentral()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.2.0'
+        classpath 'com.android.tools.build:gradle:8.5.2'
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
     }
 }
@@ -15,6 +15,21 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+    }
+
+    // Force one Kotlin stdlib across every module. Some transitive engine
+    // libraries (anime-db, zipline) publish against Kotlin 2.x metadata; the
+    // host toolchain is 1.9.x. Downgrading transitively resolved stdlib
+    // versions prevents "compiled with newer Kotlin" warnings from becoming
+    // fatal AAR metadata failures.
+    configurations.configureEach {
+        resolutionStrategy {
+            force "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
+            force "org.jetbrains.kotlin:kotlin-stdlib-jdk7:$kotlin_version"
+            force "org.jetbrains.kotlin:kotlin-stdlib-jdk8:$kotlin_version"
+            force "org.jetbrains.kotlin:kotlin-stdlib-common:$kotlin_version"
+            force 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3'
+        }
     }
 }
 

@@ -19,7 +19,7 @@ android {
         }
     }
 
-    compileSdk = 34
+    compileSdk = libs.versions.compileSdk.get().toInt()
     defaultConfig {
         minSdk = 23
         consumerProguardFiles("consumer-rules.pro")
@@ -102,7 +102,8 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     implementation(libs.conscrypt.android)
     implementation(libs.jackson.module.kotlin)
-    implementation(libs.zipline)
+    // zipline dependency removed — no engine source imports app.cash.zipline
+    // and it transitively forces Kotlin 2.x / compileSdk 35 metadata.
     implementation("me.xdrop:fuzzywuzzy:1.4.0")
     implementation(libs.torrentserver)
     implementation(libs.work.runtime.ktx)
