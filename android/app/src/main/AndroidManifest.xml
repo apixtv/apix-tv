@@ -121,15 +121,18 @@
         <!-- Kill Screen removed: bans are now enforced silently (wipe + close). -->
 
 
-        <!-- FileProvider -->
+        <!-- FileProvider. tools:replace resolves the merge with :movies FileProvider,
+             which declares a different authority + paths resource under the same class. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updateprovider"
             android:exported="false"
-            android:grantUriPermissions="true">
+            android:grantUriPermissions="true"
+            tools:replace="android:authorities">
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_provider_paths" />
+                android:resource="@xml/file_provider_paths"
+                tools:replace="android:resource" />
         </provider>
 
         <activity
