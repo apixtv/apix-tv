@@ -154,7 +154,7 @@
                     android:elevation="10dp"
                     android:tooltipText="@string/result_search_tooltip"
                     android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/search_icon"
+                    android:src="@android:drawable/ic_menu_search"
                     android:layout_gravity="end|center_vertical"
                     android:contentDescription="@string/result_open_in_browser"
                     app:tint="?attr/textColor" />
