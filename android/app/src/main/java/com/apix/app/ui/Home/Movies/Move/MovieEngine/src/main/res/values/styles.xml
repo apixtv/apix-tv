@@ -98,9 +98,9 @@
         <item name="textColor">@color/chip_color_text</item>
         <item name="android:textColor">@color/chip_color_text</item>
         <item name="checkedIconTint">@color/chip_color_text</item>
-        <item name="fontFamily">@font/google_sans</item>
+        <item name="fontFamily">sans-serif</item>
         <item name="chipIconTint">@color/chip_color_text</item>
-        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:tag">@string/tv_no_focus_tag</item>
         <item name="chipMinTouchTargetSize">0dp</item>
         <item name="checkedIconVisible">false</item>
@@ -432,10 +432,10 @@
     </style>
 
     <style name="AppSearchViewStyle" parent="Theme.MaterialComponents.NoActionBar">
-        <item name="android:searchIcon">@drawable/search_icon</item>
+        <item name="android:searchIcon">@android:drawable/ic_menu_search</item>
         <item name="android:queryHint">@string/search_hint</item>
         <item name="android:background">@color/transparent</item>
-        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">sans-serif</item>
         <item name="closeIcon">@drawable/ic_baseline_close_24</item>
     </style>
 
@@ -476,19 +476,19 @@
     </style>
 
     <style name="AppTextViewStyle" parent="android:Widget.TextView">
-        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
 
     <style name="AppButtonStyle" parent="android:Widget.Holo.Button">
-        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
 
     <style name="AppEditStyle" parent="android:Widget.EditText">
-        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
 
     <style name="AppMaterialButtonStyle" parent="Widget.MaterialComponents.Button">
-        <item name="android:fontFamily">@font/google_sans</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
 
     <style name="Theme.Widget.Tabs" parent="Widget.MaterialComponents.TabLayout.Colored">

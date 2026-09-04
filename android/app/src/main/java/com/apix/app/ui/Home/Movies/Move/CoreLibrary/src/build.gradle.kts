@@ -36,8 +36,11 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
-        freeCompilerArgs += listOf("-Xmulti-platform")
+        // Some engine dependencies (NiceHttp / OkHttp 5.x) publish Kotlin 2.2+
+        // metadata. The host toolchain is Kotlin 1.9.x, so allow reading them.
+        freeCompilerArgs += listOf("-Xmulti-platform", "-Xskip-metadata-version-check")
     }
+
 }
 
 dependencies {
