@@ -36,9 +36,7 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
-        // Some engine dependencies (NiceHttp / OkHttp 5.x) publish Kotlin 2.2+
-        // metadata. The host toolchain is Kotlin 1.9.x, so allow reading them.
-        freeCompilerArgs += listOf("-Xmulti-platform", "-Xskip-metadata-version-check")
+        freeCompilerArgs += listOf("-Xmulti-platform")
     }
 
 }
@@ -57,9 +55,7 @@ dependencies {
     implementation(libs.nicehttp)
     implementation(libs.rhino)
     implementation(libs.tmdb.java)
-    // Keep the 0.3.1 API used by the imported extractors, but select its
-    // concrete JVM/Android provider; provider-optimal starts at 0.5.0.
     implementation(libs.cryptography.core)
-    implementation("dev.whyoleg.cryptography:cryptography-provider-jdk:0.3.1")
+    implementation(libs.cryptography.provider.optimal)
     implementation("me.xdrop:fuzzywuzzy:1.4.0")
 }

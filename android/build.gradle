@@ -1,13 +1,14 @@
 // Top-level build file — single source of truth for the Android toolchain.
 buildscript {
-    ext.kotlin_version = '1.9.24'
+    ext.kotlin_version = '2.3.10'
     repositories {
         google()
         mavenCentral()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.5.2'
+        classpath 'com.android.tools.build:gradle:8.7.3'
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
+        classpath "org.jetbrains.kotlin:compose-compiler-gradle-plugin:$kotlin_version"
     }
 }
 
@@ -17,18 +18,15 @@ allprojects {
         mavenCentral()
     }
 
-    // Force one Kotlin stdlib across every module. Some transitive engine
-    // libraries (anime-db, zipline) publish against Kotlin 2.x metadata; the
-    // host toolchain is 1.9.x. Downgrading transitively resolved stdlib
-    // versions prevents "compiled with newer Kotlin" warnings from becoming
-    // fatal AAR metadata failures.
+    // All modules and engine dependencies compile against one Kotlin line.
+    // Do not force Kotlin 2.x libraries down to a 1.x runtime: that was the
+    // source of the metadata and missing-API cascade in the movies engine.
     configurations.configureEach {
         resolutionStrategy {
             force "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
             force "org.jetbrains.kotlin:kotlin-stdlib-jdk7:$kotlin_version"
             force "org.jetbrains.kotlin:kotlin-stdlib-jdk8:$kotlin_version"
             force "org.jetbrains.kotlin:kotlin-stdlib-common:$kotlin_version"
-            force 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3'
         }
     }
 }

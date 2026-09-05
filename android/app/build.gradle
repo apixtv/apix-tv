@@ -1,6 +1,7 @@
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 apply plugin: 'kotlin-kapt'
@@ -114,11 +115,6 @@ android {
         compose true
         viewBinding true
         buildConfig true
-    }
-
-    composeOptions {
-        // Matches Kotlin 1.9.24 (see libs.versions.toml composeCompiler).
-        kotlinCompilerExtensionVersion '1.5.14'
     }
 
     compileOptions {
