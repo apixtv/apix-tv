@@ -71,7 +71,7 @@ class WebViewResolver constructor(
         }
     }
 
-    actual suspend fun resolveUsingWebView(
+    suspend fun resolveUsingWebView(
         url: String,
         referer: String?,
         method: String,
@@ -79,7 +79,7 @@ class WebViewResolver constructor(
     ): Pair<Request?, List<Request>> =
         resolveUsingWebView(url, referer, emptyMap(), method, requestCallBack)
 
-    actual suspend fun resolveUsingWebView(
+    suspend fun resolveUsingWebView(
         url: String,
         referer: String?,
         headers: Map<String, String>,
@@ -98,7 +98,7 @@ class WebViewResolver constructor(
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    actual suspend fun resolveUsingWebView(
+    suspend fun resolveUsingWebView(
         request: Request,
         requestCallBack: (Request) -> Boolean
     ): Pair<Request?, List<Request>> {

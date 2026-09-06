@@ -12,11 +12,11 @@ import org.schabi.newpipe.extractor.stream.StreamType
 
 open class YoutubeExtractor constructor() : ExtractorApi() {
 
-    actual override val mainUrl = "https://www.youtube.com"
-    actual override val name = "YouTube"
-    actual override val requiresReferer = false
+    override val mainUrl = "https://www.youtube.com"
+    override val name = "YouTube"
+    override val requiresReferer = false
 
-    actual override suspend fun getUrl(
+    override suspend fun getUrl(
         url: String,
         referer: String?,
         subtitleCallback: (SubtitleFile) -> Unit,
