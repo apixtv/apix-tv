@@ -41,6 +41,8 @@ kotlin {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         freeCompilerArgs.addAll(
             "-opt-in=com.lagradost.cloudstream3.Prerelease",
+            "-opt-in=com.lagradost.cloudstream3.InternalAPI",
+            "-opt-in=com.lagradost.cloudstream3.UnsafeSSL",
             "-opt-in=kotlin.RequiresOptIn",
             "-opt-in=kotlin.ExperimentalStdlibApi",
             "-opt-in=kotlin.io.encoding.ExperimentalEncodingApi",
