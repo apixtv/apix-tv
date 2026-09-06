@@ -33,14 +33,14 @@ import okhttp3.Response
  * @param scriptCallback will be called with the result from custom js
  * @param timeout close webview after timeout
  * */
-class WebViewResolver constructor(
+class WebViewResolver(
     val interceptUrl: Regex,
-    val additionalUrls: List<Regex>,
-    val userAgent: String?,
-    val useOkhttp: Boolean,
-    val script: String?,
-    val scriptCallback: ((String) -> Unit)?,
-    val timeout: Long
+    val additionalUrls: List<Regex> = emptyList(),
+    val userAgent: String? = USER_AGENT,
+    val useOkhttp: Boolean = true,
+    val script: String? = null,
+    val scriptCallback: ((String) -> Unit)? = null,
+    val timeout: Long = DEFAULT_TIMEOUT
 ) :
     Interceptor {
 
@@ -73,18 +73,10 @@ class WebViewResolver constructor(
 
     suspend fun resolveUsingWebView(
         url: String,
-        referer: String?,
-        method: String,
-        requestCallBack: (Request) -> Boolean,
-    ): Pair<Request?, List<Request>> =
-        resolveUsingWebView(url, referer, emptyMap(), method, requestCallBack)
-
-    suspend fun resolveUsingWebView(
-        url: String,
-        referer: String?,
-        headers: Map<String, String>,
-        method: String,
-        requestCallBack: (Request) -> Boolean,
+        referer: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        method: String = "GET",
+        requestCallBack: (Request) -> Boolean = { false },
     ): Pair<Request?, List<Request>> {
         return try {
             resolveUsingWebView(
@@ -100,7 +92,7 @@ class WebViewResolver constructor(
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun resolveUsingWebView(
         request: Request,
-        requestCallBack: (Request) -> Boolean
+        requestCallBack: (Request) -> Boolean = { false }
     ): Pair<Request?, List<Request>> {
         val url = request.url.toString()
         val headers = request.headers
