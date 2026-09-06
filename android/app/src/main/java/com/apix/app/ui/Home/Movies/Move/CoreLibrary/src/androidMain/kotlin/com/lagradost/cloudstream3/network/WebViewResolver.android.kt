@@ -6,6 +6,7 @@ import android.net.http.SslError
 import android.webkit.*
 import com.lagradost.api.Log
 import com.lagradost.api.getContext
+import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.debugException
 import com.lagradost.cloudstream3.mvvm.logError
@@ -33,20 +34,20 @@ import okhttp3.Response
  * @param scriptCallback will be called with the result from custom js
  * @param timeout close webview after timeout
  * */
-actual class WebViewResolver actual constructor(
+class WebViewResolver(
     val interceptUrl: Regex,
-    val additionalUrls: List<Regex>,
-    val userAgent: String?,
-    val useOkhttp: Boolean,
-    val script: String?,
-    val scriptCallback: ((String) -> Unit)?,
-    val timeout: Long
+    val additionalUrls: List<Regex> = emptyList(),
+    val userAgent: String? = USER_AGENT,
+    val useOkhttp: Boolean = true,
+    val script: String? = null,
+    val scriptCallback: ((String) -> Unit)? = null,
+    val timeout: Long = DEFAULT_TIMEOUT
 ) :
     Interceptor {
 
-    actual companion object {
-        actual var webViewUserAgent: String? = null
-        actual val DEFAULT_TIMEOUT = 60_000L
+    companion object {
+        var webViewUserAgent: String? = null
+        val DEFAULT_TIMEOUT = 60_000L
         private const val TAG = "WebViewResolver"
 
         @JvmName("getWebViewUserAgent1")
@@ -71,20 +72,12 @@ actual class WebViewResolver actual constructor(
         }
     }
 
-    actual suspend fun resolveUsingWebView(
+    suspend fun resolveUsingWebView(
         url: String,
-        referer: String?,
-        method: String,
-        requestCallBack: (Request) -> Boolean,
-    ): Pair<Request?, List<Request>> =
-        resolveUsingWebView(url, referer, emptyMap(), method, requestCallBack)
-
-    actual suspend fun resolveUsingWebView(
-        url: String,
-        referer: String?,
-        headers: Map<String, String>,
-        method: String,
-        requestCallBack: (Request) -> Boolean,
+        referer: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        method: String = "GET",
+        requestCallBack: (Request) -> Boolean = { false },
     ): Pair<Request?, List<Request>> {
         return try {
             resolveUsingWebView(
@@ -98,9 +91,9 @@ actual class WebViewResolver actual constructor(
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    actual suspend fun resolveUsingWebView(
+    suspend fun resolveUsingWebView(
         request: Request,
-        requestCallBack: (Request) -> Boolean
+        requestCallBack: (Request) -> Boolean = { false }
     ): Pair<Request?, List<Request>> {
         val url = request.url.toString()
         val headers = request.headers
