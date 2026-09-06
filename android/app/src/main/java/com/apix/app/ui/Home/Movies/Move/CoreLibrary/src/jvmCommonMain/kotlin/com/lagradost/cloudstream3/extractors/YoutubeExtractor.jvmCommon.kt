@@ -10,7 +10,7 @@ import com.lagradost.cloudstream3.utils.newExtractorLink
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamType
 
-actual open class YoutubeExtractor actual constructor() : ExtractorApi() {
+open class YoutubeExtractor constructor() : ExtractorApi() {
 
     actual override val mainUrl = "https://www.youtube.com"
     actual override val name = "YouTube"

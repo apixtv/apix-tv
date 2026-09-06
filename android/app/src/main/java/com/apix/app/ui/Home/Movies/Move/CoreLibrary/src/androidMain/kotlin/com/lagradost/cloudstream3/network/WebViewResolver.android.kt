@@ -33,7 +33,7 @@ import okhttp3.Response
  * @param scriptCallback will be called with the result from custom js
  * @param timeout close webview after timeout
  * */
-actual class WebViewResolver actual constructor(
+class WebViewResolver constructor(
     val interceptUrl: Regex,
     val additionalUrls: List<Regex>,
     val userAgent: String?,
@@ -44,9 +44,9 @@ actual class WebViewResolver actual constructor(
 ) :
     Interceptor {
 
-    actual companion object {
-        actual var webViewUserAgent: String? = null
-        actual val DEFAULT_TIMEOUT = 60_000L
+    companion object {
+        var webViewUserAgent: String? = null
+        val DEFAULT_TIMEOUT = 60_000L
         private const val TAG = "WebViewResolver"
 
         @JvmName("getWebViewUserAgent1")
