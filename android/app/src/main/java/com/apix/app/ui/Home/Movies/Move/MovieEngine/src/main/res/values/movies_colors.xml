@@ -91,4 +91,5 @@
     <color name="colorPrimaryLavender">#6F55AF</color>
 
     <color name="playIconBackground">#B3000000</color>
+    <color name="searchColorTransparent">#1AFFFFFF</color>
 </resources>
