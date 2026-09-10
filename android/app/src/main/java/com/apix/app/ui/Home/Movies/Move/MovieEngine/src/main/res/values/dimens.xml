@@ -15,4 +15,5 @@
 
     <dimen name="home_poster_progress_size">50dp</dimen>
     <dimen name="continue_watching_progress_size">25dp</dimen>
-    </resources>
+        <dimen name="episode_progress_size">40dp</dimen>
+</resources>
