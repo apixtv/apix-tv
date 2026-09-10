@@ -58,8 +58,8 @@ object DownloadObjects {
         @JsonProperty("apiName") @SerialName("apiName") val apiName: String,
         @JsonProperty("resultId") @SerialName("resultId") val resultId: Int,
         @JsonProperty("resultUrl") @SerialName("resultUrl") val resultUrl: String,
-        @JsonProperty("links") @SerialName("links") val links: List<ExtractorLink>? = null,
-        @JsonProperty("subs") @SerialName("subs") val subs: List<SubtitleData>? = null,
+        @JsonProperty("links") @SerialName("links") val links: List<@kotlinx.serialization.Contextual ExtractorLink>? = null,
+        @JsonProperty("subs") @SerialName("subs") val subs: List<@kotlinx.serialization.Contextual SubtitleData>? = null,
     ) {
         fun toWrapper(): DownloadQueueWrapper {
             return DownloadQueueWrapper(null, this)
@@ -133,7 +133,7 @@ object DownloadObjects {
         @JsonProperty("source") @SerialName("source") val source: String?,
         @JsonProperty("folder") @SerialName("folder") val folder: String?,
         @JsonProperty("ep") @SerialName("ep") val ep: DownloadEpisodeMetadata,
-        @JsonProperty("links") @SerialName("links") val links: List<ExtractorLink>,
+        @JsonProperty("links") @SerialName("links") val links: List<@kotlinx.serialization.Contextual ExtractorLink>,
     )
 
     /** Metadata for a specific episode and how to display it. */
