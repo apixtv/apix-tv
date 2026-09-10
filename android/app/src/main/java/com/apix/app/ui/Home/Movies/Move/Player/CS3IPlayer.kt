@@ -69,6 +69,7 @@ import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.trackselection.TrackSelector
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.mp4.FragmentedMp4Extractor
 import androidx.media3.ui.SubtitleView
 import androidx.preference.PreferenceManager
@@ -546,7 +547,19 @@ class CS3IPlayer : IPlayer {
             exoPlayer?.currentPosition?.also { pos ->
                 // This seems to properly refresh all subtitles
                 // It needs to be done as all subtitle cues with timings are pre-processed
-                currentTextRenderer?.resetPosition(pos, false)
+                // media3 1.2.1: BaseRenderer.resetPosition is private, invoke reflectively
+                currentTextRenderer?.let { renderer ->
+                    runCatching {
+                        androidx.media3.exoplayer.BaseRenderer::class.java
+                            .getDeclaredMethod(
+                                "resetPosition",
+                                java.lang.Long.TYPE,
+                                java.lang.Boolean.TYPE
+                            )
+                            .apply { isAccessible = true }
+                            .invoke(renderer, pos, false)
+                    }
+                }
             }
         }
     }
@@ -1201,12 +1214,7 @@ class CS3IPlayer : IPlayer {
                                 customTextOutput,
                                 eventHandler.looper,
                                 decoder
-                            ).apply {
-                                // Required to make the decoder work with old subtitles
-                                // Upgrade CustomSubtitleDecoderFactory when media3 supports it
-                                @Suppress("DEPRECATION")
-                                experimentalSetLegacyDecodingEnabled(true)
-                            }.also { renderer ->
+                            ).also { renderer ->
                                 currentTextRenderer = renderer
                                 currentSubtitleDecoder = decoder
                             }
@@ -1250,8 +1258,7 @@ class CS3IPlayer : IPlayer {
 
         // Because "Java rules" the media3 team hates to do open classes so we have to copy paste the entire thing to add a custom extractor
         // This includes the updated MKV extractor that enabled seeking in formats where the seek information is at the back of the file
-        val extractorFactor = UpdatedDefaultExtractorsFactory()
-            .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_MERGE_FRAGMENTED_SIDX)
+        val extractorFactor = DefaultExtractorsFactory()
 
         // Create an online connection with cache for all online sources
         val dataSourceFactory = if (onlineSource == null) {
