@@ -835,10 +835,13 @@
         <item name="android:layout_height">@dimen/episode_progress_size</item>
         <item name="indicatorSize">@dimen/episode_progress_size</item>
     </style>
-    <style name="EpisodePlayUnderlayProgress" parent="PlayUnderlayProgress">
+    <style name="EpisodePlayUnderlayProgress">
         <item name="tint">@color/white</item>
         <item name="android:layout_width">40dp</item>
         <item name="android:layout_height">40dp</item>
+        <item name="android:scaleType">center</item>
+        <item name="android:src">@drawable/play_button_transparent</item>
+        <item name="android:layout_gravity">center</item>
         <item name="android:background">@color/playIconBackground</item>
     </style>
     <style name="ExtendedFloatingActionButton">
