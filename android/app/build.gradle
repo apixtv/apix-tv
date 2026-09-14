@@ -200,20 +200,25 @@ dependencies {
 // Explicit task ordering for the movies-library outputs.
 //
 // Gradle 8.x performs strict work validation and can reject implicit access
-// from :app:kaptGenerateStubsReleaseKotlin to generated outputs of
-// :movies-library. The project dependency graph is correct, but these tasks
-// still need an explicit execution dependency.
+// from :app:kaptGenerateStubs to generated outputs of :movies-library. 
+// The project dependency graph is correct, but these tasks still need 
+// an explicit execution dependency.
 // -----------------------------------------------------------------------------
 afterEvaluate {
     tasks.matching {
-        it.name == "kaptGenerateStubsReleaseKotlin"
+        it.name.startsWith("kaptGenerateStubs")
     }.configureEach {
         dependsOn(
                 ":movies-library:syncReleaseLibJars",
                 ":movies-library:compileReleaseLibraryResources",
                 ":movies-library:mergeReleaseResources",
                 ":movies-library:extractProguardFiles",
-                ":movies-library:mergeReleaseJniLibFolders"
+                ":movies-library:mergeReleaseJniLibFolders",
+                ":movies-library:mergeReleaseShaders",
+                ":movies-library:packageReleaseAssets",
+                ":movies-library:copyReleaseJniLibsProjectAndLocalJars",
+                ":movies-library:copyReleaseJniLibsProjectOnly",
+                ":movies-library:generateReleaseLintModel"
         )
     }
 }
