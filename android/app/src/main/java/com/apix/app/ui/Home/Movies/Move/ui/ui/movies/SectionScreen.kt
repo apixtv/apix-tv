@@ -51,7 +51,7 @@ fun SectionScreen(
                 }
                 if (visibleItems.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        LoadMoreButton(state.loadingMore) { onLoadMore(sectionId) }
+                        LoadMoreButton(loading = state.loadingMore, onClick = { onLoadMore(sectionId) })
                     }
                 }
             }
