@@ -27,7 +27,7 @@ fun SettingsScreen(
         AppTopBar(title = "الإعدادات", onBack = onBack)
         Spacer(Modifier.height(6.dp))
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SectionHeader("عام") {}
+            SectionHeader("عام", onMore = {})
             SettingsRow("اللغة", "العربية / English") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistChip(onClick = { onToggleLanguage("ar") }, label = { Text("AR") }, colors = AssistChipDefaults.assistChipColors(containerColor = if (state.language == "ar") ApixGold else ApixSurface, labelColor = if (state.language == "ar") Color.Black else Color.White))
@@ -40,9 +40,11 @@ fun SettingsScreen(
             SettingsRow("تجاوز مزود الخدمة", "تشغيل خاصية التجاوز فقط عند الحاجة") {
                 Switch(checked = state.bypassIsp, onCheckedChange = onToggleBypass, colors = SwitchDefaults.colors(checkedThumbColor = ApixGold, checkedTrackColor = ApixGold.copy(alpha = 0.45f)))
             }
-            SectionHeader("المزامنة") {}
-            SettingsRow("الوركر", if (state.workerStatus.isBlank()) "لم يتم الربط بعد" else state.workerStatus) { TextButton(onClick = onReload) { Text("إعادة تحميل", color = ApixGold) } }
-            Text("يتم جلب)
+            SectionHeader("المزامنة", onMore = {})
+            SettingsRow("الوركر", if (state.workerStatus.isBlank()) "لم يتم الربط بعد" else state.workerStatus) { 
+                TextButton(onClick = onReload) { Text("إعادة تحميل", color = ApixGold) } 
+            }
+            Text("يتم جلب البيانات من الخادم")
         }
         Spacer(Modifier.height(32.dp))
     }
