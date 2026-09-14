@@ -46,7 +46,9 @@ fun SectionScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(visibleItems, key = { it.id }) { item -> PosterCard(item, onClick = { onOpenItem(item.id) }) }
+                items(visibleItems, key = { it.id }) { item -> 
+                    PosterCard(item = item, onClick = { onOpenItem(item.id) }) 
+                }
                 if (visibleItems.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         LoadMoreButton(state.loadingMore) { onLoadMore(sectionId) }
