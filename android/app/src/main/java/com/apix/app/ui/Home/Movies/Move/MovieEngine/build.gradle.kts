@@ -86,6 +86,7 @@ dependencies {
     // Coil 3.x: the engine image loader (ImageModuleCoil) uses the coil3 API.
     implementation(libs.coil)
     implementation(libs.coil.network.okhttp)
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     implementation(libs.coil.compose)
     implementation(libs.bundles.media3)
     implementation(libs.video)

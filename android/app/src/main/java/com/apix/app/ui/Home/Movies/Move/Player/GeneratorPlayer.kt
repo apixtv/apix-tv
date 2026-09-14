@@ -445,7 +445,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             val ctx = context ?: return
             getMediaNotification(ctx).apply {
                 setPlayer(player)
-                mMediaSession?.platformToken?.let {
+                mMediaSession?.sessionCompatToken?.let {
                     setMediaSessionToken(it)
                 }
             }

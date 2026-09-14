@@ -17,6 +17,17 @@ class MainActivity {
         var activityResultLauncher: ActivityResultLauncher<Intent>? = null
         var lastError: String? = null
 
+        /** Reads the crash file written by ExceptionHandler, mirroring CloudStream. */
+        fun setLastError(context: android.content.Context) {
+            if (lastError != null) return
+            val errorFile = context.filesDir.resolve("last_error")
+            lastError = if (errorFile.exists() && errorFile.isFile) {
+                val text = errorFile.readText(java.nio.charset.Charset.defaultCharset())
+                errorFile.delete()
+                text
+            } else null
+        }
+
         val afterPluginsLoadedEvent = Event<Boolean>()
         val afterRepositoryLoadedEvent = Event<Boolean>()
         val bookmarksUpdatedEvent = Event<Boolean>()

@@ -26,6 +26,15 @@ object Globals {
         layoutId = if (isTv) TV else PHONE
     }
 
+    /** Re-detects the current layout for the given context. */
+    fun android.content.Context.updateTv() {
+        val ui = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+        layoutId = if (ui == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature("android.software.leanback") ||
+            packageManager.hasSystemFeature("android.hardware.type.television")
+        ) TV else detectLayout()
+    }
+
     private fun detectLayout(): Int {
         val c = CloudStreamApp.context
         if (c != null) {

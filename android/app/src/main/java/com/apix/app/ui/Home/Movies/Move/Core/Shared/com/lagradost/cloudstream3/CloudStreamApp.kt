@@ -45,12 +45,8 @@ class ExceptionHandler(
 
     override fun uncaughtException(thread: Thread, error: Throwable) {
         try {
-            val threadId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-                thread.threadId()
-            } else {
-                @Suppress("DEPRECATION")
-                thread.id
-            }
+            @Suppress("DEPRECATION")
+            val threadId = thread.id
 
             PrintStream(errorFile).use { ps ->
                 ps.println("Currently loading extension: ${PluginManager.currentlyLoading ?: "none"}")

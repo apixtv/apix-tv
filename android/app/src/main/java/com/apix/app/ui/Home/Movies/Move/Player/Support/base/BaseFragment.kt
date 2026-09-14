@@ -267,11 +267,11 @@ abstract class BaseBottomSheetDialogFragment<T : ViewBinding>(
 abstract class BasePreferenceFragmentCompat() : PreferenceFragmentCompat() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding()
+        com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding(view)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding()
+        view?.let { com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding(it) }
     }
 }
