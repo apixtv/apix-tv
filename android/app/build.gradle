@@ -194,3 +194,26 @@ dependencies {
     debugImplementation 'androidx.compose.ui:ui-tooling'
     debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }
+
+
+// -----------------------------------------------------------------------------
+// Explicit task ordering for the movies-library outputs.
+//
+// Gradle 8.x performs strict work validation and can reject implicit access
+// from :app:kaptGenerateStubsReleaseKotlin to generated outputs of
+// :movies-library. The project dependency graph is correct, but these tasks
+// still need an explicit execution dependency.
+// -----------------------------------------------------------------------------
+afterEvaluate {
+    tasks.matching {
+        it.name == "kaptGenerateStubsReleaseKotlin"
+    }.configureEach {
+        dependsOn(
+                ":movies-library:syncReleaseLibJars",
+                ":movies-library:compileReleaseLibraryResources",
+                ":movies-library:mergeReleaseResources",
+                ":movies-library:extractProguardFiles",
+                ":movies-library:mergeReleaseJniLibFolders"
+        )
+    }
+}
