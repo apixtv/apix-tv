@@ -50,7 +50,7 @@ object DownloadObjects {
     /** General data about the episode and show to start a download from. */
     @Serializable
     data class DownloadQueueItem(
-        @JsonProperty("episode") @SerialName("episode") val episode: ResultEpisode,
+        @JsonProperty("episode") @SerialName("episode") val episode: @kotlinx.serialization.Contextual ResultEpisode,
         @JsonProperty("isMovie") @SerialName("isMovie") val isMovie: Boolean,
         @JsonProperty("resultName") @SerialName("resultName") val resultName: String,
         @JsonProperty("resultType") @SerialName("resultType") val resultType: TvType,
