@@ -9,7 +9,8 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -150,10 +151,11 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         }
     }
 
-    val currentTab = when (route) {
+    val currentRoute = route
+    val currentTab = when (currentRoute) {
         ApixRoute.Home -> ApixTab.HOME
         ApixRoute.Movies -> ApixTab.MOVIES
-        is ApixRoute.Browse -> when (routeSectionKind(state, route.sectionId)) {
+        is ApixRoute.Browse -> when (routeSectionKind(state, currentRoute.sectionId)) {
             ApixKind.MOVIE -> ApixTab.MOVIES
             ApixKind.SERIES -> ApixTab.SERIES
             ApixKind.ANIME -> ApixTab.ANIME
