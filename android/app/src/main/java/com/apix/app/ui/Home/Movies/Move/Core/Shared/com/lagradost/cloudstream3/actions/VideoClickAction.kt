@@ -26,7 +26,7 @@ import java.util.concurrent.FutureTask
 import kotlin.reflect.jvm.jvmName
 
 object VideoClickActionHolder {
-    val allVideoClickActions = atomicListOf(
+    val allVideoClickActions = atomicListOf<VideoClickAction>(
         // In-app playback is handled directly by the Movies UI/Player.
         // Keep only the selection placeholder plus actions contributed by plugins.
         AlwaysAskAction(),
