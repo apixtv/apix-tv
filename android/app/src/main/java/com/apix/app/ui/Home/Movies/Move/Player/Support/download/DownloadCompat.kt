@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.ui.download
 
+const val DOWNLOAD_NAVIGATE_TO = "download_navigate_to"
+
 /** Download UI compatibility layer. Actual episode downloading is disabled for Movies for now. */
 const val DOWNLOAD_ACTION_DOWNLOAD = 1
 const val DOWNLOAD_ACTION_LONG_CLICK = 2
