@@ -65,28 +65,28 @@ fun DashboardScreen(
             }
         }
         Spacer(Modifier.height(8.dp))
-        SectionHeader("أفلام حديثة") { onOpen(ApixRoute.Movies) }
+        SectionHeader("أفلام حديثة", onMore = { onOpen(ApixRoute.Movies) })
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
             items(state.catalog.itemsOf(ApixKind.MOVIE).take(10)) { item ->
                 PosterCard(item = item, onClick = { onOpen(ApixRoute.Detail(item.id)) })
             }
         }
         Spacer(Modifier.height(6.dp))
-        SectionHeader("مسلسلات رائعة") { onOpen(ApixRoute.Series) }
+        SectionHeader("مسلسلات رائعة", onMore = { onOpen(ApixRoute.Series) })
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
             items(state.catalog.itemsOf(ApixKind.SERIES).take(10)) { item ->
                 PosterCard(item = item, onClick = { onOpen(ApixRoute.Detail(item.id)) })
             }
         }
         Spacer(Modifier.height(6.dp))
-        SectionHeader("أنمي مختار") { onOpen(ApixRoute.Anime) }
+        SectionHeader("أنمي مختار", onMore = { onOpen(ApixRoute.Anime) })
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
             items(state.catalog.itemsOf(ApixKind.ANIME).take(10)) { item ->
                 PosterCard(item = item, onClick = { onOpen(ApixRoute.Detail(item.id)) })
             }
         }
         Spacer(Modifier.height(6.dp))
-        SectionHeader("سلاسل الأفلام") { onOpen(ApixRoute.Browse(ApixSectionCategory.MOVIE_COLLECTIONS.key)) }
+        SectionHeader("سلاسل الأفلام", onMore = { onOpen(ApixRoute.Browse(ApixSectionCategory.MOVIE_COLLECTIONS.key)) })
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
             val collections = state.catalog.sectionById(ApixSectionCategory.MOVIE_COLLECTIONS.key)?.items.orEmpty().ifEmpty { state.catalog.itemsOf(ApixKind.MOVIE).take(10) }
             items(collections.take(10)) { item ->
