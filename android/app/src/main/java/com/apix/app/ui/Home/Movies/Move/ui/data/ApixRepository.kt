@@ -23,6 +23,7 @@ import com.lagradost.cloudstream3.plugins.RepositoryManager
 import com.lagradost.cloudstream3.ui.player.PlayerSubtitleHelper
 import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.plugins.support.RepositoryData
+import com.lagradost.cloudstream3.apix.player.ApixLinkPolicy
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -423,7 +424,7 @@ class ApixRepository(private val context: Context) {
                     runCatching {
                         val parsedUrl = RepositoryManager.parseRepoUrl(extension.url) ?: extension.url
                         RepositoryManager.addRepository(
-                            RepositoryData(extension.name.ifBlank { parsedUrl }, parsedUrl)
+                            RepositoryData(name = extension.name.ifBlank { parsedUrl }, url = parsedUrl)
                         )
                     }.onFailure { Log.d(TAG, "repo ${extension.url} failed: ${it.message}") }
                 }
