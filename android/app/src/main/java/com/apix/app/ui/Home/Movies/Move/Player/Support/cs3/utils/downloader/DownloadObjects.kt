@@ -79,7 +79,7 @@ object DownloadObjects {
         @JsonProperty("episode") @SerialName("episode") val episode: Int,
         @JsonProperty("season") @SerialName("season") val season: Int?,
         @JsonProperty("parentId") @SerialName("parentId") val parentId: Int,
-        @JsonProperty("score") @SerialName("score") var score: Score? = null,
+        @JsonProperty("score") @SerialName("score") @kotlinx.serialization.Contextual var score: Score? = null,
         @JsonProperty("description") @SerialName("description") val description: String?,
         @JsonProperty("cacheTime") @SerialName("cacheTime") val cacheTime: Long,
         @JsonProperty("id") @SerialName("id") override val id: Int,
