@@ -218,7 +218,12 @@ afterEvaluate {
                 ":movies-library:packageReleaseAssets",
                 ":movies-library:copyReleaseJniLibsProjectAndLocalJars",
                 ":movies-library:copyReleaseJniLibsProjectOnly",
-                ":movies-library:generateReleaseLintModel"
+                ":movies-library:generateReleaseLintModel",
+                ":movies-library:generateReleaseLintVitalModel",
+                ":movies-library:lintVitalAnalyzeRelease",
+                ":movies:extractProguardFiles",
+                ":movies:mergeReleaseJniLibFolders",
+                ":movies:mergeReleaseShaders"
         )
     }
 }
