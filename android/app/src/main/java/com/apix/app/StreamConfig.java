@@ -63,6 +63,24 @@ public class StreamConfig {
 
     @SerializedName("lockAspectRatio")
     public boolean lockAspectRatio;
+
+    // ===== Unified playback (live + movies/extensions) =====
+
+    /** Sideloaded subtitle tracks (SRT / WebVTT / TTML) coming from extensions. */
+    @SerializedName("subtitleTracks")
+    public List<SubtitleTrack> subtitleTracks;
+
+    /** Resume position in milliseconds (0 = start from beginning). */
+    @SerializedName("startPositionMs")
+    public long startPositionMs;
+
+    /** Stable key used to persist watch progress (movies / episodes). */
+    @SerializedName("progressKey")
+    public String progressKey;
+
+    /** True for VOD content (movies/series) — enables resume + progress saving. */
+    @SerializedName("isVod")
+    public boolean isVod;
     
     public static class Headers {
         @SerializedName("User-Agent")
@@ -86,11 +104,69 @@ public class StreamConfig {
         public String key;
     }
     
+    /**
+     * A playback server (e.g. "DM", "StreamWish"). A server may expose several
+     * quality variants; the server button picks the server, the quality button
+     * picks the variant inside the selected server.
+     */
     public static class Server {
         @SerializedName("name")
         public String name;
         @SerializedName("url")
         public String url;
+        @SerializedName("referer")
+        public String referer;
+        @SerializedName("userAgent")
+        public String userAgent;
+        @SerializedName("headers")
+        public Map<String, String> headers;
+        @SerializedName("variants")
+        public List<Variant> variants;
+
+        public boolean hasVariants() { return variants != null && !variants.isEmpty(); }
+
+        /** Best (first) variant url, falling back to the legacy flat url. */
+        public String bestUrl() {
+            if (hasVariants()) return variants.get(0).url;
+            return url;
+        }
+    }
+
+    /** One quality inside a server (4K / 1080p / 720p ...). */
+    public static class Variant {
+        @SerializedName("name")
+        public String name;
+        @SerializedName("url")
+        public String url;
+        @SerializedName("quality")
+        public int quality;
+        /** "hls" | "dash" | "video" */
+        @SerializedName("type")
+        public String type;
+        @SerializedName("headers")
+        public Map<String, String> headers;
+        @SerializedName("drm")
+        public DrmConfig drm;
+
+        public String label() {
+            if (name != null && !name.isEmpty()) return name;
+            if (quality > 0) return quality + "p";
+            return "Auto";
+        }
+    }
+
+    /** External subtitle track. */
+    public static class SubtitleTrack {
+        @SerializedName("name")
+        public String name;
+        @SerializedName("url")
+        public String url;
+        @SerializedName("language")
+        public String language;
+        @SerializedName("mimeType")
+        public String mimeType;
+        @SerializedName("headers")
+        public Map<String, String> headers;
     }
     
     public static class AudioSource {
@@ -163,6 +239,7 @@ public class StreamConfig {
     }
     
     public boolean hasServers() { return servers != null && !servers.isEmpty(); }
+    public boolean hasSubtitleTracks() { return subtitleTracks != null && !subtitleTracks.isEmpty(); }
     public boolean isNativeAction() { return actionType == null || actionType.isEmpty() || "native".equals(actionType); }
     public boolean isWebViewAction() { return "webview".equals(actionType); }
     public boolean isHybridAction() { return "shaka_web".equals(actionType) || "jw_web".equals(actionType); }
