@@ -91,6 +91,8 @@ android {
     // from :app so Player/Plugins are compiled only by :movies.
     sourceSets {
         main.java.exclude 'com/apix/app/ui/Home/Movies/Move/**'
+        main.java.exclude '**/*.kts'
+        main.java.exclude '**/build/**'
     }
 
     buildTypes {
@@ -252,4 +254,13 @@ gradle.projectsEvaluated {
     }.configureEach { t ->
         movieTasks.each { ts -> t.mustRunAfter(ts) }
     }
+}
+
+// Belt and braces: the movies modules live inside app/src/main/java and ship
+// their own *.gradle.kts scripts + build/ outputs. Kotlin/kapt tasks of :app
+// must never try to compile those.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompileTool).configureEach {
+    exclude '**/*.kts'
+    exclude 'com/apix/app/ui/Home/Movies/Move/**'
+    exclude '**/build/**'
 }
