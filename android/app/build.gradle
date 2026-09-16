@@ -221,9 +221,35 @@ afterEvaluate {
                 ":movies-library:generateReleaseLintModel",
                 ":movies-library:generateReleaseLintVitalModel",
                 ":movies-library:lintVitalAnalyzeRelease",
+                ":movies-library:verifyReleaseResources",
                 ":movies:extractProguardFiles",
                 ":movies:mergeReleaseJniLibFolders",
-                ":movies:mergeReleaseShaders"
+                ":movies:mergeReleaseShaders",
+                ":movies:syncReleaseLibJars",
+                ":movies:compileReleaseLibraryResources",
+                ":movies:mergeReleaseResources",
+                ":movies:verifyReleaseResources",
+                ":movies:packageReleaseAssets",
+                ":movies:copyReleaseJniLibsProjectAndLocalJars",
+                ":movies:copyReleaseJniLibsProjectOnly",
+                ":movies:generateReleaseLintModel",
+                ":movies:generateReleaseLintVitalModel",
+                ":movies:lintVitalAnalyzeRelease"
         )
+    }
+}
+
+// Generic ordering guard: :movies / :movies-library live physically inside
+// app/src/main/java, so their build outputs appear under a source root of
+// :app. Order every :app Kotlin/kapt task after ALL tasks of those modules.
+gradle.projectsEvaluated {
+    def movieTasks = [":movies", ":movies-library"].collect { project(it).tasks }
+    tasks.matching {
+        it.name.startsWith("kapt") ||
+        it.name.startsWith("compile") ||
+        it.name.startsWith("lint") ||
+        it.name.startsWith("generate")
+    }.configureEach { t ->
+        movieTasks.each { ts -> t.mustRunAfter(ts) }
     }
 }
