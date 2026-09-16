@@ -6,12 +6,19 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.Toast;
+import androidx.annotation.OptIn;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.media3.common.C;
+import androidx.media3.common.TrackGroup;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.TrackSelectionParameters;
+import androidx.media3.common.Tracks;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 import com.google.gson.Gson;
@@ -19,7 +26,19 @@ import com.google.gson.Gson;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
+/**
+ * The one and only APiX player: live TV, movies and extension links.
+ *
+ * Live behaviour is unchanged. When the config carries servers/variants,
+ * subtitles or a progress key (movies & extensions), the extra controls and
+ * resume logic light up automatically.
+ */
+@OptIn(markerClass = UnstableApi.class)
 public class PlayerActivity extends AppCompatActivity {
 
     private PlayerView playerView;
@@ -27,6 +46,13 @@ public class PlayerActivity extends AppCompatActivity {
     private ExternalAudioMixer audioMixer;
     private ImageView logoOverlay;
     private FrameLayout root;
+
+    private StreamConfig config;
+    private int serverIndex = 0;
+    private int variantIndex = 0;
+
+    private final Handler progressHandler = new Handler(Looper.getMainLooper());
+    private Runnable progressTicker;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,9 +75,22 @@ public class PlayerActivity extends AppCompatActivity {
             return;
         }
 
-        StreamConfig config = new Gson().fromJson(json, StreamConfig.class);
+        config = new Gson().fromJson(json, StreamConfig.class);
 
         StreamAnalyzer.analyze(config);
+
+        // VOD resume: honour a stored position when the caller didn't supply one.
+        if (config.isVod && config.startPositionMs <= 0 && config.progressKey != null) {
+            config.startPositionMs = PlaybackProgressStore.position(this, config.progressKey);
+        }
+
+        // If the caller passed servers/variants but no flat url, start with the
+        // first (best) one.
+        if ((config.url == null || config.url.isEmpty()) && config.hasServers()) {
+            StreamConfig.Server s = config.servers.get(0);
+            config.url = s.bestUrl();
+            applyServerHeaders(s, s.hasVariants() ? s.variants.get(0) : null);
+        }
 
         engine = new PlayerEngine(this, config);
         engine.build(playerView);
@@ -62,6 +101,11 @@ public class PlayerActivity extends AppCompatActivity {
 
         // Wire up the resize button to cycle modes (or hide if panel locked).
         setupResizeButton(config);
+        setupBackButton();
+        setupServerButton();
+        setupQualityButton();
+        setupSubtitleButton();
+        startProgressTicker();
 
         // External audio source: keep main video playing MUTED while a headless
         // ExoPlayer plays the external audio source (m3u8/mp3/etc.) in sync.
@@ -79,6 +123,245 @@ public class PlayerActivity extends AppCompatActivity {
             renderLogoOverlay(config.logoOverlay);
         }
     }
+
+    // ================= server / quality =====================================
+
+    private void setupBackButton() {
+        View back = playerView.findViewById(R.id.exo_back);
+        if (back != null) back.setOnClickListener(v -> finish());
+    }
+
+    private void setupServerButton() {
+        View btn = playerView.findViewById(R.id.exo_server);
+        if (btn == null) return;
+        boolean multi = config != null && config.servers != null && config.servers.size() > 1;
+        btn.setVisibility(multi ? View.VISIBLE : View.GONE);
+        if (!multi) return;
+        btn.setOnClickListener(v -> showServerDialog());
+    }
+
+    private void setupQualityButton() {
+        View btn = playerView.findViewById(R.id.exo_settings);
+        if (btn == null) return;
+        btn.setVisibility(View.VISIBLE);
+        btn.setOnClickListener(v -> showQualityDialog());
+    }
+
+    private void showServerDialog() {
+        if (config == null || !config.hasServers()) return;
+        final List<StreamConfig.Server> servers = config.servers;
+        String[] names = new String[servers.size()];
+        for (int i = 0; i < servers.size(); i++) {
+            StreamConfig.Server s = servers.get(i);
+            String label = s.name != null && !s.name.isEmpty() ? s.name : ("سيرفر " + (i + 1));
+            int count = s.hasVariants() ? s.variants.size() : 1;
+            names[i] = count > 1 ? (label + "  •  " + count + " جودات") : label;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("اختيار السيرفر")
+                .setSingleChoiceItems(names, serverIndex, (d, which) -> {
+                    d.dismiss();
+                    selectServer(which, 0);
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+
+    private void showQualityDialog() {
+        StreamConfig.Server server = currentServer();
+        if (server != null && server.hasVariants() && server.variants.size() > 1) {
+            final List<StreamConfig.Variant> variants = server.variants;
+            String[] names = new String[variants.size()];
+            for (int i = 0; i < variants.size(); i++) names[i] = variants.get(i).label();
+            new AlertDialog.Builder(this)
+                    .setTitle("الجودة")
+                    .setSingleChoiceItems(names, variantIndex, (d, which) -> {
+                        d.dismiss();
+                        selectServer(serverIndex, which);
+                    })
+                    .setNegativeButton("إلغاء", null)
+                    .show();
+            return;
+        }
+        // Single-url server (or live): fall back to the real manifest variants.
+        showManifestTrackDialog();
+    }
+
+    /** HLS/DASH internal variants + audio tracks, straight from the manifest. */
+    private void showManifestTrackDialog() {
+        if (engine == null || engine.getPlayer() == null) return;
+        Tracks tracks = engine.getPlayer().getCurrentTracks();
+        final List<String> labels = new ArrayList<>();
+        final List<TrackSelectionOverride> overrides = new ArrayList<>();
+        labels.add("تلقائي (Auto)");
+        overrides.add(null);
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO && group.getType() != C.TRACK_TYPE_AUDIO) continue;
+            TrackGroup tg = group.getMediaTrackGroup();
+            for (int i = 0; i < tg.length; i++) {
+                if (!group.isTrackSupported(i)) continue;
+                androidx.media3.common.Format f = tg.getFormat(i);
+                String label;
+                if (group.getType() == C.TRACK_TYPE_VIDEO) {
+                    label = (f.height > 0 ? f.height + "p" : "فيديو")
+                            + (f.bitrate > 0 ? "  •  " + (f.bitrate / 1000) + "kbps" : "");
+                } else {
+                    label = "صوت: " + (f.label != null ? f.label
+                            : (f.language != null ? f.language : "المسار " + (i + 1)));
+                }
+                labels.add(label);
+                overrides.add(new TrackSelectionOverride(tg, i));
+            }
+        }
+        if (labels.size() <= 1) {
+            Toast.makeText(this, "لا توجد جودات إضافية", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("الجودة / الصوت")
+                .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    TrackSelectionParameters.Builder b =
+                            engine.getPlayer().getTrackSelectionParameters().buildUpon();
+                    if (which == 0) {
+                        b.clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                         .clearOverridesOfType(C.TRACK_TYPE_AUDIO);
+                    } else {
+                        TrackSelectionOverride o = overrides.get(which);
+                        if (o != null) b.setOverrideForType(o);
+                    }
+                    engine.getPlayer().setTrackSelectionParameters(b.build());
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+
+    private StreamConfig.Server currentServer() {
+        if (config == null || !config.hasServers()) return null;
+        if (serverIndex < 0 || serverIndex >= config.servers.size()) return null;
+        return config.servers.get(serverIndex);
+    }
+
+    private void selectServer(int sIndex, int vIndex) {
+        if (config == null || !config.hasServers()) return;
+        if (sIndex < 0 || sIndex >= config.servers.size()) return;
+        StreamConfig.Server s = config.servers.get(sIndex);
+        StreamConfig.Variant v = null;
+        if (s.hasVariants()) {
+            if (vIndex < 0 || vIndex >= s.variants.size()) vIndex = 0;
+            v = s.variants.get(vIndex);
+        }
+        serverIndex = sIndex;
+        variantIndex = vIndex;
+
+        String url = v != null ? v.url : s.url;
+        if (url == null || url.isEmpty()) return;
+        config.url = url;
+        if (v != null && v.drm != null) config.drm = v.drm;
+        Map<String, String> headers = applyServerHeaders(s, v);
+
+        Toast.makeText(this,
+                (s.name != null ? s.name : "سيرفر") + (v != null ? " • " + v.label() : ""),
+                Toast.LENGTH_SHORT).show();
+        engine.switchTo(url, headers, s.userAgent);
+    }
+
+    /** Pushes server/variant headers into the config and returns them merged. */
+    private Map<String, String> applyServerHeaders(StreamConfig.Server s, StreamConfig.Variant v) {
+        Map<String, String> headers = new HashMap<>();
+        if (s != null) {
+            if (s.headers != null) headers.putAll(s.headers);
+            if (s.referer != null && !s.referer.isEmpty()) headers.put("Referer", s.referer);
+            if (s.userAgent != null && !s.userAgent.isEmpty()) {
+                if (config.headers == null) config.headers = new StreamConfig.Headers();
+                config.headers.userAgent = s.userAgent;
+            }
+        }
+        if (v != null && v.headers != null) headers.putAll(v.headers);
+        return headers;
+    }
+
+    // ================= subtitles ============================================
+
+    private void setupSubtitleButton() {
+        View btn = playerView.findViewById(R.id.exo_subtitle);
+        if (btn == null) return;
+        btn.setVisibility(View.VISIBLE);
+        btn.setOnClickListener(v -> showSubtitleDialog());
+    }
+
+    private void showSubtitleDialog() {
+        if (engine == null || engine.getPlayer() == null) return;
+        Tracks tracks = engine.getPlayer().getCurrentTracks();
+        final List<String> labels = new ArrayList<>();
+        final List<TrackSelectionOverride> overrides = new ArrayList<>();
+        labels.add("إيقاف الترجمة");
+        overrides.add(null);
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_TEXT) continue;
+            TrackGroup tg = group.getMediaTrackGroup();
+            for (int i = 0; i < tg.length; i++) {
+                if (!group.isTrackSupported(i)) continue;
+                androidx.media3.common.Format f = tg.getFormat(i);
+                String name = f.label != null ? f.label
+                        : (f.language != null ? f.language : "ترجمة " + (labels.size()));
+                labels.add(name);
+                overrides.add(new TrackSelectionOverride(tg, i));
+            }
+        }
+        if (labels.size() <= 1) {
+            Toast.makeText(this, "لا توجد ترجمات متاحة", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("الترجمة")
+                .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    TrackSelectionParameters.Builder b =
+                            engine.getPlayer().getTrackSelectionParameters().buildUpon();
+                    b.clearOverridesOfType(C.TRACK_TYPE_TEXT);
+                    if (which == 0) {
+                        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+                    } else {
+                        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
+                        TrackSelectionOverride o = overrides.get(which);
+                        if (o != null) b.setOverrideForType(o);
+                    }
+                    engine.getPlayer().setTrackSelectionParameters(b.build());
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+
+    // ================= progress =============================================
+
+    private void startProgressTicker() {
+        if (config == null || !config.isVod || config.progressKey == null) return;
+        progressTicker = new Runnable() {
+            @Override public void run() {
+                saveProgress();
+                progressHandler.postDelayed(this, 10_000L);
+            }
+        };
+        progressHandler.postDelayed(progressTicker, 10_000L);
+    }
+
+    private void saveProgress() {
+        try {
+            if (config == null || !config.isVod || config.progressKey == null) return;
+            if (engine == null || engine.getPlayer() == null) return;
+            long pos = engine.getPlayer().getCurrentPosition();
+            long dur = engine.getPlayer().getDuration();
+            if (dur == C.TIME_UNSET) dur = 0L;
+            PlaybackProgressStore.save(this, config.progressKey, pos, dur);
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        saveProgress();
+    }
+
+    // ================= existing behaviour (unchanged) =======================
 
     private void applyAspectRatio(StreamConfig config) {
         if (config == null) return;
@@ -210,6 +493,8 @@ public class PlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        saveProgress();
+        if (progressTicker != null) progressHandler.removeCallbacks(progressTicker);
         super.onDestroy();
         if (audioMixer != null) audioMixer.release();
         if (engine != null && engine.getPlayer() != null) {
