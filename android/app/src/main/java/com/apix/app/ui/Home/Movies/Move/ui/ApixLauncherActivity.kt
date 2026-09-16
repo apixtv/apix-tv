@@ -39,8 +39,10 @@ import com.lagradost.cloudstream3.apix.ui.settings.SettingsScreen
 import com.lagradost.cloudstream3.apix.ui.theme.APiXTheme
 import com.lagradost.cloudstream3.apix.ui.theme.ApixBackground
 import com.lagradost.cloudstream3.apix.ui.theme.ApixGold
-import com.lagradost.cloudstream3.ui.player.DownloadedPlayerActivity
-import com.lagradost.cloudstream3.ui.player.OfflinePlaybackHelper
+import com.lagradost.cloudstream3.apix.player.ApixUnifiedPlayback
+import com.lagradost.cloudstream3.ui.player.SubtitleData
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import java.util.Collections
 import kotlinx.coroutines.launch
 
 sealed class ApixRoute {
@@ -88,6 +90,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         if (activity != null) vm.syncExtensions(activity)
     }
 
+    val scope = rememberCoroutineScope()
     var resolving by remember { mutableStateOf(false) }
     var resolveLabel by remember { mutableStateOf("") }
 
@@ -110,31 +113,39 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     fun startPlayback(item: ApixItem, season: Int?, episode: Int?) {
         if (resolving) return
         resolving = true
-        resolveLabel = "فتح المشغل والبحث في الإضافات…"
+        resolveLabel = "جاري البحث في الإضافات…"
 
-        val request = com.lagradost.cloudstream3.apix.player.ApixPlaybackSession.Request(
-            id = (item.id + (episode ?: 0)).hashCode(),
-            title = item.title,
-            resolver = com.lagradost.cloudstream3.apix.player.ApixPlaybackSession.Resolver { onLink, onSub ->
-                vm.resolvePlaybackStreaming(item, season, episode, onLink, onSub) { progress ->
-                    resolveLabel = progress
-                }
-            },
-        )
-        com.lagradost.cloudstream3.apix.player.ApixPlaybackSession.pending = request
-        runCatching {
-            context.startActivity(
-                Intent(context, DownloadedPlayerActivity::class.java).apply {
-                    action = OfflinePlaybackHelper.APIX_PLAY_ACTION
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
-            resolving = false
-        }.onFailure {
-            com.lagradost.cloudstream3.apix.player.ApixPlaybackSession.pending = null
+        val links = Collections.synchronizedList(mutableListOf<ExtractorLink>())
+        val subs = Collections.synchronizedList(mutableListOf<SubtitleData>())
+
+        scope.launch {
+            runCatching {
+                vm.resolvePlaybackStreaming(
+                    item, season, episode,
+                    onLink = { link -> links.add(link) },
+                    onSub = { sub -> subs.add(sub) },
+                    onProgress = { progress -> resolveLabel = progress },
+                )
+            }
             resolving = false
             resolveLabel = ""
-            Toast.makeText(context, "تعذر فتح المشغل", Toast.LENGTH_LONG).show()
+
+            val label = buildString {
+                append(item.title)
+                if (season != null && episode != null) append(" • S${season}E${episode}")
+                else if (episode != null) append(" • E${episode}")
+            }
+            val progressKey = "${item.id}_s${season ?: 0}_e${episode ?: 0}"
+            val started = ApixUnifiedPlayback.launch(
+                context = context,
+                title = label,
+                links = links.toList(),
+                subtitles = subs.toList(),
+                progressKey = progressKey,
+            )
+            if (!started) {
+                Toast.makeText(context, "لم يتم العثور على مصدر قابل للتشغيل", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
