@@ -3,10 +3,13 @@ package com.apix.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 
+import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.DataSource;
@@ -21,22 +24,28 @@ import androidx.media3.exoplayer.dash.DefaultDashChunkSource;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
-import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.exoplayer.source.MergingMediaSource;
+import androidx.media3.exoplayer.source.SingleSampleMediaSource;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.ui.PlayerView;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Resilient ExoPlayer wrapper.
+ * Resilient ExoPlayer wrapper — the ONE player of the app (live TV + movies +
+ * extension links).
  *
  *  - Resolves dynamic JSON wrappers off the main thread.
  *  - Merges userAgent / Referer / Cookie / Origin / customHeaders into the
  *    HTTP DataSource and keeps them across redirects.
+ *  - Sideloads external subtitles (SRT / WebVTT / TTML) coming from extensions.
+ *  - Supports hot-swapping server / quality without recreating the player.
  *  - Uses an aggressive retry policy (5 silent retries) before surfacing errors.
  *  - Forces APPLICATION_M3U8 MimeType when URL is HLS-disguised.
  */
@@ -49,6 +58,7 @@ public class PlayerEngine {
     private final StreamConfig config;
     private ExoPlayer player;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final DefaultLoadErrorHandlingPolicy errorPolicy = new DefaultLoadErrorHandlingPolicy(5);
 
     public PlayerEngine(Context context, StreamConfig config) {
         this.context = context;
@@ -56,10 +66,7 @@ public class PlayerEngine {
     }
 
     public ExoPlayer build(PlayerView view) {
-        // 1. Aggressive but safe load policy: 5 silent retries before surfacing.
-        DefaultLoadErrorHandlingPolicy errorPolicy = new DefaultLoadErrorHandlingPolicy(5);
-
-        // 2. Larger buffers help on flaky mobile connections.
+        // Larger buffers help on flaky mobile connections.
         LoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(30_000, 120_000, 2_500, 5_000)
                 .setPrioritizeTimeOverSizeThresholds(true)
@@ -68,8 +75,6 @@ public class PlayerEngine {
         DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(context)
                 .setEnableDecoderFallback(true);
 
-        // Build with a placeholder DataSource factory; actual factory is rebuilt
-        // once the dynamic resolver finishes. We rebuild the MediaSource then.
         DataSource.Factory boot = baseDataSourceFactory(buildHeaderMap(config, null), null);
         DefaultMediaSourceFactory mediaFactory = new DefaultMediaSourceFactory(boot)
                 .setLoadErrorHandlingPolicy(errorPolicy);
@@ -85,35 +90,97 @@ public class PlayerEngine {
         view.setPlayer(player);
         new RetryManager().attach(player, config);
 
-        // 3. Resolve URL off-thread, then load.
-        final String rawUrl = config != null ? config.url : null;
+        load(config != null ? config.url : null, null, null,
+                config != null ? config.startPositionMs : 0L);
+
+        return player;
+    }
+
+    /**
+     * Load (or hot-swap to) a URL, keeping every header/UA/DRM/subtitle rule
+     * of the current config. Used by the server & quality pickers.
+     */
+    public void load(final String rawUrl,
+                     final Map<String, String> extraHeaders,
+                     final String uaOverride,
+                     final long startPositionMs) {
         io.execute(() -> {
             DynamicStreamResolver.Resolved r = DynamicStreamResolver.resolve(rawUrl);
-            // Merge resolver-provided headers / UA / Referer with config headers.
             Map<String, String> merged = buildHeaderMap(config, r);
-            String ua = pickUserAgent(config, r);
+            if (extraHeaders != null) {
+                for (Map.Entry<String, String> e : extraHeaders.entrySet()) {
+                    if (notEmpty(e.getKey()) && e.getValue() != null) merged.put(e.getKey(), e.getValue());
+                }
+            }
+            String ua = notEmpty(uaOverride) ? uaOverride : pickUserAgent(config, r);
 
-            // Build ONE shared HTTP factory that carries Referer/UA on every
-            // request (manifest + chunks). Critical for DASH .mpd which fires
-            // many sub-requests that must all carry Referer.
+            // ONE shared HTTP factory so manifest + chunks carry the same headers.
             DataSource.Factory sharedFactory = baseDataSourceFactory(merged, ua);
 
             MediaItem mediaItem = MediaSourceBuilder.build(config, r.url, r.forceHls);
             MediaSource source = buildMediaSource(mediaItem, r.url, r.forceHls, sharedFactory, errorPolicy);
+            source = attachExternalSubtitles(source, sharedFactory);
 
+            final MediaSource finalSource = source;
             new Handler(Looper.getMainLooper()).post(() -> {
                 try {
-                    if (player == null || source == null) return;
-                    player.setMediaSource(source);
+                    if (player == null || finalSource == null) return;
+                    player.setMediaSource(finalSource);
                     player.prepare();
+                    if (startPositionMs > 0) player.seekTo(startPositionMs);
                     player.play();
                 } catch (Exception e) {
                     showError("init failed", e.getMessage());
                 }
             });
         });
+    }
 
-        return player;
+    /** Switch to another server/quality, resuming at the current position. */
+    public void switchTo(String url, Map<String, String> headers, String userAgent) {
+        long pos = player != null ? player.getCurrentPosition() : 0L;
+        boolean vod = config != null && config.isVod;
+        load(url, headers, userAgent, vod ? pos : 0L);
+    }
+
+    /**
+     * Merge sideloaded subtitle tracks into the media source. Needed because we
+     * build HLS/DASH sources directly (DefaultMediaSourceFactory is bypassed).
+     */
+    private MediaSource attachExternalSubtitles(MediaSource video, DataSource.Factory factory) {
+        if (video == null || config == null || !config.hasSubtitleTracks()) return video;
+        List<MediaSource> all = new ArrayList<>();
+        all.add(video);
+        for (StreamConfig.SubtitleTrack t : config.subtitleTracks) {
+            if (t == null || !notEmpty(t.url)) continue;
+            try {
+                DataSource.Factory subFactory = factory;
+                if (t.headers != null && !t.headers.isEmpty()) {
+                    subFactory = baseDataSourceFactory(t.headers, null);
+                }
+                MediaItem.SubtitleConfiguration cfg =
+                        new MediaItem.SubtitleConfiguration.Builder(Uri.parse(t.url))
+                                .setMimeType(subtitleMime(t))
+                                .setLanguage(notEmpty(t.language) ? t.language : null)
+                                .setLabel(notEmpty(t.name) ? t.name : t.language)
+                                .setSelectionFlags(0)
+                                .build();
+                all.add(new SingleSampleMediaSource.Factory(subFactory)
+                        .setLoadErrorHandlingPolicy(errorPolicy)
+                        .createMediaSource(cfg, C.TIME_UNSET));
+            } catch (Throwable ignored) {}
+        }
+        if (all.size() == 1) return video;
+        return new MergingMediaSource(all.toArray(new MediaSource[0]));
+    }
+
+    private static String subtitleMime(StreamConfig.SubtitleTrack t) {
+        if (notEmpty(t.mimeType)) return t.mimeType;
+        String u = t.url != null ? t.url.toLowerCase() : "";
+        if (u.contains(".vtt")) return MimeTypes.TEXT_VTT;
+        if (u.contains(".ttml") || u.contains(".dfxp") || u.contains(".xml")) return MimeTypes.APPLICATION_TTML;
+        if (u.contains(".ass") || u.contains(".ssa")) return MimeTypes.TEXT_SSA;
+        return MimeTypes.APPLICATION_SUBRIP;
     }
 
     /**
