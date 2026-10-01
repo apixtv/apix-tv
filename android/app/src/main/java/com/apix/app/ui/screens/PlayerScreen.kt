@@ -347,9 +347,14 @@ fun PlayerScreen(
     config: PlayerConfig,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onSwitchEngine: ((PlayerConfig, String) -> Unit)? = null
+    onSwitchEngine: ((PlayerConfig, String) -> Unit)? = null,
+    onSwitchChannel: ((com.apix.app.data.Channel) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    var showChannelsDrawer by remember { mutableStateOf(false) }
+    var showSubtitleDialog by remember { mutableStateOf(false) }
+    var activeSubtitle by remember { mutableStateOf<String?>(null) }
+    val subScope = androidx.compose.runtime.rememberCoroutineScope()
     val activity = context as? Activity
     val isTv = isSystemInTvMode()
 
@@ -1105,6 +1110,14 @@ fun PlayerScreen(
                                     PlayerControlButton(icon = CellTowerOutlineIcon, contentDescription = "Fallback Servers", size = 32) { showFallbackServerDialog = true }
                                 }
 
+                                if (!config.packageChannels.isNullOrEmpty() && onSwitchChannel != null) {
+                                    PlayerControlButton(icon = Icons.Default.Tv, contentDescription = "Channels", size = 32) { showChannelsDrawer = true }
+                                }
+
+                                if (!config.subtitles.isNullOrEmpty() || !config.subtitleUrl.isNullOrEmpty()) {
+                                    PlayerControlButton(icon = Icons.Default.ClosedCaption, contentDescription = "Subtitles", size = 32) { showSubtitleDialog = true }
+                                }
+
                                 PlayerControlButton(icon = SettingsOutlineIcon, contentDescription = "Quality", size = 32) { showTrackDialog = true }
 
                                 if (canChangeResize) {
@@ -1120,6 +1133,41 @@ fun PlayerScreen(
                         }
                     }
                 }
+            }
+
+            if (showChannelsDrawer && !config.packageChannels.isNullOrEmpty()) {
+                ChannelsDrawer(
+                    channels = config.packageChannels!!,
+                    currentId = config.currentChannelId,
+                    onSelect = { ch ->
+                        showChannelsDrawer = false
+                        if (ch.id != config.currentChannelId) onSwitchChannel?.invoke(ch)
+                    },
+                    onDismiss = { showChannelsDrawer = false }
+                )
+            }
+
+            if (showSubtitleDialog) {
+                val tracks = config.subtitles ?: listOfNotNull(config.subtitleUrl?.let { com.apix.app.data.SubtitleTrack(it, "ar", "عربي") })
+                SubtitlePickerDialog(
+                    tracks = com.apix.app.player.subtitles.ApixSubtitles.sortArabicFirst(tracks),
+                    activeUrl = activeSubtitle,
+                    onSelect = { t ->
+                        showSubtitleDialog = false
+                        val pos = player.currentPosition
+                        subScope.launch {
+                            val local = if (t == null) null else com.apix.app.player.subtitles.ApixSubtitles.decodeToUtf8File(context, t.url, config)
+                            activeSubtitle = t?.url
+                            try {
+                                val src = buildMediaSourceWithDrm(context, resolvedConfig.copy(subtitleUrl = local, subtitles = null), resolvedConfig.url)
+                                player.setMediaSource(src, pos)
+                                player.prepare()
+                                player.playWhenReady = true
+                            } catch (_: Throwable) {}
+                        }
+                    },
+                    onDismiss = { showSubtitleDialog = false }
+                )
             }
 
             if (showTrackDialog) {
@@ -1900,7 +1948,7 @@ private fun buildMediaSourceWithDrm(context: Context, config: PlayerConfig, stre
 
     if (!config.subtitleUrl.isNullOrEmpty()) {
         val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(config.subtitleUrl!!))
-            .setMimeType(if (config.subtitleUrl!!.contains(".srt")) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT)
+            .setMimeType(if (config.subtitleUrl!!.lowercase().contains(".srt")) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT)
             .setLanguage("ar")
             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
             .build()
@@ -2106,3 +2154,110 @@ fun OkVideoQualityDialog(
 }
 
 
+
+
+// ===== In-player channels drawer (Plasma TV button) =====
+@Composable
+fun ChannelsDrawer(
+    channels: List<com.apix.app.data.Channel>,
+    currentId: String?,
+    onSelect: (com.apix.app.data.Channel) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Box(
+        Modifier.fillMaxSize()
+            .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.25f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() }
+    ) {
+        Column(
+            Modifier.align(Alignment.CenterEnd)
+                .padding(16.dp)
+                .fillMaxHeight(0.92f)
+                .width(300.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                .background(androidx.compose.ui.graphics.Color(0xCC111111))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
+                .padding(12.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PlayerControlButton(icon = Icons.Default.Close, contentDescription = "Close", size = 30) { onDismiss() }
+                Spacer(Modifier.weight(1f))
+                Text("القنوات", color = androidx.compose.ui.graphics.Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(10.dp))
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            LaunchedEffect(Unit) {
+                val idx = channels.indexOfFirst { it.id == currentId }
+                if (idx > 0) listState.scrollToItem(idx)
+            }
+            androidx.compose.foundation.lazy.LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(channels.size) { i ->
+                    val ch = channels[i]
+                    val active = ch.id == currentId
+                    val src = remember { MutableInteractionSource() }
+                    val focused by src.collectIsFocusedAsState()
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .background(
+                                when {
+                                    active -> Gold.copy(alpha = 0.28f)
+                                    focused -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f)
+                                    else -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f)
+                                }
+                            )
+                            .border(if (active || focused) 1.5.dp else 0.dp, if (active || focused) Gold else androidx.compose.ui.graphics.Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .clickable(interactionSource = src, indication = null) { onSelect(ch) }
+                            .padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        coil.compose.AsyncImage(
+                            model = ch.imageUrl, contentDescription = null,
+                            modifier = Modifier.size(52.dp, 36.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(ch.name, color = androidx.compose.ui.graphics.Color.White, fontSize = 14.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                        if (active) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SubtitlePickerDialog(
+    tracks: List<com.apix.app.data.SubtitleTrack>,
+    activeUrl: String?,
+    onSelect: (com.apix.app.data.SubtitleTrack?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.width(320.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                .background(androidx.compose.ui.graphics.Color(0xEE111111))
+                .padding(14.dp)
+        ) {
+            Text("الترجمة", color = androidx.compose.ui.graphics.Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            val all = listOf<com.apix.app.data.SubtitleTrack?>(null) + tracks
+            all.forEach { t ->
+                val active = (t?.url) == activeUrl
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                        .background(if (active) Gold.copy(alpha = 0.25f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f))
+                        .clickable { onSelect(t) }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(t?.label?.ifBlank { t.language } ?: "إيقاف", color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.weight(1f))
+                    if (active) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+    }
+}

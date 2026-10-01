@@ -195,72 +195,12 @@ dependencies {
     implementation "net.zetetic:android-database-sqlcipher:4.5.4"
     implementation "androidx.sqlite:sqlite-ktx:2.4.0"
 
-    // Movies integration only; the host versions above remain the source of truth.
-    implementation project(':movies')
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
 
     debugImplementation 'androidx.compose.ui:ui-tooling'
     debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }
 
-
-// -----------------------------------------------------------------------------
-// Explicit task ordering for the movies-library outputs.
-//
-// Gradle 8.x performs strict work validation and can reject implicit access
-// from :app:kaptGenerateStubs to generated outputs of :movies-library. 
-// The project dependency graph is correct, but these tasks still need 
-// an explicit execution dependency.
-// -----------------------------------------------------------------------------
-afterEvaluate {
-    tasks.matching {
-        it.name.startsWith("kaptGenerateStubs")
-    }.configureEach {
-        dependsOn(
-                ":movies-library:syncReleaseLibJars",
-                ":movies-library:compileReleaseLibraryResources",
-                ":movies-library:mergeReleaseResources",
-                ":movies-library:extractProguardFiles",
-                ":movies-library:mergeReleaseJniLibFolders",
-                ":movies-library:mergeReleaseShaders",
-                ":movies-library:packageReleaseAssets",
-                ":movies-library:copyReleaseJniLibsProjectAndLocalJars",
-                ":movies-library:copyReleaseJniLibsProjectOnly",
-                ":movies-library:generateReleaseLintModel",
-                ":movies-library:generateReleaseLintVitalModel",
-                ":movies-library:lintVitalAnalyzeRelease",
-                ":movies-library:verifyReleaseResources",
-                ":movies:extractProguardFiles",
-                ":movies:mergeReleaseJniLibFolders",
-                ":movies:mergeReleaseShaders",
-                ":movies:syncReleaseLibJars",
-                ":movies:compileReleaseLibraryResources",
-                ":movies:mergeReleaseResources",
-                ":movies:verifyReleaseResources",
-                ":movies:packageReleaseAssets",
-                ":movies:copyReleaseJniLibsProjectAndLocalJars",
-                ":movies:copyReleaseJniLibsProjectOnly",
-                ":movies:generateReleaseLintModel",
-                ":movies:generateReleaseLintVitalModel",
-                ":movies:lintVitalAnalyzeRelease"
-        )
-    }
-}
-
-// Generic ordering guard: :movies / :movies-library live physically inside
-// app/src/main/java, so their build outputs appear under a source root of
-// :app. Order every :app Kotlin/kapt task after ALL tasks of those modules.
-gradle.projectsEvaluated {
-    def movieTasks = [":movies", ":movies-library"].collect { project(it).tasks }
-    tasks.matching {
-        it.name.startsWith("kapt") ||
-        it.name.startsWith("compile") ||
-        it.name.startsWith("lint") ||
-        it.name.startsWith("generate")
-    }.configureEach { t ->
-        movieTasks.each { ts -> t.mustRunAfter(ts) }
-    }
-}
 
 // Belt and braces: the movies modules live inside app/src/main/java and ship
 // their own *.gradle.kts scripts + build/ outputs. Kotlin/kapt tasks of :app

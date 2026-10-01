@@ -86,14 +86,7 @@ fun HomeRoot(onOpenLive: () -> Unit) {
             HomePage.Home -> HomeScreen(
                 onLive = onOpenLive,
                 onMovies = {
-                    runCatching {
-                        context.startActivity(
-                            android.content.Intent(
-                                context,
-                                com.lagradost.cloudstream3.apix.ApixLauncherActivity::class.java
-                            )
-                        )
-                    }
+                    android.widget.Toast.makeText(context, "قسم الأفلام قيد التطوير", android.widget.Toast.LENGTH_SHORT).show()
                 },
                 onSettings = { page = HomePage.Settings }
             )
