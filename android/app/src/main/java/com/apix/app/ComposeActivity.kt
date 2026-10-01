@@ -132,6 +132,9 @@ fun AppNavigation(
                         else Screen.Player(cfg, isExternal = external)
     }
 
+    var packageList by remember { mutableStateOf<List<Channel>>(emptyList()) }
+    var packageCurrentId by remember { mutableStateOf<String?>(null) }
+
     val openChannelAfterGate: (Channel) -> Unit = { channel ->
         when (channel.actionType) {
             "open_submenu" -> {
@@ -577,7 +580,7 @@ fun AppNavigation(
                         SubChannelScreen(
                             menuName = screen.menuName,
                             channels = screen.channels,
-                            onChannelClick = { handleChannelClick(it, true) },
+                            onChannelClick = { packageList = screen.channels; packageCurrentId = it.id; handleChannelClick(it, true) },
                             onBack = { goBack() }
                         )
                     }
@@ -611,9 +614,22 @@ fun AppNavigation(
             }
             is Screen.Player -> {
                 PlayerScreen(
-                    config = screen.config,
+                    config = screen.config.copy(
+                        packageChannels = screen.config.packageChannels ?: packageList.takeIf { it.size > 1 },
+                        currentChannelId = screen.config.currentChannelId ?: packageCurrentId
+                    ),
                     onBack = { goBack() },
-                    onSwitchEngine = switchEngine
+                    onSwitchEngine = switchEngine,
+                    onSwitchChannel = { ch ->
+                        // Replace the current player screen — never push to the back stack,
+                        // so Back exits straight to the package list.
+                        val cfg = viewModel.buildPlayerConfig(ch)
+                        if (cfg != null) {
+                            packageCurrentId = ch.id
+                            isNavigatingBack = false
+                            currentScreen = Screen.Player(cfg.copy(packageChannels = packageList, currentChannelId = ch.id), isExternal = screen.isExternal)
+                        }
+                    }
                 )
             }
             is Screen.HybridPlayer -> {

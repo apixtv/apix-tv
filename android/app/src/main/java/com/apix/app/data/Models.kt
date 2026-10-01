@@ -180,7 +180,19 @@ data class PlayerConfig(
     var useLocalProxy: Boolean = false,
     var logoOverlay: LogoOverlay? = null,
     var okruVideoId: String? = null,
-    var okruChannel: String? = null
+    var okruChannel: String? = null,
+    /** Channels of the package currently open (for the in-player channel drawer). */
+    var packageChannels: List<Channel>? = null,
+    var currentChannelId: String? = null,
+    /** VOD subtitles + resume position. */
+    var subtitles: List<SubtitleTrack>? = null,
+    var startPositionMs: Long = 0L
+)
+
+data class SubtitleTrack(
+    var url: String = "",
+    var language: String = "ar",
+    var label: String = ""
 )
 
 data class PlayerHeaders(
