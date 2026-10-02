@@ -123,6 +123,15 @@
             android:name="com.lagradost.cloudstream3.apix.ApixLauncherActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"
+            android:theme="@style/Theme.TVPlus.NoActionBar"
+            tools:replace="android:configChanges" />
+
+        <!-- IPTV server login -->
+        <activity
+            android:name=".IptvLoginActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|layoutDirection"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.TVPlus.NoActionBar" />
 
         <!-- Kill Screen removed: bans are now enforced silently (wipe + close). -->
