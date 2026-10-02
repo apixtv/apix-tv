@@ -110,3 +110,10 @@
 -keepclasseswithmembernames class com.apix.app.Net {
     native <methods>;
 }
+
+# 13. KOTLIN 2.x METADATA (R8 compatibility)
+-dontwarn kotlin.**
+-keepclassmembers class * {
+    @kotlin.Metadata <fields>;
+    @kotlin.Metadata <methods>;
+}

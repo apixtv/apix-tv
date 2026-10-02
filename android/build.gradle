@@ -6,6 +6,8 @@ buildscript {
         mavenCentral()
     }
     dependencies {
+        // Newer R8 first so it overrides AGP's bundled one (Kotlin 2.x metadata support)
+        classpath 'com.android.tools:r8:8.7.18'
         classpath 'com.android.tools.build:gradle:8.7.3'
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
         classpath "org.jetbrains.kotlin:compose-compiler-gradle-plugin:$kotlin_version"
