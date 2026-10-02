@@ -10,8 +10,10 @@ android {
 
     sourceSets {
         getByName("main") {
+            // Player subtree is intentionally deleted; the unified APiX player
+            // (com.apix.app.PlayerActivity) handles playback through
+            // ApixUnifiedPlayback.
             java.srcDirs(
-                "../Player",
                 "../Plugs",
                 "../ui",
                 "../Core/Shared",

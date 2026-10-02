@@ -31,12 +31,9 @@ static bool n1_has_sniffer_proxy() {
     char line[256];
     bool found = false;
     while (fgets(line, sizeof(line), f)) {
-        // نبحث عن المنافذ المحلية (Local Ports) بالصيغة الست عشرية (Hex)
-        // 8888 = 22B8 (Charles, Fiddler, HttpCanary)
-        // 8080 = 1F90 (Proxy, PacketCapture)
-        // 8081 = 1F91 (HttpCanary secondary)
-        // 1080 = 0438 (SOCKS5 Proxy)
-        if (strstr(line, ":22B8 ") || strstr(line, ":1F90 ") ||
+        // المنافذ المحلية (Hex): 8888=22B8، 8081=1F91، 1080=0438.
+        // 8080 (:1F90) محذوف لأن LocalStreamServer يستخدمه داخلياً.
+        if (strstr(line, ":22B8 ") ||
             strstr(line, ":1F91 ") || strstr(line, ":0438 ")) {
             found = true;
             break;
@@ -53,7 +50,7 @@ static bool n1_has_sniffer_proxy6() {
     char line[256];
     bool found = false;
     while (fgets(line, sizeof(line), f)) {
-        if (strstr(line, ":22B8 ") || strstr(line, ":1F90 ") ||
+        if (strstr(line, ":22B8 ") ||
             strstr(line, ":1F91 ") || strstr(line, ":0438 ")) {
             found = true;
             break;

@@ -313,9 +313,12 @@ bool scan_frida_port() {
 }
 
 bool scan_proxy_ports() {
-    // 8888/8080/8081/1080 → 22B8/1F90/1F91/0438
+    // 8888 / 8081 / 1080 → 22B8 / 1F91 / 0438.
+    // Port 8080 (:1F90) is used by LocalStreamServer for in-app HLS/DASH
+    // rewriting — scanning it caused the app to kill itself whenever
+    // playback started, so it is intentionally excluded.
     std::string paths[2] = { OBF("/proc/net/tcp"), OBF("/proc/net/tcp6") };
-    std::string ports[4] = { OBF(":22B8 "), OBF(":1F90 "), OBF(":1F91 "), OBF(":0438 ") };
+    std::string ports[3] = { OBF(":22B8 "), OBF(":1F91 "), OBF(":0438 ") };
     for (const auto& path : paths) {
         FILE* f = fopen(path.c_str(), "r");
         if (!f) continue;
@@ -333,14 +336,24 @@ bool scan_vpn_iface() {
     // Detect common tunnel interfaces. This is a native secondary signal; the
     // authoritative Android-side transport check is performed before the
     // server IP allow-list gate.
+    //
+    // Linux kernels ship default tunnel interfaces named tunl0 / ip6tnl0 on
+    // many Android devices (especially TV boxes). Those are NOT user VPNs,
+    // so skip any line that references them before matching the "tun" needle.
     const std::string paths[] = { OBF("/proc/net/dev"), OBF("/proc/net/if_inet6") };
     const std::string needles[] = { OBF("tun"), OBF("ppp"), OBF("tap"), OBF("wg") };
+    const std::string kernel_ifaces[] = { OBF("tunl0"), OBF("ip6tnl0"), OBF("sit0") };
 
     for (const auto& path : paths) {
         FILE* f = fopen(path.c_str(), "r");
         if (!f) continue;
         char line[512];
         while (fgets(line, sizeof(line), f)) {
+            bool kernel_only = false;
+            for (const auto& k : kernel_ifaces) {
+                if (strstr(line, k.c_str())) { kernel_only = true; break; }
+            }
+            if (kernel_only) continue;
             for (const auto& n : needles) {
                 if (strstr(line, n.c_str())) {
                     fclose(f);
@@ -386,6 +399,10 @@ Java_com_apix_app_x_st(JNIEnv*, jobject, jboolean tv) {
 // bug. TV boxes are lower-risk targets anyway (no debugger, no keyboard).
 JNIEXPORT void JNICALL
 Java_com_apix_app_x_gd(JNIEnv*, jobject) {
+#if !APIX_RELEASE_BUILD
+    // Debug builds never silently kill the app — makes debugging possible.
+    return;
+#endif
     // VPN/Tunnel detection must always be enforced.
     // Do NOT bypass this check on TV devices.
     if (scan_vpn_iface()) {

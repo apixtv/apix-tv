@@ -87,12 +87,29 @@ android {
         }
     }
 
-    // Movies is a separate Gradle module; exclude its embedded source tree
-    // from :app so Player/Plugins are compiled only by :movies.
+    // Movies lives as a separate Gradle module (:movies). Keep its *.kts /
+    // build/ outputs out of :app, but let the sources themselves compile
+    // through the module.
     sourceSets {
         main.java.exclude 'com/apix/app/ui/Home/Movies/Move/**'
         main.java.exclude '**/*.kts'
         main.java.exclude '**/build/**'
+    }
+
+    // Shared release signing: Debug uses the exact same keystore as Release
+    // when CI provides it via -Pandroid.injected.signing.* (see build_apk.yml),
+    // so both APKs carry an identical signature fingerprint.
+    signingConfigs {
+        release {
+            def ks = System.getenv("KEYSTORE_FILE") ?: "ci-release.keystore"
+            def ksFile = file(ks)
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storePassword System.getenv("KEYSTORE_PASSWORD") ?: ""
+                keyAlias      System.getenv("KEY_ALIAS")         ?: ""
+                keyPassword   System.getenv("KEY_PASSWORD")      ?: ""
+            }
+        }
     }
 
     buildTypes {
@@ -104,12 +121,15 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
                           'proguard-rules.pro'
+            signingConfig signingConfigs.release
         }
         debug {
             externalNativeBuild {
                 cmake { arguments "-DAPIX_RELEASE_BUILD=0" }
             }
             debuggable true
+            // نفس بصمة توقيع الريليز ليعمل الديباج مع خدمات مقيدة ببصمة محددة.
+            signingConfig signingConfigs.release
         }
     }
 
@@ -144,6 +164,7 @@ kotlin {
 }
 
 dependencies {
+    implementation project(':movies')
     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
 
     // Kept in sync with libs.versions.toml (composeBom) so :app and :movies
