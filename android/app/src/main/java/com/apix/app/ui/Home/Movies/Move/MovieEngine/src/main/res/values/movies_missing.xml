@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <array name="dns_pref">
+            <item>@string/none</item>
+            <item>Google</item>
+            <item>Cloudflare</item>
+            <!--        <item>OpenDns</item>-->
+            <item>AdGuard</item>
+            <item>DNS.WATCH</item>
+            <item>Quad9</item>
+            <item>DNS.SB</item>
+            <item>Canadian Shield</item>
+        </array>
+    <array name="dns_pref_values">
+            <item>0</item>
+            <item>1</item>
+            <item>2</item>
+            <!--        <item>3</item>-->
+            <item>4</item>
+            <item>5</item>
+            <item>6</item>
+            <item>7</item>
+            <item>8</item>
+        </array>
+    <string name="app_layout_key">app_layout_key</string>
+    <string name="download_path_key">download_path_key</string>
+    <string name="download_parallel_key">download_parallel_key</string>
+    <string name="download_concurrent_key">download_concurrent_key</string>
+    <string name="download_format" formatted="true">%1$s - %2$s</string>
+    <string name="download_failed">Download Failed</string>
+    <string name="download_done">Download Done</string>
+    <string name="download_canceled">Download Canceled</string>
+    <string name="download_time_left_sec_format" formatted="true">%1$ds</string>
+    <string name="download_time_left_min_sec_format" formatted="true">%1$dm %2$ds</string>
+    <string name="download_time_left_hour_min_sec_format" formatted="true">%1$dh %2$dm %3$ds</string>
+    <string name="resume">Resume</string>
+    <string name="pause">Pause</string>
+</resources>
