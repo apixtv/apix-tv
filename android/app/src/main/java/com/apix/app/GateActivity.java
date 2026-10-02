@@ -58,6 +58,10 @@ public class GateActivity extends AppCompatActivity {
             startActivity(new Intent(GateActivity.this, AboutActivity.class));
         });
 
+        MaterialButton iptvBtn = findViewById(R.id.gate_iptv);
+        iptvBtn.setOnClickListener(v ->
+                startActivity(new Intent(GateActivity.this, IptvLoginActivity.class)));
+
         // Fetch gate config from Supabase
         new Thread(() -> {
             try {
