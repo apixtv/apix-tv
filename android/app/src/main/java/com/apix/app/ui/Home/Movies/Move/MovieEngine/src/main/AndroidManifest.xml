@@ -16,23 +16,10 @@
     </queries>
     <application android:largeHeap="true" android:usesCleartextTraffic="true">
         <activity
-            android:name="com.lagradost.cloudstream3.ui.player.DownloadedPlayerActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
-            android:exported="false"
-            android:resizeableActivity="true"
-            android:screenOrientation="userLandscape"
-            android:supportsPictureInPicture="true"
-            android:launchMode="singleTask" />
-        <activity
             android:name="com.lagradost.cloudstream3.apix.ApixLauncherActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
             android:exported="false"
             android:launchMode="singleTask" />
-        <service
-            android:name="androidx.work.impl.foreground.SystemForegroundService"
-            android:foregroundServiceType="dataSync"
-            tools:node="merge" />
-        <activity android:name="com.lagradost.cloudstream3.ui.ControllerActivity" android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.movies.provider"
