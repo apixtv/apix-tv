@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000"
+    android:fillViewport="true">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layoutDirection="rtl"
+        android:padding="28dp">
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="سيرفر IPTV"
+            android:textColor="#FFD700"
+            android:textSize="26sp"
+            android:textStyle="bold" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:layout_marginBottom="12dp"
+            android:gravity="center"
+            android:text="أدخل بيانات سيرفر Xtream / IPTV الخاص بك"
+            android:textColor="#CCCCCC"
+            android:textSize="14sp" />
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:hint="اسم السيرفر"
+            android:textColorHint="#CCCCCC"
+            app:boxStrokeColor="#FFD700"
+            app:hintTextColor="#FFD700"
+            app:boxBackgroundMode="outline"
+            app:boxBackgroundColor="#1A1A1A">
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/iptv_name"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FFFFFF"
+                android:singleLine="true"
+                android:inputType="text" />
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:hint="رابط السيرفر Host/URL"
+            android:textColorHint="#CCCCCC"
+            app:boxStrokeColor="#FFD700"
+            app:hintTextColor="#FFD700"
+            app:boxBackgroundMode="outline"
+            app:boxBackgroundColor="#1A1A1A">
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/iptv_host"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FFFFFF"
+                android:singleLine="true"
+                android:inputType="textUri" />
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:hint="اسم المستخدم Username"
+            android:textColorHint="#CCCCCC"
+            app:boxStrokeColor="#FFD700"
+            app:hintTextColor="#FFD700"
+            app:boxBackgroundMode="outline"
+            app:boxBackgroundColor="#1A1A1A">
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/iptv_user"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FFFFFF"
+                android:singleLine="true"
+                android:inputType="text" />
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:hint="كلمة المرور Password"
+            android:textColorHint="#CCCCCC"
+            app:boxStrokeColor="#FFD700"
+            app:hintTextColor="#FFD700"
+            app:boxBackgroundMode="outline"
+            app:boxBackgroundColor="#1A1A1A"
+            app:endIconMode="password_toggle"
+            app:endIconTint="#FFD700">
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/iptv_pass"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#FFFFFF"
+                android:singleLine="true"
+                android:inputType="textPassword" />
+        </com.google.android.material.textfield.TextInputLayout>
+        <TextView
+            android:id="@+id/iptv_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:textColor="#FFD700"
+            android:textSize="14sp"
+            android:visibility="gone" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/iptv_save"
+            android:layout_width="match_parent"
+            android:layout_height="58dp"
+            android:layout_marginTop="18dp"
+            android:text="حفظ وتفعيل"
+            android:textColor="#000000"
+            android:textStyle="bold"
+            android:textSize="16sp"
+            android:focusable="true"
+            app:backgroundTint="#FFD700"
+            app:cornerRadius="14dp"
+            app:strokeColor="#FFFFFF"
+            app:strokeWidth="2dp" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/iptv_back"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="10dp"
+            android:text="رجوع"
+            android:textColor="#FFD700"
+            android:textSize="15sp"
+            android:focusable="true"
+            app:cornerRadius="14dp"
+            app:strokeColor="#FFD700"
+            app:strokeWidth="2dp" />
+    </LinearLayout>
+</ScrollView>
