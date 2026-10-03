@@ -25,6 +25,11 @@ public class IptvLoginActivity extends AppCompatActivity {
     public static final String KEY_USER = "username";
     public static final String KEY_PASS = "password";
     public static final String KEY_ACTIVE = "active";
+    public static final String KEY_EXP_DATE = "iptv_expiry_date";
+    public static final String KEY_EXP_DAYS = "iptv_expiry_days";
+    public static final String KEY_MAX_CONN = "iptv_max_conn";
+    public static final String KEY_ACTIVE_CONN = "iptv_active_conn";
+    public static final String KEY_LINK_FMT = "iptv_link_format"; // "m3u8" or "ts"
 
     private EditText nameField, hostField, userField, passField;
     private TextView statusView;
@@ -45,9 +50,9 @@ public class IptvLoginActivity extends AppCompatActivity {
 
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         nameField.setText(sp.getString(KEY_NAME, ""));
-        hostField.setText(sp.getString(KEY_HOST, ""));
-        userField.setText(sp.getString(KEY_USER, ""));
-        passField.setText(sp.getString(KEY_PASS, ""));
+        hostField.setText(IptvCredStore.getDec(sp, KEY_HOST));
+        userField.setText(IptvCredStore.getDec(sp, KEY_USER));
+        passField.setText(IptvCredStore.getDec(sp, KEY_PASS));
 
         saveBtn.setOnClickListener(v -> handleSave());
         backBtn.setOnClickListener(v -> finish());
@@ -69,20 +74,36 @@ public class IptvLoginActivity extends AppCompatActivity {
         saveBtn.setEnabled(false);
         showStatus("جارٍ التحقق من السيرفر...");
         new Thread(() -> {
-            int result = verify(host, user, pass);
+            VerifyResult result = verify(host, user, pass);
             runOnUiThread(() -> {
                 saveBtn.setEnabled(true);
-                if (result == 1) {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                            .putString(KEY_NAME, fName)
-                            .putString(KEY_HOST, host)
-                            .putString(KEY_USER, user)
-                            .putString(KEY_PASS, pass)
-                            .putBoolean(KEY_ACTIVE, true)
-                            .apply();
-                    Toast.makeText(this, "تم حفظ وتفعيل السيرفر", Toast.LENGTH_SHORT).show();
+                if (result.ok == 1) {
+                    SharedPreferences.Editor ed = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
+                    ed.putString(KEY_NAME, fName);
+                    IptvCredStore.putEnc(ed, KEY_HOST, host);
+                    IptvCredStore.putEnc(ed, KEY_USER, user);
+                    IptvCredStore.putEnc(ed, KEY_PASS, pass);
+                    ed.putBoolean(KEY_ACTIVE, true);
+                    ed.putString(KEY_EXP_DATE, result.expDate == null ? "" : result.expDate);
+                    ed.putLong(KEY_EXP_DAYS, result.daysLeft);
+                    ed.putInt(KEY_MAX_CONN, result.maxConn);
+                    ed.putInt(KEY_ACTIVE_CONN, result.activeConn);
+                    // Preserve user-chosen link format if set, default to m3u8
+                    if (!getSharedPreferences(PREFS, MODE_PRIVATE).contains(KEY_LINK_FMT)) {
+                        ed.putString(KEY_LINK_FMT, "m3u8");
+                    }
+                    ed.apply();
+                    StringBuilder msg = new StringBuilder("تم حفظ وتفعيل السيرفر");
+                    if (result.daysLeft >= 0 && result.daysLeft < 7) {
+                        msg.append(" — تنبيه: ينتهي الاشتراك خلال ")
+                           .append(result.daysLeft).append(" يوم");
+                    }
+                    if (result.maxConn > 0 && result.activeConn >= result.maxConn) {
+                        msg.append(" — جميع الاتصالات مستخدمة الآن");
+                    }
+                    Toast.makeText(this, msg.toString(), Toast.LENGTH_LONG).show();
                     finish();
-                } else if (result == 0) {
+                } else if (result.ok == 0) {
                     showStatus("بيانات الدخول غير صحيحة");
                 } else {
                     showStatus("تعذر الاتصال بالسيرفر، تحقق من الرابط");
@@ -91,8 +112,17 @@ public class IptvLoginActivity extends AppCompatActivity {
         }).start();
     }
 
-    /** 1 = ok, 0 = rejected credentials, -1 = network error. */
-    private static int verify(String host, String user, String pass) {
+    private static final class VerifyResult {
+        int ok;                 // 1 ok, 0 rejected, -1 network
+        String expDate;         // formatted yyyy-MM-dd or null
+        long daysLeft = -1;     // -1 unknown / unlimited
+        int maxConn = 0;        // 0 unknown / unlimited
+        int activeConn = 0;
+    }
+
+    /** Xtream Codes player_api.php probe + subscription details. */
+    private static VerifyResult verify(String host, String user, String pass) {
+        VerifyResult r = new VerifyResult();
         HttpURLConnection c = null;
         try {
             URL url = new URL(host + "/player_api.php?username=" + URLEncoder.encode(user, "UTF-8")
@@ -100,19 +130,60 @@ public class IptvLoginActivity extends AppCompatActivity {
             c = (HttpURLConnection) url.openConnection();
             c.setConnectTimeout(10000);
             c.setReadTimeout(10000);
+            c.setRequestProperty("User-Agent", "IPTVSmartersPlayer");
             int code = c.getResponseCode();
-            if (code != 200) return code == 401 || code == 403 ? 0 : -1;
+            if (code != 200) { r.ok = (code == 401 || code == 403) ? 0 : -1; return r; }
             java.io.InputStream in = c.getInputStream();
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[4096]; int n;
-            while ((n = in.read(buf)) > 0 && out.size() < 65536) out.write(buf, 0, n);
+            while ((n = in.read(buf)) > 0 && out.size() < 262144) out.write(buf, 0, n);
             String body = out.toString("UTF-8");
-            return body.contains("\"auth\":1") || body.contains("\"auth\":\"1\"") ? 1 : 0;
+            boolean ok = body.contains("\"auth\":1") || body.contains("\"auth\":\"1\"");
+            if (!ok) { r.ok = 0; return r; }
+            r.ok = 1;
+            // Lightweight extraction (avoids pulling a JSON dep):
+            String exp = extract(body, "\"exp_date\":");
+            if (exp != null && !"null".equalsIgnoreCase(exp) && !exp.isEmpty()) {
+                try {
+                    long ts = Long.parseLong(exp.replace("\"", ""));
+                    java.util.Date d = new java.util.Date(ts * 1000L);
+                    r.expDate = new java.text.SimpleDateFormat("yyyy-MM-dd",
+                            java.util.Locale.US).format(d);
+                    r.daysLeft = Math.max(0,
+                            (ts * 1000L - System.currentTimeMillis()) / 86_400_000L);
+                } catch (NumberFormatException ignore) {}
+            }
+            String mx = extract(body, "\"max_connections\":");
+            if (mx != null && !"null".equalsIgnoreCase(mx) &&
+                    !"\"unlimited\"".equalsIgnoreCase(mx)) {
+                try { r.maxConn = Integer.parseInt(mx.replace("\"", "")); }
+                catch (NumberFormatException ignore) {}
+            }
+            String ac = extract(body, "\"active_cons\":");
+            if (ac != null && !"null".equalsIgnoreCase(ac)) {
+                try { r.activeConn = Integer.parseInt(ac.replace("\"", "")); }
+                catch (NumberFormatException ignore) {}
+            }
+            return r;
         } catch (Exception e) {
-            return -1;
+            r.ok = -1; return r;
         } finally {
             if (c != null) c.disconnect();
         }
+    }
+
+    /** Grab the raw token following `key` up to the next comma or closing brace. */
+    private static String extract(String body, String key) {
+        int i = body.indexOf(key);
+        if (i < 0) return null;
+        int start = i + key.length();
+        int end = start;
+        while (end < body.length()) {
+            char ch = body.charAt(end);
+            if (ch == ',' || ch == '}' || ch == '\n') break;
+            end++;
+        }
+        return body.substring(start, end).trim();
     }
 
     private static String normalizeHost(String h) {
