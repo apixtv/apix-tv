@@ -668,7 +668,10 @@ fun PlayerScreen(
             // 127.0.0.1:8080 يعيد كتابة الروابط الداخلية لإخفاء المصدر الأصلي.
             // الملفات الثنائية (.mp4/.mkv) تتجاوز البروكسي تلقائياً (Bypass).
             var playUrl = streamUrl
-            if (cfg.useLocalProxy && !com.apix.app.LocalStreamServer.shouldBypass(streamUrl)) {
+            // HLS (.m3u8) always goes through the proxy so session tokens
+            // added by redirects (?v=...) are propagated to every segment.
+            val isHlsLink = streamUrl.lowercase().substringBefore('?').endsWith(".m3u8")
+            if ((cfg.useLocalProxy || isHlsLink) && !com.apix.app.LocalStreamServer.shouldBypass(streamUrl)) {
                 withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val hdrs = HashMap<String, String>()
                     cfg.headers?.userAgent?.let { hdrs["User-Agent"] = it }
