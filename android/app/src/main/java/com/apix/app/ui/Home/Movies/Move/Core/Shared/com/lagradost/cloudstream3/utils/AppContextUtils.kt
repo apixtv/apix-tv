@@ -81,7 +81,6 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllResumeStateIds
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getLastWatched
-import com.lagradost.cloudstream3.utils.FillerEpisodeCheck.toClassDir
 import com.lagradost.cloudstream3.utils.JsUnpacker.Companion.load
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
@@ -854,7 +853,7 @@ object AppContextUtils {
         clazz?.let { c ->
             this?.cacheDir?.let {
                 Cache(
-                    directory = File(it, c.toClassDir()),
+                    directory = File(it, (c ?: "null") + "cache"),
                     maxSize = 20L * 1024L * 1024L // 20 MiB
                 )
             }
