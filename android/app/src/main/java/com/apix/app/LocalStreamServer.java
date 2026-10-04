@@ -291,8 +291,13 @@ public final class LocalStreamServer extends NanoHTTPD {
             String rawContent = body != null ? body.string() : "";
             String contentType = response.header("Content-Type", "");
 
-            boolean dash = manifestUrl.toLowerCase().contains(".mpd") || contentType.contains("dash");
-            String rewritten = dash ? rewriteDash(rawContent, manifestUrl) : rewriteHls(rawContent, manifestUrl);
+            // Servers like tvhub redirect index.m3u8 -> index.m3u8?v=<token>.
+            // Use the FINAL url as base so relative children inherit the token.
+            String finalUrl = response.request().url().toString();
+            if (finalUrl == null || finalUrl.isEmpty()) finalUrl = manifestUrl;
+
+            boolean dash = finalUrl.toLowerCase().contains(".mpd") || contentType.contains("dash");
+            String rewritten = dash ? rewriteDash(rawContent, finalUrl) : rewriteHls(rawContent, finalUrl);
 
             String ct = dash ? "application/dash+xml" : "application/vnd.apple.mpegurl";
             fi.iki.elonen.NanoHTTPD.Response resp = newFixedLengthResponse(fi.iki.elonen.NanoHTTPD.Response.Status.OK, ct, rewritten);
@@ -496,11 +501,39 @@ public final class LocalStreamServer extends NanoHTTPD {
     private static String resolve(String base, String ref) {
         if (ref == null || ref.isEmpty()) return base;
         String low = ref.toLowerCase();
-        if (low.startsWith("http://") || low.startsWith("https://")) return ref;
+        String abs;
+        if (low.startsWith("http://") || low.startsWith("https://")) {
+            abs = ref;
+        } else {
+            try {
+                abs = URI.create(base).resolve(ref).toString();
+            } catch (Exception e) {
+                return ref;
+            }
+        }
+        return inheritQuery(base, abs);
+    }
+
+    /**
+     * Session-token propagation: if the parent playlist carries a query
+     * (?v=token, ?token=..., ?md5=..&expires=..) and the child URL on the
+     * SAME host has none, append the parent's query so segments/keys/variants
+     * aren't rejected with 403.
+     */
+    private static String inheritQuery(String base, String child) {
         try {
-            return URI.create(base).resolve(ref).toString();
+            if (child.indexOf('?') >= 0) return child;
+            URI b = URI.create(base);
+            String q = b.getRawQuery();
+            if (q == null || q.isEmpty()) return child;
+            URI c = URI.create(child);
+            if (b.getHost() != null && c.getHost() != null
+                    && !b.getHost().equalsIgnoreCase(c.getHost())) return child;
+            int hash = child.indexOf('#');
+            if (hash >= 0) return child.substring(0, hash) + "?" + q + child.substring(hash);
+            return child + "?" + q;
         } catch (Exception e) {
-            return ref;
+            return child;
         }
     }
 }
