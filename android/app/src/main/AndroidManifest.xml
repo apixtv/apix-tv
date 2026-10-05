@@ -134,6 +134,13 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.TVPlus.NoActionBar" />
 
+        <!-- IPTV channels browser (Xtream Codes) -->
+        <activity
+            android:name=".IptvChannelsActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|layoutDirection"
+            android:theme="@style/Theme.TVPlus.NoActionBar" />
+
         <!-- Kill Screen removed: bans are now enforced silently (wipe + close). -->
 
 

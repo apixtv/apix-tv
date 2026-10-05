@@ -226,7 +226,7 @@ public final class LocalStreamServer extends NanoHTTPD {
                 String baseUrl = entry.url;
                 String targetUrl;
                 try {
-                    targetUrl = URI.create(baseUrl).resolve(path).toString();
+                    targetUrl = inheritQuery(baseUrl, URI.create(baseUrl).resolve(path).toString());
                 } catch (Exception e) {
                     targetUrl = baseUrl + (baseUrl.endsWith("/") ? "" : "/") + path;
                 }

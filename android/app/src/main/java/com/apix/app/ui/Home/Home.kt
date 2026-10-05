@@ -274,6 +274,20 @@ private fun HomeScreen(
                         )
 
                         HomeTile(
+                            title = "IPTV",
+                            subtitle = "قنوات سيرفر IPTV الخاص بك مع البحث",
+                            icon = Icons.Filled.LiveTv,
+                            imageRes = com.apix.app.R.drawable.home_live_thumb,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                context.startActivity(
+                                    android.content.Intent(context, com.apix.app.IptvChannelsActivity::class.java)
+                                )
+                            }
+                        )
+
+
+                        HomeTile(
                             title = "إعدادات",
                             subtitle = "إعدادات التطبيق والحساب والمزيد",
                             icon = Icons.Filled.Settings,

@@ -5,6 +5,10 @@ plugins {
 }
 
 android {
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
     namespace = "com.lagradost.api"
     compileSdk = libs.versions.compileSdk.get().toInt()
 

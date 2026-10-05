@@ -102,6 +102,7 @@ public class IptvLoginActivity extends AppCompatActivity {
                         msg.append(" — جميع الاتصالات مستخدمة الآن");
                     }
                     Toast.makeText(this, msg.toString(), Toast.LENGTH_LONG).show();
+                    startActivity(new android.content.Intent(this, IptvChannelsActivity.class));
                     finish();
                 } else if (result.ok == 0) {
                     showStatus("بيانات الدخول غير صحيحة");

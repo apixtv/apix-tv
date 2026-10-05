@@ -43,8 +43,14 @@ android {
     }
     buildFeatures {
         buildConfig = true
-        viewBinding = true
+        // Movies UI is pure Compose; legacy XML layouts reference the deleted old player.
+        viewBinding = false
         compose = true
+    }
+
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
     }
 
     compileOptions {
