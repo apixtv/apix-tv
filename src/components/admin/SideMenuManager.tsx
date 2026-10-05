@@ -15,7 +15,7 @@ import ImageUploader from './ImageUploader';
 import WebConfigForm from './WebConfigForm';
 import AndroidConfigForm from './AndroidConfigForm';
 import IOSConfigForm, { IOSStreamConfig } from './IOSConfigForm';
-import { Plus, Edit2, Trash2, Menu, Tv, ChevronUp, ChevronDown, Globe, Smartphone, Eye, EyeOff, Lock } from 'lucide-react';
+import { Plus, Edit2, Trash2, Menu, Tv, ChevronUp, ChevronDown, Globe, Smartphone, Eye, EyeOff, Lock, Copy } from 'lucide-react';
 
 interface MenuRow { id: string; name: string; sort_order: number; pin_code?: string | null; }
 interface SubRow {
@@ -75,6 +75,22 @@ const SideMenuManager: React.FC = () => {
   const handleDeleteMenu = async (id: string) => {
     if (!confirm('هل تريد حذف هذه القائمة الجانبية وجميع القنوات بداخلها؟')) return;
     try { await adminDb.delete('sub_channels', { side_menu_id: id }); await adminDb.delete('side_menus', { id }); } catch { alert('فشل حذف القائمة.'); }
+  };
+
+  const handleCloneMenu = async (menu: MenuRow) => {
+    if (!confirm(`نسخ الباقة "${menu.name}" مع جميع قنواتها؟`)) return;
+    try {
+      const created: any = await adminDb.insert('side_menus', { name: `${menu.name} (نسخة)`, sort_order: menus.length, pin_code: menu.pin_code ?? null });
+      const newId = Array.isArray(created) ? created[0]?.id : created?.id;
+      if (!newId) { await loadMenus(); alert('تم إنشاء الباقة، أعد المحاولة لنسخ القنوات.'); return; }
+      const subs = subChannels.filter(s => s.side_menu_id === menu.id);
+      for (const s of subs) {
+        const { id, ...rest } = s as any;
+        delete rest.created_at; delete rest.updated_at;
+        await adminDb.insert('sub_channels', { ...rest, side_menu_id: newId }, true);
+      }
+      await loadMenus(); await loadSubs();
+    } catch (err: any) { alert('فشل نسخ الباقة: ' + err?.message); }
   };
 
   const handleMoveMenu = async (id: string, direction: 'up' | 'down') => {
@@ -195,6 +211,7 @@ const SideMenuManager: React.FC = () => {
                       <Button variant="ghost" size="icon" className="h-7 w-7 p-0" onClick={(e) => { e.stopPropagation(); handleMoveMenu(menu.id, 'up'); }} disabled={menuIndex === 0}><ChevronUp className="w-4 h-4" /></Button>
                       <Button variant="ghost" size="icon" className="h-7 w-7 p-0" onClick={(e) => { e.stopPropagation(); handleMoveMenu(menu.id, 'down'); }} disabled={menuIndex === menus.length - 1}><ChevronDown className="w-4 h-4" /></Button>
                       <Button variant="ghost" size="icon" className="h-8 w-8" onClick={(e) => { e.stopPropagation(); setEditingMenu(menu); setMenuName(menu.name); setMenuPin(menu.pin_code || ''); setIsMenuDialogOpen(true); }}><Edit2 className="w-4 h-4" /></Button>
+                      <Button variant="ghost" size="icon" className="h-8 w-8" title="نسخ الباقة بالكامل" onClick={(e) => { e.stopPropagation(); handleCloneMenu(menu); }}><Copy className="w-4 h-4" /></Button>
                       <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={(e) => { e.stopPropagation(); handleDeleteMenu(menu.id); }}><Trash2 className="w-4 h-4" /></Button>
                     </div>
                   </AccordionTrigger>
