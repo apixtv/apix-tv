@@ -121,7 +121,7 @@ const AdminDashboard: React.FC = () => {
               <Lock className="w-4 h-4 mr-2" />الحماية
             </TabsTrigger>
             <TabsTrigger value="gate" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-              <DoorOpen className="w-4 h-4 mr-2" />نظام الدخول
+              <DoorOpen className="w-4 h-4 mr-2" />دخول ¥ iptv
             </TabsTrigger>
             <TabsTrigger value="users" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
               <Users className="w-4 h-4 mr-2" />المستخدمون
