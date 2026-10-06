@@ -60,11 +60,11 @@ public class IptvLoginActivity extends AppCompatActivity {
 
     private void handleSave() {
         String name = nameField.getText().toString().trim();
-        String host = normalizeHost(hostField.getText().toString().trim());
+        final String hostInput = normalizeHost(hostField.getText().toString().trim());
         String user = userField.getText().toString().trim();
         String pass = passField.getText().toString().trim();
 
-        if (TextUtils.isEmpty(host) || TextUtils.isEmpty(user) || TextUtils.isEmpty(pass)) {
+        if (TextUtils.isEmpty(hostInput) || TextUtils.isEmpty(user) || TextUtils.isEmpty(pass)) {
             Toast.makeText(this, "أكمل الرابط واسم المستخدم وكلمة المرور", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -73,7 +73,9 @@ public class IptvLoginActivity extends AppCompatActivity {
 
         saveBtn.setEnabled(false);
         showStatus("جارٍ التحقق من السيرفر...");
+        final String rawHost = hostField.getText().toString().trim();
         new Thread(() -> {
+            final String host = resolveServerCode(rawHost, hostInput);
             VerifyResult result = verify(host, user, pass);
             runOnUiThread(() -> {
                 saveBtn.setEnabled(true);
@@ -185,6 +187,29 @@ public class IptvLoginActivity extends AppCompatActivity {
             end++;
         }
         return body.substring(start, end).trim();
+    }
+
+    /**
+     * Server code alias: if the user typed a short code (e.g. "1", "VIP1") instead
+     * of a URL, look it up in the panel's gateConfig.iptvServers so the real
+     * server address never has to be shared with subscribers.
+     */
+    private static String resolveServerCode(String raw, String fallback) {
+        if (raw == null || raw.contains(".") || raw.contains(":") || raw.contains("/")) return fallback;
+        try {
+            org.json.JSONObject cfg = SupabaseDataManager.fetchGateConfig();
+            org.json.JSONArray arr = cfg != null ? cfg.optJSONArray("iptvServers") : null;
+            if (arr == null) return fallback;
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject s = arr.optJSONObject(i);
+                if (s == null || !s.optBoolean("enabled", true)) continue;
+                if (raw.equalsIgnoreCase(s.optString("code"))) {
+                    String url = s.optString("url", "");
+                    if (!url.isEmpty()) return normalizeHost(url);
+                }
+            }
+        } catch (Exception ignored) {}
+        return fallback;
     }
 
     private static String normalizeHost(String h) {
