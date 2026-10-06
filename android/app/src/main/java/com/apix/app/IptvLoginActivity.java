@@ -61,11 +61,10 @@ public class IptvLoginActivity extends AppCompatActivity {
     private void handleSave() {
         String name = nameField.getText().toString().trim();
         final String hostInput = normalizeHost(hostField.getText().toString().trim());
-        String host = hostInput;
         String user = userField.getText().toString().trim();
         String pass = passField.getText().toString().trim();
 
-        if (TextUtils.isEmpty(host) || TextUtils.isEmpty(user) || TextUtils.isEmpty(pass)) {
+        if (TextUtils.isEmpty(hostInput) || TextUtils.isEmpty(user) || TextUtils.isEmpty(pass)) {
             Toast.makeText(this, "أكمل الرابط واسم المستخدم وكلمة المرور", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -76,7 +75,7 @@ public class IptvLoginActivity extends AppCompatActivity {
         showStatus("جارٍ التحقق من السيرفر...");
         final String rawHost = hostField.getText().toString().trim();
         new Thread(() -> {
-            String host = resolveServerCode(rawHost, hostInput);
+            final String host = resolveServerCode(rawHost, hostInput);
             VerifyResult result = verify(host, user, pass);
             runOnUiThread(() -> {
                 saveBtn.setEnabled(true);
