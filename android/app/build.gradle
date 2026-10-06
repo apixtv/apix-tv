@@ -128,6 +128,10 @@ android {
                 cmake { arguments "-DAPIX_RELEASE_BUILD=0" }
             }
             debuggable true
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'),
+                          'proguard-rules.pro'
             // نفس بصمة توقيع الريليز ليعمل الديباج مع خدمات مقيدة ببصمة محددة.
             signingConfig signingConfigs.release
         }
@@ -221,7 +225,6 @@ dependencies {
     debugImplementation 'androidx.compose.ui:ui-tooling'
     debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }
-
 
 // Belt and braces: the movies modules live inside app/src/main/java and ship
 // their own *.gradle.kts scripts + build/ outputs. Kotlin/kapt tasks of :app
