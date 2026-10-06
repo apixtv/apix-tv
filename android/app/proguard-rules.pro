@@ -117,3 +117,9 @@
     @kotlin.Metadata <fields>;
     @kotlin.Metadata <methods>;
 }
+
+# 14. RHINO & DESKTOP JAVA COMPATIBILITY (EXTRACTORS JS ENGINE)
+-dontwarn java.beans.**
+-dontwarn javax.script.**
+-dontwarn org.mozilla.javascript.**
+-keep class org.mozilla.javascript.** { *; }
