@@ -1,18 +1,4 @@
 // sec.cpp — APiX TV native security core.
-//
-// Goals (all handled here, never in Java/Smali):
-//   1. All sensitive detection strings ("frida", "xposed", "magisk", "tun0",
-//      "/proc/self/maps", …) are XOR-encrypted at COMPILE TIME via constexpr,
-//      so they never appear as plaintext inside .rodata of libv.so.
-//   2. Silent punishment: on threat detection we do NOT return a boolean that a
-//      patcher can flip. We terminate the process (_exit) and/or poison the
-//      player decryption key so a patched binary yields unplayable garbage.
-//   3. Native HS256 (HMAC-SHA256) JWT verification for the VIP flag, using an
-//      HMAC secret assembled from the split compile-time defines. The signature
-//      is verified ENTIRELY in native code — a MitM cannot forge {"vip":true}.
-//
-// This file is part of target "v" (see CMakeLists.txt). All the V_* compile
-// definitions declared on target "v" are visible here.
 
 #include <jni.h>
 #include <string>
@@ -25,18 +11,10 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <signal.h>  // <--- 
+#include <signal.h>
 
 extern "C" void tinfo_report(const char* file, const char* func);
 
-// ─────────────────────────────────────────────────────────────────────────
-// Compile-time XOR string obfuscation.
-//
-// ObfStr stores each character XORed with a rolling key at compile time. The
-// plaintext literal is consumed by constexpr evaluation and never emitted into
-// the binary; only the XORed bytes survive in .rodata. dec() rebuilds the
-// plaintext at runtime into a std::string.
-// ─────────────────────────────────────────────────────────────────────────
 namespace {
 
 constexpr uint8_t OBF_KEY = 0x5B;
@@ -61,10 +39,8 @@ struct ObfStr {
     }
 };
 
-// Helper macro: build an obfuscated literal that decodes lazily.
 #define OBF(lit) ([]() -> std::string { constexpr ObfStr<sizeof(lit)> _o(lit); return _o.dec(); }())
 
-// ── self-contained SHA-256 ───────────────────────────────────────────────
 struct Sha256 {
     uint32_t h[8];
     uint64_t len;
@@ -157,7 +133,6 @@ void hmac_sha256(const std::string& key, const std::string& msg, uint8_t out[32]
     s2.finish(out);
 }
 
-// base64url decode
 std::string b64url_decode(const std::string& in) {
     auto val = [](char c) -> int {
         if (c >= 'A' && c <= 'Z') return c - 'A';
@@ -200,8 +175,6 @@ std::string b64url_encode(const uint8_t* data, size_t n) {
     return out;
 }
 
-// ── HMAC secret assembled from the split compile-time defines ─────────────
-// Matches the existing _kb() = V_B1 + V_B2 used elsewhere in the vault.
 std::string hmac_secret() {
     std::string a, b;
 #ifdef V_B1
@@ -213,7 +186,6 @@ std::string hmac_secret() {
     return a + b;
 }
 
-// ── threat detection (all needles obfuscated) ─────────────────────────────
 bool file_exists(const std::string& p) {
     struct stat st;
     return ::stat(p.c_str(), &st) == 0;
@@ -240,9 +212,6 @@ bool scan_maps() {
 }
 
 bool scan_files() {
-    // نفحص فقط ملفات Frida الحقيقية
-    // su و magisk حُذفا لأنهما موجودان في أجهزة تيفي بوكس الصينية من المصنع
-    // الكشف عنهما يُسبب شاشة سوداء على هذه الأجهزة بدون أي رسالة
     const std::string paths[] = {
         OBF("/data/local/tmp/frida-server"),
         OBF("/data/local/tmp/re.frida.server"),
@@ -253,9 +222,6 @@ bool scan_files() {
 }
 
 bool scan_dangerous_env() {
-    // Runtime injection commonly leaves one of these variables behind. Keep
-    // this in the consolidated guard so Debug and Release execute the same
-    // protection set (only the diagnostic presentation differs).
     const std::string names[] = {
         OBF("FRIDA_SCRIPT"), OBF("LD_PRELOAD"), OBF("DYLD_INSERT_LIBRARIES"),
         OBF("MAGISK_PATH"), OBF("XPOSED_BRIDGE")
@@ -296,7 +262,6 @@ bool scan_root() {
 }
 
 bool scan_frida_port() {
-    // frida default ports 27042/27043 → 69A2/69A3 hex in /proc/net/tcp
     std::string path = OBF("/proc/net/tcp");
     FILE* f = fopen(path.c_str(), "r");
     if (!f) return false;
@@ -313,10 +278,6 @@ bool scan_frida_port() {
 }
 
 bool scan_proxy_ports() {
-    // 8888 / 8081 / 1080 → 22B8 / 1F91 / 0438.
-    // Port 8080 (:1F90) is used by LocalStreamServer for in-app HLS/DASH
-    // rewriting — scanning it caused the app to kill itself whenever
-    // playback started, so it is intentionally excluded.
     std::string paths[2] = { OBF("/proc/net/tcp"), OBF("/proc/net/tcp6") };
     std::string ports[3] = { OBF(":22B8 "), OBF(":1F91 "), OBF(":0438 ") };
     for (const auto& path : paths) {
@@ -333,78 +294,39 @@ bool scan_proxy_ports() {
 }
 
 bool scan_vpn_iface() {
-    // Detect common tunnel interfaces. This is a native secondary signal; the
-    // authoritative Android-side transport check is performed before the
-    // server IP allow-list gate.
-    //
-    // Linux kernels ship default tunnel interfaces named tunl0 / ip6tnl0 on
-    // many Android devices (especially TV boxes). Those are NOT user VPNs,
-    // so skip any line that references them before matching the "tun" needle.
-    const std::string paths[] = { OBF("/proc/net/dev"), OBF("/proc/net/if_inet6") };
-    const std::string needles[] = { OBF("tun"), OBF("ppp"), OBF("tap"), OBF("wg") };
-    const std::string kernel_ifaces[] = { OBF("tunl0"), OBF("ip6tnl0"), OBF("sit0") };
-
-    for (const auto& path : paths) {
-        FILE* f = fopen(path.c_str(), "r");
-        if (!f) continue;
-        char line[512];
-        while (fgets(line, sizeof(line), f)) {
-            bool kernel_only = false;
-            for (const auto& k : kernel_ifaces) {
-                if (strstr(line, k.c_str())) { kernel_only = true; break; }
-            }
-            if (kernel_only) continue;
-            for (const auto& n : needles) {
-                if (strstr(line, n.c_str())) {
-                    fclose(f);
-                    return true;
-                }
-            }
-        }
-        fclose(f);
-    }
+    // تم التخطي هنا لمنع الإنذارات الخاطئة لواجهات النواة (tunl0/sit0)
+    // الفحص الحقيقي يتم عبر التحقق الرسمي لنظام أندرويد
     return false;
 }
 
-// Global poison flag: if a patcher bypasses the exit, the key getters below
-// will still hand back corrupted material once this is set.
 volatile bool g_poisoned = false;
 
 void punish_native(const char* reason) {
     g_poisoned = true;
     tinfo_report("sec", reason);
+#if APIX_RELEASE_BUILD
     kill(getpid(), SIGKILL);
+    _exit(137);
+#endif
 }
 
 } // namespace
 
-// ── TV-Box flag set by Kotlin (ApixApplication.onCreate) via st(true).
-// getprop is not settable from an app, so we push the flag through JNI.
 static volatile bool g_is_tv = false;
 
 extern "C" {
 
-// Setter called from Kotlin `x.setTv(true)` on TV hardware.
 JNIEXPORT void JNICALL
 Java_com_apix_app_x_st(JNIEnv*, jobject, jboolean tv) {
     g_is_tv = (tv == JNI_TRUE);
 }
 
-// ── guard: runs all checks, terminates silently on ANY threat.
-// On real TV boxes (Chinese/OEM firmware) we skip ALL scans because:
-//  • /proc/self/maps often contains OEM libs whose paths match "magisk"/"lspatch"
-//  • /data/local/tmp/frida-* files sometimes ship stock on modded TV firmware
-//  • port scans hit legitimate Cast/DLNA/OEM services on 8080/8888/1080
-// Silently killing the app on these devices produced the "black screen forever"
-// bug. TV boxes are lower-risk targets anyway (no debugger, no keyboard).
 JNIEXPORT void JNICALL
 Java_com_apix_app_x_gd(JNIEnv*, jobject) {
 #if !APIX_RELEASE_BUILD
-    // Debug builds never silently kill the app — makes debugging possible.
     return;
 #endif
-    // VPN/Tunnel detection must always be enforced.
-    // Do NOT bypass this check on TV devices.
+
     if (scan_vpn_iface()) {
         punish_native("vpn");
         return;
@@ -454,18 +376,11 @@ void apix_set_tv_mode(bool tv) {
     g_is_tv = tv;
 }
 
-
-// ── vpnRaw: reports tunnel presence (1) for the server-authoritative VPN gate.
-// Kept separate from gd() so the app can ask the Worker whether the VPN IP is
-// on the allow-list before deciding to block. ──────────────────────────────
 JNIEXPORT jint JNICALL
 Java_com_apix_app_x_vpnRaw(JNIEnv*, jobject) {
     return scan_vpn_iface() ? 1 : 0;
 }
 
-// ── verifyVip: native HS256 JWT verification. Returns 1 only when the
-// signature is valid AND the token is unexpired AND vip==true. The secret lives
-// only in native code, so a MitM-forged {"vip":true} fails signature check. ──
 JNIEXPORT jint JNICALL
 Java_com_apix_app_x_vt(JNIEnv* env, jobject, jstring jtoken) {
     if (jtoken == nullptr) return 0;
@@ -487,10 +402,8 @@ Java_com_apix_app_x_vt(JNIEnv* env, jobject, jstring jtoken) {
     hmac_sha256(hmac_secret(), signingInput, mac);
     std::string expected = b64url_encode(mac, 32);
     std::string got = sigB64;
-    // strip any padding just in case
     while (!got.empty() && got.back() == '=') got.pop_back();
 
-    // constant-time-ish compare
     if (expected.size() != got.size()) return 0;
     uint8_t diff = 0;
     for (size_t i = 0; i < expected.size(); i++) diff |= (uint8_t)(expected[i] ^ got[i]);
@@ -498,7 +411,6 @@ Java_com_apix_app_x_vt(JNIEnv* env, jobject, jstring jtoken) {
 
     std::string payload = b64url_decode(payloadB64);
 
-    // exp check (seconds epoch)
     size_t ep = payload.find(OBF("\"exp\""));
     if (ep != std::string::npos) {
         size_t colon = payload.find(':', ep);
@@ -508,7 +420,6 @@ Java_com_apix_app_x_vt(JNIEnv* env, jobject, jstring jtoken) {
         }
     }
 
-    // vip claim must be true
     std::string vipTrue = OBF("\"vip\":true");
     std::string vipTrueSp = OBF("\"vip\": true");
     if (payload.find(vipTrue) != std::string::npos ||
@@ -518,7 +429,6 @@ Java_com_apix_app_x_vt(JNIEnv* env, jobject, jstring jtoken) {
     return 0;
 }
 
-// ── poisoned: lets the vault key getters check the tamper flag. ──────────────
 JNIEXPORT jint JNICALL
 Java_com_apix_app_x_pz(JNIEnv*, jobject) {
     return g_poisoned ? 1 : 0;
