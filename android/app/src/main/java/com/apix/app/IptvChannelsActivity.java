@@ -136,7 +136,8 @@ public class IptvChannelsActivity extends AppCompatActivity {
     }
 
     private void play(IptvEngine.Stream s) {
-        Intent i = new Intent(this, PlayerActivity.class);
+        // توجيه التشغيل إلى المشغل الموحد الأصلي ComposeActivity بدلاً من المشغل القديم
+        Intent i = new Intent(this, ComposeActivity.class);
         i.putExtra("streamConfig", engine.playerConfigJson(s));
         startActivity(i);
     }
