@@ -1,24 +1,4 @@
 // nvp.cpp — Net + VIP + Punish native core.
-//
-// Purpose: consolidate the three highest-value security operations into a
-// single native surface that Java's Net.java is the ONLY caller of. This is
-// deliberately NOT wired into `x.kt` / vault.cpp — a hooker who tampers with
-// `x` will not intercept these checks, and vice versa.
-//
-// Exposed JNI methods (all live under `com.apix.app.Net`):
-//   nvpVerifySsl(String hostname, String pinsCsv, byte[] spkiDer)
-//       → returns 1 when at least one pin matches sha256(spkiDer), else 0.
-//   nvpCheckVpn(String currentIp, String allowlistCsv)
-//       → when a VPN tunnel is up and `currentIp` is NOT in the allowlist,
-//         reports via tostinfo and terminates. Returns 0 for "safe".
-//   nvpCheckBan(String status)
-//       → hard exit if server verdict is not ACTIVE. Server contact stays in
-//         Java (already handles TLS + envelope decryption); this native gate
-//         cannot be flipped by a Smali patcher.
-//   nvpCheckVip(String vipToken) → HS256 verification, reusing sec.cpp's vt().
-//
-// All sensitive tokens are XOR-obfuscated at compile time so `strings libv.so`
-// cannot reveal our detection surface.
 
 #include <jni.h>
 #include <string>
@@ -30,13 +10,10 @@
 #include <vector>
 #include <ctime>
 
-// Forward decls from sibling TUs (same target `v`).
 extern "C" void tinfo_report(const char* file, const char* func);
 extern "C" void apix_native_guard();
 extern "C" void apix_set_tv_mode(bool tv);
-// sec.cpp exposes an HS256 verifier through `Java_com_apix_app_x_vt` — we
-// don't call it directly across TUs (keeps nvp independent of x) and instead
-// re-implement a minimal HS256 check using the split HMAC secret defines.
+
 #ifndef V_B1
 #define V_B1 ""
 #endif
@@ -46,7 +23,6 @@ extern "C" void apix_set_tv_mode(bool tv);
 
 namespace {
 
-// ── SHA-256 (compact, standalone) ────────────────────────────────
 struct Sha256 {
     uint32_t s[8];
     uint64_t bits;
@@ -126,7 +102,6 @@ std::string hex(const uint8_t* p, size_t n) {
     return r;
 }
 
-// Base64 (URL-safe, no padding) — for JWT signature decoding.
 int b64v(char c) {
     if (c>='A'&&c<='Z') return c-'A';
     if (c>='a'&&c<='z') return c-'a'+26;
@@ -158,7 +133,6 @@ void hmac_sha256(const uint8_t* key, size_t klen, const uint8_t* msg, size_t mle
     Sha256 s2; s2.init(); s2.update(opad,64); s2.update(inner,32); s2.finish(out);
 }
 
-// Split trim helper — treats comma AND whitespace as separators.
 std::vector<std::string> split_csv(const std::string& s) {
     std::vector<std::string> out;
     std::string cur;
@@ -171,7 +145,6 @@ std::vector<std::string> split_csv(const std::string& s) {
     return out;
 }
 
-// XOR-obfuscated file token so `strings libv.so | grep nvp` gets nothing.
 template <size_t N>
 struct T {
     char d[N];
@@ -190,8 +163,10 @@ static constexpr T FTAG{"nvp"};
 
 void report_and_die(const char* func) {
     tinfo_report(FTAG.get().c_str(), func);
+#if APIX_RELEASE_BUILD
     kill(getpid(), SIGKILL);
     _exit(137);
+#endif
 }
 
 } // namespace
@@ -216,16 +191,13 @@ Java_com_apix_app_Net_nvpTerminate(JNIEnv* env, jclass, jstring jreason) {
     report_and_die(reason.c_str());
 }
 
-// ── SSL pinning ────────────────────────────────────────────────────
-// Java hands us the pins CSV + the raw SPKI DER bytes of the negotiated
-// leaf cert. We compute SHA-256 in native code and compare against the pins.
 JNIEXPORT jint JNICALL
 Java_com_apix_app_Net_nvpVerifySsl(JNIEnv* env, jclass, jstring jpins, jbyteArray jspki) {
     if (!jpins || !jspki) return 0;
     const char* pc = env->GetStringUTFChars(jpins, nullptr);
     std::string pins = pc ? pc : "";
     if (pc) env->ReleaseStringUTFChars(jpins, pc);
-    if (pins.empty()) return 1; // pinning disabled → allow
+    if (pins.empty()) return 1;
 
     jsize len = env->GetArrayLength(jspki);
     std::vector<uint8_t> spki(len);
@@ -235,8 +207,6 @@ Java_com_apix_app_Net_nvpVerifySsl(JNIEnv* env, jclass, jstring jpins, jbyteArra
     uint8_t out[32]; s.finish(out);
     std::string got_hex = hex(out, 32);
 
-    // Accept two encodings for pins: base64 (Android standard) or hex.
-    // For base64 we compare after decoding both sides to raw bytes.
     for (const auto& p : split_csv(pins)) {
         std::string lp; lp.reserve(p.size());
         for (char c : p) lp.push_back((char)tolower((unsigned char)c));
@@ -247,10 +217,9 @@ Java_com_apix_app_Net_nvpVerifySsl(JNIEnv* env, jclass, jstring jpins, jbyteArra
     return 0;
 }
 
-// ── VPN allowlist enforcement ──────────────────────────────────────
 JNIEXPORT jint JNICALL
 Java_com_apix_app_Net_nvpCheckVpn(JNIEnv* env, jclass, jboolean vpnUp, jstring jip, jstring jlist) {
-    if (vpnUp != JNI_TRUE) return 0; // no tunnel → nothing to enforce
+    if (vpnUp != JNI_TRUE) return 0;
     const char* ipc = jip   ? env->GetStringUTFChars(jip,   nullptr) : nullptr;
     const char* lsc = jlist ? env->GetStringUTFChars(jlist, nullptr) : nullptr;
     std::string ip   = ipc ? ipc : "";
@@ -258,11 +227,13 @@ Java_com_apix_app_Net_nvpCheckVpn(JNIEnv* env, jclass, jboolean vpnUp, jstring j
     if (ipc) env->ReleaseStringUTFChars(jip, ipc);
     if (lsc) env->ReleaseStringUTFChars(jlist, lsc);
 
-    if (ip.empty()) report_and_die("vpn_no_ip");
+    if (ip.empty()) {
+        report_and_die("vpn_no_ip");
+        return 1;
+    }
 
     for (const auto& allow : split_csv(list)) {
-        if (allow == ip) return 0; // exact IP allow-list match
-        // Simple CIDR-ish prefix support: "1.2.3." matches "1.2.3.*".
+        if (allow == ip) return 0;
         if (!allow.empty() && allow.back() == '.' &&
             ip.compare(0, allow.size(), allow) == 0) return 0;
     }
@@ -270,9 +241,6 @@ Java_com_apix_app_Net_nvpCheckVpn(JNIEnv* env, jclass, jboolean vpnUp, jstring j
     return 1;
 }
 
-// ── Ban gate ───────────────────────────────────────────────────────
-// Called after the Java-side handshake resolves. If verdict != ACTIVE we
-// terminate from native — Smali patches on the Java caller cannot skip this.
 JNIEXPORT jint JNICALL
 Java_com_apix_app_Net_nvpCheckBan(JNIEnv* env, jclass, jstring jstatus) {
     if (!jstatus) return 0;
@@ -281,13 +249,11 @@ Java_com_apix_app_Net_nvpCheckBan(JNIEnv* env, jclass, jstring jstatus) {
     if (sc) env->ReleaseStringUTFChars(jstatus, sc);
     for (auto& c : s) c = (char)toupper((unsigned char)c);
     if (s == "ACTIVE" || s == "OK" || s.empty() || s == "ERROR") return 0;
-    // Anything else (TEMP_BAN, PERMA_BAN, TAMPERED_MOD, ENVIRONMENT_DANGER,
-    // VPN_BLOCK, WIPE) → hard kill through tostinfo.
+
     report_and_die("ban");
     return 1;
 }
 
-// ── VIP verification (HS256) ───────────────────────────────────────
 JNIEXPORT jint JNICALL
 Java_com_apix_app_Net_nvpCheckVip(JNIEnv* env, jclass, jstring jtoken) {
     if (!jtoken) return 0;
@@ -302,9 +268,6 @@ Java_com_apix_app_Net_nvpCheckVip(JNIEnv* env, jclass, jstring jtoken) {
     std::string signing = tok.substr(0, p2);
     std::string sig     = tok.substr(p2+1);
 
-    // Reconstruct HMAC secret from split defines. If either half is missing
-    // the token cannot possibly verify — return 0 without exiting so the
-    // caller can decide (VIP absence must not brick a legit user).
     std::string secret = std::string(V_B1) + std::string(V_B2);
     if (secret.empty()) return 0;
 
@@ -313,7 +276,7 @@ Java_com_apix_app_Net_nvpCheckVip(JNIEnv* env, jclass, jstring jtoken) {
                 reinterpret_cast<const uint8_t*>(signing.data()), signing.size(), mac);
     auto sig_raw = b64url_dec(sig);
     if (sig_raw.size() != 32) return 0;
-    // Constant-time compare.
+
     uint8_t diff = 0;
     for (int i=0;i<32;i++) diff |= (uint8_t)(sig_raw[i] ^ mac[i]);
     if (diff != 0) return 0;
