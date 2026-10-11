@@ -61,6 +61,13 @@
             android:configChanges="orientation|screenSize|keyboardHidden|layoutDirection"
             android:theme="@style/Theme.TVPlus.NoActionBar" />
 
+        <!-- Home hub (Live / Movies / Settings). Was missing → ActivityNotFoundException after the gate code -->
+        <activity
+            android:name=".HomeComposeActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|layoutDirection"
+            android:theme="@style/Theme.TVPlus.NoActionBar" />
+
         <!-- Compose Main Activity -->
         <activity
             android:name=".ComposeActivity"
@@ -116,29 +123,6 @@
         <activity
             android:name=".MainActivity"
             android:exported="false"
-            android:theme="@style/Theme.TVPlus.NoActionBar" />
-
-        <!-- Movies launcher (extensions-driven library UI) -->
-        <activity
-            android:name="com.lagradost.cloudstream3.apix.ApixLauncherActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"
-            android:theme="@style/Theme.TVPlus.NoActionBar"
-            tools:replace="android:configChanges" />
-
-        <!-- IPTV server login -->
-        <activity
-            android:name=".IptvLoginActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden|layoutDirection"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.TVPlus.NoActionBar" />
-
-        <!-- IPTV channels browser (Xtream Codes) -->
-        <activity
-            android:name=".IptvChannelsActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden|layoutDirection"
             android:theme="@style/Theme.TVPlus.NoActionBar" />
 
         <!-- Kill Screen removed: bans are now enforced silently (wipe + close). -->
