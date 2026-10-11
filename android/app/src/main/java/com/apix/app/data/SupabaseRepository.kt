@@ -26,6 +26,11 @@ object SupabaseRepository {
 
     fun observeCategories(): Flow<List<Category>> = flow {
         val ctx = appContext ?: throw IllegalStateException("Repository not initialized")
+        // IPTV mode: same UI, data comes from the Xtream account (4 fixed sections).
+        if (com.apix.app.iptv.IptvManager.isActive(ctx)) {
+            emit(runCatching { com.apix.app.iptv.IptvManager.load(ctx)?.categories }.getOrNull() ?: emptyList())
+            return@flow
+        }
         val data = suspendCoroutine<SupabaseDataManager.DataBundle?> { cont ->
             SupabaseDataManager.fetchRemote(ctx, object : SupabaseDataManager.DataCallback {
                 override fun onSuccess(data: SupabaseDataManager.DataBundle) { cont.resume(data) }
@@ -72,6 +77,10 @@ object SupabaseRepository {
 
     fun observeSideMenus(): Flow<Map<String, SideMenu>> = flow {
         val ctx = appContext ?: throw IllegalStateException("Repository not initialized")
+        if (com.apix.app.iptv.IptvManager.isActive(ctx)) {
+            emit(runCatching { com.apix.app.iptv.IptvManager.load(ctx)?.sideMenus }.getOrNull() ?: emptyMap())
+            return@flow
+        }
         val data = suspendCoroutine<SupabaseDataManager.DataBundle?> { cont ->
             SupabaseDataManager.fetchRemote(ctx, object : SupabaseDataManager.DataCallback {
                 override fun onSuccess(data: SupabaseDataManager.DataBundle) { cont.resume(data) }
