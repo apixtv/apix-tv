@@ -336,7 +336,9 @@ public class SplashActivity extends AppCompatActivity {
                     getIntent().getStringExtra("streamConfig") != null
                     || (getIntent().getStringExtra("notification_action") != null
                         && !getIntent().getStringExtra("notification_action").isEmpty());
-            Class<?> target = (gateEnabled && !bypassed)
+            // An active IPTV account is an authorised entry on its own.
+            boolean iptvActive = com.lagradost.cloudstream3.apix.iptv.IptvAccount.isActive(SplashActivity.this);
+            Class<?> target = (gateEnabled && !bypassed && !iptvActive)
                     ? GateActivity.class
                     : (directCompose ? ComposeActivity.class : HomeComposeActivity.class);
             runOnUiThread(() -> AdManager.maybeRunAppOpenGate(SplashActivity.this, () -> {
