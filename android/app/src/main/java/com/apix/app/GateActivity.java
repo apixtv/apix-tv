@@ -58,10 +58,6 @@ public class GateActivity extends AppCompatActivity {
             startActivity(new Intent(GateActivity.this, AboutActivity.class));
         });
 
-        MaterialButton iptvBtn = findViewById(R.id.gate_iptv);
-        iptvBtn.setOnClickListener(v ->
-                startActivity(new Intent(GateActivity.this, IptvLoginActivity.class)));
-
         // Fetch gate config from Supabase
         new Thread(() -> {
             try {
@@ -145,7 +141,8 @@ public class GateActivity extends AppCompatActivity {
                     sp.edit()
                         .putBoolean(KEY_BYPASS_OK, true)
                         .putString(KEY_BYPASS_CODE, code)
-                        .apply();
+                        .putLong("bypass_at", System.currentTimeMillis())
+                        .commit(); // synchronous: Splash must see the flag on next launch
                     runOnUiThread(this::goToMain);
                 } else {
                     runOnUiThread(() -> android.widget.Toast.makeText(this, "كود غير صحيح", android.widget.Toast.LENGTH_SHORT).show());
@@ -159,7 +156,15 @@ public class GateActivity extends AppCompatActivity {
     private void goToMain() {
         // A successful dashboard bypass opens the new Home hub.
         // Manual stream entry still goes directly to ComposeActivity above.
-        startActivity(new Intent(this, HomeComposeActivity.class));
+        if (isFinishing() || isDestroyed()) return;
+        try {
+            Intent it = new Intent(this, HomeComposeActivity.class);
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(it);
+        } catch (Throwable t) {
+            // Fallback: never leave the user stuck/killed — open the live screen directly.
+            startActivity(new Intent(this, ComposeActivity.class));
+        }
         finish();
     }
 
