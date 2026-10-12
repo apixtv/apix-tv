@@ -280,9 +280,12 @@ private fun HomeScreen(
                             imageRes = com.apix.app.R.drawable.home_live_thumb,
                             modifier = Modifier.weight(1f),
                             onClick = {
-                                context.startActivity(
-                                    android.content.Intent(context, com.apix.app.IptvChannelsActivity::class.java)
-                                )
+                                // Account saved → original live screens with IPTV data; otherwise → login.
+                                val cls = if (com.lagradost.cloudstream3.apix.iptv.IptvAccount.load(context) != null) {
+                                    com.lagradost.cloudstream3.apix.iptv.IptvAccount.setMode(context, com.lagradost.cloudstream3.apix.iptv.IptvAccount.MODE_IPTV)
+                                    com.apix.app.ComposeActivity::class.java
+                                } else com.apix.app.IptvLoginActivity::class.java
+                                context.startActivity(android.content.Intent(context, cls))
                             }
                         )
 
