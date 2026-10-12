@@ -58,6 +58,10 @@ public class GateActivity extends AppCompatActivity {
             startActivity(new Intent(GateActivity.this, AboutActivity.class));
         });
 
+        MaterialButton iptvBtn = findViewById(R.id.gate_iptv);
+        iptvBtn.setOnClickListener(v ->
+                startActivity(new Intent(GateActivity.this, IptvLoginActivity.class)));
+
         // Fetch gate config from Supabase
         new Thread(() -> {
             try {
@@ -162,7 +166,7 @@ public class GateActivity extends AppCompatActivity {
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             startActivity(it);
         } catch (Throwable t) {
-            // Fallback: never leave the user stuck/killed — open the live screen directly.
+            // Fallback: never close the app — open the live screen directly.
             startActivity(new Intent(this, ComposeActivity.class));
         }
         finish();
