@@ -26,7 +26,7 @@ object SupabaseRepository {
 
     fun observeCategories(): Flow<List<Category>> = flow {
         val ctx = appContext ?: throw IllegalStateException("Repository not initialized")
-        // IPTV mode: same UI, data comes from the Xtream account (4 fixed sections).
+        // IPTV mode: same original UI, data comes from the Xtream account.
         if (com.apix.app.iptv.IptvManager.isActive(ctx)) {
             emit(runCatching { com.apix.app.iptv.IptvManager.load(ctx)?.categories }.getOrNull() ?: emptyList())
             return@flow
@@ -77,6 +77,7 @@ object SupabaseRepository {
 
     fun observeSideMenus(): Flow<Map<String, SideMenu>> = flow {
         val ctx = appContext ?: throw IllegalStateException("Repository not initialized")
+        // IPTV mode: same original UI, data comes from the Xtream account.
         if (com.apix.app.iptv.IptvManager.isActive(ctx)) {
             emit(runCatching { com.apix.app.iptv.IptvManager.load(ctx)?.sideMenus }.getOrNull() ?: emptyMap())
             return@flow
