@@ -86,6 +86,7 @@ public class IptvLoginActivity extends AppCompatActivity {
                     IptvCredStore.putEnc(ed, KEY_USER, user);
                     IptvCredStore.putEnc(ed, KEY_PASS, pass);
                     ed.putBoolean(KEY_ACTIVE, true);
+                    ed.putString("iptv_mode", "iptv");
                     ed.putString(KEY_EXP_DATE, result.expDate == null ? "" : result.expDate);
                     ed.putLong(KEY_EXP_DAYS, result.daysLeft);
                     ed.putInt(KEY_MAX_CONN, result.maxConn);
@@ -104,7 +105,10 @@ public class IptvLoginActivity extends AppCompatActivity {
                         msg.append(" — جميع الاتصالات مستخدمة الآن");
                     }
                     Toast.makeText(this, msg.toString(), Toast.LENGTH_LONG).show();
-                    startActivity(new android.content.Intent(this, IptvChannelsActivity.class));
+                    // Same original UI: open the 3-tile home (Live / Movies / Settings).
+                    android.content.Intent home = new android.content.Intent(this, HomeComposeActivity.class);
+                    home.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(home);
                     finish();
                 } else if (result.ok == 0) {
                     showStatus("بيانات الدخول غير صحيحة");
