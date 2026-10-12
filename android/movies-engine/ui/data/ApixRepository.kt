@@ -468,6 +468,13 @@ class ApixRepository(private val context: Context) {
         onSub: (SubtitleData) -> Unit,
         onProgress: (String) -> Unit = {},
     ) {
+        // IPTV mode: only the IPTV server's VOD library is used — no app/extension servers.
+        if (com.lagradost.cloudstream3.apix.iptv.IptvAccount.isActive(context)) {
+            onProgress("البحث في مكتبة IPTV…")
+            val n = runCatching { resolveFromIptv(item, season, episode, onLink) }.getOrDefault(0)
+            onProgress(if (n > 0) "IPTV — $n سيرفر" else "غير متوفر على سيرفر IPTV")
+            return
+        }
         val seenLinks = Collections.synchronizedSet(mutableSetOf<String>())
         val seenSubs = Collections.synchronizedSet(mutableSetOf<String>())
 
@@ -517,6 +524,16 @@ class ApixRepository(private val context: Context) {
         ranked.drop(FAST_LANE).amap { run(it) }
     }
 
+    private suspend fun resolveFromIptv(
+        item: ApixItem, season: Int?, episode: Int?, onLink: (ExtractorLink) -> Unit,
+    ): Int {
+        val extra = if (item.altTitles.isEmpty()) runCatching { fetchAltTitles(item) }.getOrDefault(emptyList()) else item.altTitles
+        val titles = (listOf(item.title) + extra).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        return com.lagradost.cloudstream3.apix.iptv.IptvVodMatcher.resolve(
+            context, titles, item.year, item.kind == ApixKind.MOVIE, season, episode, onLink,
+        )
+    }
+
     private fun buildSearchItem(item: ApixItem): ApixItem {
         val extraTitles = if (item.altTitles.isEmpty()) fetchAltTitles(item) else item.altTitles
         val titles = (listOf(item.title) + extraTitles + item.altTitles)
@@ -547,6 +564,11 @@ class ApixRepository(private val context: Context) {
     ): ApixPlayback {
         val links = Collections.synchronizedList(mutableListOf<ExtractorLink>())
         val subs = Collections.synchronizedList(mutableListOf<SubtitleData>())
+        if (com.lagradost.cloudstream3.apix.iptv.IptvAccount.isActive(context)) {
+            runCatching { resolveFromIptv(item, season, episode) { links.add(it) } }
+            onProgress("IPTV — ${links.size} سيرفر")
+            return ApixPlayback(links.toList(), emptyList())
+        }
         val seenLinks = Collections.synchronizedSet(mutableSetOf<String>())
         val seenSubs = Collections.synchronizedSet(mutableSetOf<String>())
 
