@@ -2167,6 +2167,13 @@ fun ChannelsDrawer(
     onSelect: (com.apix.app.data.Channel) -> Unit,
     onDismiss: () -> Unit
 ) {
+    // A Dialog is its own window: the D-pad focus stays trapped inside the drawer
+    // until it is closed (X / Back) or a channel is chosen.
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+    val firstFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     Box(
         Modifier.fillMaxSize()
             .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.25f))
@@ -2192,6 +2199,8 @@ fun ChannelsDrawer(
             LaunchedEffect(Unit) {
                 val idx = channels.indexOfFirst { it.id == currentId }
                 if (idx > 0) listState.scrollToItem(idx)
+                kotlinx.coroutines.delay(120)
+                runCatching { firstFocus.requestFocus() }
             }
             androidx.compose.foundation.lazy.LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(channels.size) { i ->
@@ -2210,6 +2219,7 @@ fun ChannelsDrawer(
                                 }
                             )
                             .border(if (active || focused) 1.5.dp else 0.dp, if (active || focused) Gold else androidx.compose.ui.graphics.Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .then(if (active || (currentId == null && i == 0) || (channels.none { it.id == currentId } && i == 0)) Modifier.focusRequester(firstFocus) else Modifier)
                             .clickable(interactionSource = src, indication = null) { onSelect(ch) }
                             .padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -2227,6 +2237,7 @@ fun ChannelsDrawer(
             }
         }
     }
+}
 }
 
 @Composable
