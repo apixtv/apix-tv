@@ -63,6 +63,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 
 private val HomeGold = Color(0xFFFFC94A)
 private val HomeGoldDark = Color(0xFF6E4D13)
@@ -123,393 +133,176 @@ private enum class HomePage {
     Settings
 }
 
+
+private data class TileSpec(val title: String, val subtitle: String, val image: Int, val onClick: () -> Unit)
+
 @Composable
 private fun HomeScreen(
     onLive: () -> Unit,
     onMovies: () -> Unit,
     onSettings: () -> Unit
 ) {
-    val context = LocalContext.current
     var now by remember { mutableStateOf(Date()) }
     val liveFocus = remember { FocusRequester() }
-
     LaunchedEffect(Unit) {
-        liveFocus.requestFocus()
-
-        while (true) {
-            now = Date()
-            delay(1000)
-        }
+        runCatching { liveFocus.requestFocus() }
+        while (true) { now = Date(); delay(1000) }
     }
+    val dateText = remember(now) { SimpleDateFormat("EEEE، d MMMM", Locale("ar")).format(now) }
+    val timeText = remember(now) { SimpleDateFormat("hh:mm a", Locale.getDefault()).format(now) }
 
-    val dateText = remember(now) {
-        SimpleDateFormat(
-            "dd/MM/yyyy",
-            Locale.getDefault()
-        ).format(now)
-    }
+    val live = TileSpec("بث مباشر", "جميع القنوات المباشرة وأقوى البطولات", com.apix.app.R.drawable.home_live_thumb, onLive)
+    val movies = TileSpec("أفلام ومسلسلات", "أحدث الأفلام العالمية والمسلسلات", com.apix.app.R.drawable.home_movies_thumb, onMovies)
+    val settings = TileSpec("الإعدادات", "الحساب والسيرفر وتخصيص التطبيق", com.apix.app.R.drawable.home_settings_thumb, onSettings)
 
-    val timeText = remember(now) {
-        SimpleDateFormat(
-            "hh:mm a",
-            Locale.getDefault()
-        ).format(now)
-    }
-
-    CompositionLocalProvider(
-        LocalLayoutDirection provides LayoutDirection.Rtl
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xFF050505),
-                            Color(0xFF0A0805),
-                            Color(0xFF020202)
-                        )
-                    )
-                )
-                .padding(
-                    horizontal = 14.dp,
-                    vertical = 12.dp
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            val panelWidth = maxWidth.coerceAtMost(1280.dp)
-
-            Column(
-                modifier = Modifier
-                    .widthIn(max = panelWidth)
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFF15100B),
-                                Color(0xFF050505)
-                            ),
-                            radius = 1100f
-                        )
-                    )
-                    .border(
-                        1.dp,
-                        Color(0xFF2A2114),
-                        RoundedCornerShape(28.dp)
-                    )
-                    .padding(
-                        horizontal = 38.dp,
-                        vertical = 22.dp
-                    ),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    StatusPill(
-                        date = dateText,
-                        time = timeText
-                    )
-                }
-
-                Spacer(
-                    Modifier.weight(0.08f)
-                )
-
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "APiX",
-                        color = Color.White,
-                        fontSize = 52.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-2).sp
-                    )
-
-                    Text(
-                        text = "كل ما تحب .. في مكان واحد",
-                        color = Color(0xFFF2D9A1),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                Spacer(
-                    Modifier.weight(0.06f)
-                )
-
-                CompositionLocalProvider(
-                    LocalLayoutDirection provides LayoutDirection.Ltr
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(0.73f),
-                        horizontalArrangement = Arrangement.spacedBy(24.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        HomeTile(
-                            title = "بث مباشر",
-                            subtitle = "جميع القنوات المباشرة وأقوى البطولات",
-                            icon = Icons.Filled.LiveTv,
-                            imageRes = com.apix.app.R.drawable.home_live_thumb,
-                            modifier = Modifier
-                                .weight(1f)
-                                .focusRequester(liveFocus),
-                            onClick = onLive
-                        )
-
-                        HomeTile(
-                            title = "أفلام",
-                            subtitle = "أحدث الأفلام العالمية والمسلسلات",
-                            icon = Icons.Filled.Movie,
-                            imageRes = com.apix.app.R.drawable.home_movies_thumb,
-                            modifier = Modifier.weight(1f),
-                            onClick = onMovies
-                        )
-
-                        HomeTile(
-                            title = "IPTV",
-                            subtitle = "قنوات سيرفر IPTV الخاص بك مع البحث",
-                            icon = Icons.Filled.LiveTv,
-                            imageRes = com.apix.app.R.drawable.home_live_thumb,
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                // Account saved → original live screens with IPTV data; otherwise → login.
-                                val cls = if (com.lagradost.cloudstream3.apix.iptv.IptvAccount.load(context) != null) {
-                                    com.lagradost.cloudstream3.apix.iptv.IptvAccount.setMode(context, com.lagradost.cloudstream3.apix.iptv.IptvAccount.MODE_IPTV)
-                                    com.apix.app.ComposeActivity::class.java
-                                } else com.apix.app.IptvLoginActivity::class.java
-                                context.startActivity(android.content.Intent(context, cls))
-                            }
-                        )
-
-
-                        HomeTile(
-                            title = "إعدادات",
-                            subtitle = "إعدادات التطبيق والحساب والمزيد",
-                            icon = Icons.Filled.Settings,
-                            imageRes = com.apix.app.R.drawable.home_settings_thumb,
-                            modifier = Modifier.weight(1f),
-                            onClick = onSettings
-                        )
-                    }
-                }
-
-                Spacer(
-                    Modifier.weight(0.04f)
-                )
-
-                Text(
-                    text = "APiX TV",
-                    color = Color(0xFF7C6B50),
-                    fontSize = 12.sp
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatusPill(
-    date: String,
-    time: String
-) {
-    Row(
-        modifier = Modifier
-            .clip(
-                RoundedCornerShape(18.dp)
-            )
-            .background(
-                Color(0x660F0F0F)
-            )
-            .border(
-                BorderStroke(
-                    1.dp,
-                    Color(0x332A2114)
-                ),
-                RoundedCornerShape(18.dp)
-            )
-            .padding(
-                horizontal = 18.dp,
-                vertical = 8.dp
-            ),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "▣  $date",
-            color = Color(0xFFE6D6AD),
-            fontSize = 14.sp
-        )
-
-        Text(
-            text = "|",
-            color = Color(0xFF756144),
-            fontSize = 14.sp
-        )
-
-        Text(
-            text = "◷  $time",
-            color = Color(0xFFE6D6AD),
-            fontSize = 14.sp
-        )
-    }
-}
-
-@Composable
-private fun HomeTile(
-    title: String,
-    subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    imageRes: Int,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val interactionSource =
-        remember {
-            MutableInteractionSource()
-        }
-
-    val focused by interactionSource.collectIsFocusedAsState()
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(
-                RoundedCornerShape(26.dp)
-            )
-            .shadow(
-                if (focused) 18.dp else 8.dp,
-                RoundedCornerShape(26.dp)
-            )
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF14100B),
-                        Color(0xFF090909)
-                    )
-                )
-            )
-            .border(
-                width = if (focused) 3.dp else 1.dp,
-                color = if (focused) {
-                    HomeGold
-                } else {
-                    HomeGoldDark
-                },
-                shape = RoundedCornerShape(26.dp)
-            )
-            .onPreviewKeyEvent { event ->
-                if (
-                    event.type == KeyEventType.KeyUp &&
-                    (
-                        event.key == Key.Enter ||
-                        event.key == Key.DirectionCenter
-                    )
-                ) {
-                    onClick()
-                    true
-                } else {
-                    false
-                }
-            }
-            .focusable(
-                interactionSource = interactionSource
-            )
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(
-                    RoundedCornerShape(20.dp)
-                )
-                .background(Color.Black),
-            contentAlignment = Alignment.Center
-        ) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+            val landscape = maxWidth > maxHeight
             Image(
-                painter = painterResource(imageRes),
+                painter = painterResource(com.apix.app.R.drawable.home_bg),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Color(0x22000000)
-                    )
-            )
-
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = HomeGold,
-                modifier = Modifier.size(70.dp)
-            )
-        }
-
-        Spacer(
-            Modifier.size(10.dp)
-        )
-
-        CompositionLocalProvider(
-            LocalLayoutDirection provides LayoutDirection.Rtl
-        ) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Text(
-                text = subtitle,
-                color = Color(0xFFB6B0A5),
-                fontSize = 11.sp,
-                modifier = Modifier.padding(
-                    horizontal = 6.dp
-                ),
-                maxLines = 2
-            )
-        }
-
-        Spacer(
-            Modifier.size(12.dp)
-        )
-
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(
-                    RoundedCornerShape(50)
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf(Color(0x99000000), Color(0x55000000), Color(0xEE000000)))
                 )
-                .background(
-                    Color(0x14000000)
-                )
-                .border(
-                    1.dp,
-                    HomeGold,
-                    RoundedCornerShape(50)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "→",
-                color = HomeGold,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold
             )
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = if (landscape) 40.dp else 16.dp, vertical = if (landscape) 20.dp else 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                TopBar(dateText, timeText)
+                Spacer(Modifier.height(if (landscape) 8.dp else 28.dp))
+                Logo(big = !landscape)
+                Spacer(Modifier.height(if (landscape) 18.dp else 28.dp))
+                if (landscape) {
+                    Row(
+                        Modifier.fillMaxWidth().weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(22.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // RTL: first item sits on the right → Live on the right like the reference.
+                        PosterTile(live, Modifier.weight(1f).fillMaxHeight(0.92f).focusRequester(liveFocus))
+                        PosterTile(movies, Modifier.weight(1f).fillMaxHeight(0.92f))
+                        PosterTile(settings, Modifier.weight(1f).fillMaxHeight(0.92f))
+                    }
+                } else {
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        WideTile(live, Modifier.fillMaxWidth().weight(1f).focusRequester(liveFocus))
+                        WideTile(movies, Modifier.fillMaxWidth().weight(1f))
+                        WideTile(settings, Modifier.fillMaxWidth().weight(1f))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("كل ما تحب .. في مكان واحد", color = Color(0xFFBFA978), fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopBar(date: String, time: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column {
+            Text(time, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(date, color = Color(0xFFD9C79B), fontSize = 12.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        RoundIcon(Icons.Filled.Notifications)
+        Spacer(Modifier.width(10.dp))
+        RoundIcon(Icons.Filled.Person)
+    }
+}
+
+@Composable
+private fun RoundIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Box(
+        Modifier.size(42.dp).clip(CircleShape).background(Color(0x88000000)).border(1.dp, HomeGold.copy(alpha = 0.7f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, null, tint = HomeGold, modifier = Modifier.size(22.dp)) }
+}
+
+@Composable
+private fun Logo(big: Boolean) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = Color.White)) { append("AP") }
+                    withStyle(SpanStyle(color = HomeGold)) { append("i") }
+                    withStyle(SpanStyle(color = Color.White)) { append("X") }
+                },
+                fontSize = if (big) 56.sp else 46.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-1).sp
+            )
+            Box(Modifier.width(if (big) 120.dp else 96.dp).height(3.dp).clip(RoundedCornerShape(2.dp))
+                .background(Brush.horizontalGradient(listOf(Color.Transparent, HomeGold, Color.Transparent))))
+        }
+    }
+}
+
+/** Touch + D-pad: clickable() handles taps and Enter/DPAD_CENTER; focusable border for remotes. */
+@Composable
+private fun tileModifier(spec: TileSpec, shape: RoundedCornerShape, modifier: Modifier): Pair<Modifier, Boolean> {
+    val src = remember { MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    val m = modifier
+        .shadow(if (focused) 24.dp else 6.dp, shape, ambientColor = HomeGold, spotColor = HomeGold)
+        .clip(shape)
+        .background(Color(0xFF0B0906))
+        .border(if (focused) 3.dp else 1.dp, if (focused) HomeGold else HomeGoldDark, shape)
+        .clickable(interactionSource = src, indication = null) { spec.onClick() }
+    return m to focused
+}
+
+@Composable
+private fun ArrowCircle(size: Int) {
+    Box(
+        Modifier.size(size.dp).clip(CircleShape).border(1.5.dp, HomeGold, CircleShape).background(Color(0x66000000)),
+        contentAlignment = Alignment.Center
+    ) { Text("←", color = HomeGold, fontSize = (size / 2).sp, fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun PosterTile(spec: TileSpec, modifier: Modifier) {
+    val shape = RoundedCornerShape(24.dp)
+    val (m, _) = tileModifier(spec, shape, modifier)
+    Box(m) {
+        Image(painterResource(spec.image), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color(0xF2000000))))
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(spec.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(spec.subtitle, color = Color(0xFFCFC6B4), fontSize = 12.sp, maxLines = 2)
+            Spacer(Modifier.height(10.dp))
+            ArrowCircle(40)
+        }
+    }
+}
+
+@Composable
+private fun WideTile(spec: TileSpec, modifier: Modifier) {
+    val shape = RoundedCornerShape(20.dp)
+    val (m, _) = tileModifier(spec, shape, modifier)
+    Row(m, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            Text(spec.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(spec.subtitle, color = Color(0xFFCFC6B4), fontSize = 12.sp, maxLines = 2)
+            Spacer(Modifier.height(10.dp))
+            ArrowCircle(34)
+        }
+        Box(Modifier.weight(1.15f).fillMaxHeight()) {
+            Image(painterResource(spec.image), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFF0B0906)))))
         }
     }
 }
