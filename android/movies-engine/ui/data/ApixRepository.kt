@@ -1,3 +1,13 @@
+val GLOBAL_STUDIOS = listOf(
+    ApixStudio("netflix", "Netflix", logo = "https://upload.wikimedia.org/wikipedia/commons/0/08/Netflix_2015_logo.svg", accent = "#E50914", overview = "عالم نيتفلكس"),
+    ApixStudio("prime", "Prime Video", logo = "https://upload.wikimedia.org/wikipedia/commons/1/11/Amazon_Prime_Video_logo.svg", accent = "#00A8E1", overview = "أعمال برايم فيديو الحصرية"),
+    ApixStudio("disney", "Disney+", logo = "https://upload.wikimedia.org/wikipedia/commons/3/3e/Disney%2B_logo.svg", accent = "#113CCF", overview = "ديزني ومارفل وستار وورز"),
+    ApixStudio("hbo", "HBO Max", logo = "https://upload.wikimedia.org/wikipedia/commons/1/17/HBO_Max_Logo.svg", accent = "#9900FF", overview = "مسلسلات وأفلام HBO الأصلية"),
+    ApixStudio("apple", "Apple TV+", logo = "https://upload.wikimedia.org/wikipedia/commons/2/28/Apple_TV_Plus_Logo.svg", accent = "#FFFFFF", overview = "إنتاجات آبل الأصلية"),
+    ApixStudio("osn", "OSN+", logo = "https://upload.wikimedia.org/wikipedia/commons/e/e0/OSN_Plus_logo.png", accent = "#E31B23", overview = "محتوى OSN الحصري"),
+    ApixStudio("shahid", "Shahid", logo = "https://upload.wikimedia.org/wikipedia/commons/c/cb/Shahid_VIP_Logo.png", accent = "#23B878", overview = "عالم شاهد VIP العربي")
+)
+
 package com.lagradost.cloudstream3.apix.data
 
 import android.app.Activity
@@ -125,9 +135,7 @@ class ApixRepository(private val context: Context) {
             if (fetched.isNotEmpty()) {
                 catalog = catalog.copy(
                     sections = fetched,
-                    studios = if (catalog.studios.isEmpty()) listOf(
-                        ApixStudio("tmdb", "TIMPD", accent = "#D4AF37", overview = "محتوى محدث تلقائياً")
-                    ) else catalog.studios,
+                    studios = if (catalog.studios.isEmpty() || catalog.studios.all { it.id == "tmdb" }) GLOBAL_STUDIOS else catalog.studios,
                     featuredIds = if (catalog.featuredIds.isEmpty())
                         fetched.flatMap { it.items }.take(6).map { it.id } else catalog.featuredIds,
                     tmdbToken = token,
@@ -798,7 +806,7 @@ class ApixRepository(private val context: Context) {
 
     private fun parseCatalog(raw: String): ApixCatalog {
         val root = JSONObject(raw)
-        val studios = root.optJSONArray("studios").orEmpty().objList { obj ->
+        val rawStudios = root.optJSONArray("studios").orEmpty().objList { obj ->
             ApixStudio(
                 id = obj.optString("id"),
                 name = obj.optString("name"),
@@ -807,6 +815,7 @@ class ApixRepository(private val context: Context) {
                 overview = obj.optString("overview"),
             )
         }
+        val studios = if (rawStudios.isEmpty() || rawStudios.all { it.id == "tmdb" }) GLOBAL_STUDIOS else rawStudios
         val sections = root.optJSONArray("sections").orEmpty().objList { obj ->
             ApixSection(
                 id = obj.optString("id"),

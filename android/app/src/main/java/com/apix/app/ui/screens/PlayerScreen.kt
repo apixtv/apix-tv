@@ -36,6 +36,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.shadow
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -353,6 +361,23 @@ fun PlayerScreen(
     val context = LocalContext.current
     var showChannelsDrawer by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
+    val embeddedSubtitleTracks = remember(player.currentTracks) {
+        val list = mutableListOf<com.apix.app.data.SubtitleTrack>()
+        for (group in player.currentTracks.groups) {
+            if (group.type == C.TRACK_TYPE_TEXT) {
+                val mediaGroup = group.mediaTrackGroup
+                for (i in 0 until mediaGroup.length) {
+                    val format = mediaGroup.getFormat(i)
+                    val lang = format.language ?: "und"
+                    val label = format.label ?: if (lang == "ar") "عربي (مدمج)" else if (lang == "en") "English (Embedded)" else "$lang (Embedded)"
+                    list.add(com.apix.app.data.SubtitleTrack(url = "embedded:$lang:$i", language = lang, name = label))
+                }
+            }
+        }
+        list
+    }
+    val hasEmbeddedSubtitles = embeddedSubtitleTracks.isNotEmpty()
+
     var activeSubtitle by remember { mutableStateOf<String?>(null) }
     val subScope = androidx.compose.runtime.rememberCoroutineScope()
     val activity = context as? Activity
@@ -405,6 +430,7 @@ fun PlayerScreen(
     var isBuffering by remember { mutableStateOf(true) }
     var currentPosition by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
+    var bufferedPosition by remember { mutableStateOf(0L) }
     var showControls by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var currentResizeMode by remember { mutableStateOf(0) }
@@ -925,12 +951,24 @@ fun PlayerScreen(
         while (true) {
             currentPosition = player.currentPosition
             duration = player.duration.coerceAtLeast(0)
+            bufferedPosition = player.bufferedPosition.coerceAtLeast(0)
             delay(500)
         }
     }
 
-    LaunchedEffect(showControls, controlsResetKey) {
-        if (showControls) { delay(3000); showControls = false }
+    LaunchedEffect(showControls, controlsResetKey, config.url) {
+        if (showControls) {
+            delay(2000)
+            showControls = false
+        }
+        val window = activity?.window
+        if (window != null && !showControls) {
+            try {
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            } catch (_: Throwable) {}
+        }
     }
 
     LaunchedEffect(showControls) {
@@ -1077,13 +1115,13 @@ fun PlayerScreen(
                     ) {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(formatTime(currentPosition), color = Color.White, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(end = 8.dp))
-                            Slider(
-                                value = if (duration > 0) currentPosition.toFloat() / duration else 0f,
-                                onValueChange = { player.seekTo((it * duration).toLong()) },
-                                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFFE50914), inactiveTrackColor = Color(0x44FFFFFF)),
+                            CinematicProgressBar(
+                                position = currentPosition,
+                                bufferedPosition = bufferedPosition,
+                                duration = duration,
+                                onSeek = { player.seekTo(it) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(16.dp)
                                     .focusable()
                             )
                             Text(formatTime(duration), color = Color.White, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
@@ -1117,7 +1155,7 @@ fun PlayerScreen(
                                     PlayerControlButton(icon = Icons.Default.Tv, contentDescription = "Channels", size = 32) { showChannelsDrawer = true }
                                 }
 
-                                if (!config.subtitles.isNullOrEmpty() || !config.subtitleUrl.isNullOrEmpty()) {
+                                if (!config.subtitles.isNullOrEmpty() || !config.subtitleUrl.isNullOrEmpty() || hasEmbeddedSubtitles) {
                                     PlayerControlButton(icon = Icons.Default.ClosedCaption, contentDescription = "Subtitles", size = 32) { showSubtitleDialog = true }
                                 }
 
@@ -1151,22 +1189,44 @@ fun PlayerScreen(
             }
 
             if (showSubtitleDialog) {
-                val tracks = config.subtitles ?: listOfNotNull(config.subtitleUrl?.let { com.apix.app.data.SubtitleTrack(it, "ar", "عربي") })
+                val externalTracks = config.subtitles ?: listOfNotNull(config.subtitleUrl?.let { com.apix.app.data.SubtitleTrack(it, "ar", "عربي") })
+                val allSubtitleTracks = externalTracks + embeddedSubtitleTracks
                 SubtitlePickerDialog(
-                    tracks = com.apix.app.player.subtitles.ApixSubtitles.sortArabicFirst(tracks),
+                    tracks = com.apix.app.player.subtitles.ApixSubtitles.sortArabicFirst(allSubtitleTracks),
                     activeUrl = activeSubtitle,
                     onSelect = { t ->
                         showSubtitleDialog = false
                         val pos = player.currentPosition
-                        subScope.launch {
-                            val local = if (t == null) null else com.apix.app.player.subtitles.ApixSubtitles.decodeToUtf8File(context, t.url, config)
-                            activeSubtitle = t?.url
-                            try {
-                                val src = buildMediaSourceWithDrm(context, resolvedConfig.copy(subtitleUrl = local, subtitles = null), resolvedConfig.url)
-                                player.setMediaSource(src, pos)
-                                player.prepare()
-                                player.playWhenReady = true
-                            } catch (_: Throwable) {}
+                        if (t == null) {
+                            activeSubtitle = null
+                            val params = player.trackSelectionParameters.buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                .build()
+                            player.trackSelectionParameters = params
+                        } else if (t.url.startsWith("embedded:")) {
+                            activeSubtitle = t.url
+                            val parts = t.url.split(":")
+                            val lang = parts.getOrNull(1) ?: "und"
+                            val params = player.trackSelectionParameters.buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                .setPreferredTextLanguage(lang)
+                                .build()
+                            player.trackSelectionParameters = params
+                        } else {
+                            subScope.launch {
+                                val local = com.apix.app.player.subtitles.ApixSubtitles.decodeToUtf8File(context, t.url, config)
+                                activeSubtitle = t.url
+                                try {
+                                    val params = player.trackSelectionParameters.buildUpon()
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                        .build()
+                                    player.trackSelectionParameters = params
+                                    val src = buildMediaSourceWithDrm(context, resolvedConfig.copy(subtitleUrl = local, subtitles = null), resolvedConfig.url)
+                                    player.setMediaSource(src, pos)
+                                    player.prepare()
+                                    player.playWhenReady = true
+                                } catch (_: Throwable) {}
+                            }
                         }
                     },
                     onDismiss = { showSubtitleDialog = false }
@@ -1919,7 +1979,12 @@ private fun getTrackLabel(format: Format): String {
 @OptIn(UnstableApi::class)
 private fun buildMediaSourceWithDrm(context: Context, config: PlayerConfig, streamUrl: String): MediaSource {
     val dataSourceFactory = buildDataSourceFactory(config)
-    val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+    val extractorsFactory = DefaultExtractorsFactory()
+        .setTsExtractorFlags(
+            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+        )
+    val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
     
     val jsonKeys = resolveClearKeySync(config)
     if (jsonKeys != null) {
@@ -2273,5 +2338,106 @@ fun SubtitlePickerDialog(
                 Spacer(Modifier.height(6.dp))
             }
         }
+    }
+}
+
+
+@Composable
+fun CinematicProgressBar(
+    position: Long,
+    bufferedPosition: Long,
+    duration: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val bufferedProgress = if (duration > 0) (bufferedPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
+
+    var isDragging by remember { mutableStateOf(false) }
+    var dragProgress by remember { mutableFloatStateOf(0f) }
+    val displayProgress = if (isDragging) dragProgress else progress
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .pointerInput(duration) {
+                detectTapGestures { offset ->
+                    if (duration > 0 && size.width > 0) {
+                        val newProgress = (offset.x / size.width).coerceIn(0f, 1f)
+                        onSeek((newProgress * duration).toLong())
+                    }
+                }
+            }
+            .pointerInput(duration) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        if (size.width > 0) {
+                            dragProgress = (offset.x / size.width).coerceIn(0f, 1f)
+                        }
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        if (duration > 0) {
+                            onSeek((dragProgress * duration).toLong())
+                        }
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        if (size.width > 0) {
+                            dragProgress = (change.position.x / size.width).coerceIn(0f, 1f)
+                        }
+                    }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val totalWidth = maxWidth
+
+        // Background track (3.5dp height with rounded corners)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.5.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color.White.copy(alpha = 0.2f))
+        )
+
+        // Buffered track (3.5dp height with Color.White.copy(alpha = 0.35f))
+        if (bufferedProgress > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(bufferedProgress)
+                    .height(3.5.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.35f))
+            )
+        }
+
+        // Active played track (3.5dp height with Color(0xFFE50914))
+        if (displayProgress > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(displayProgress)
+                    .height(3.5.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color(0xFFE50914))
+            )
+        }
+
+        // Circular thumb (12dp CircleShape pure white)
+        val thumbOffset = (totalWidth - 12.dp) * displayProgress
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset.coerceAtLeast(0.dp))
+                .size(12.dp)
+                .shadow(3.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Color.White)
+        )
     }
 }

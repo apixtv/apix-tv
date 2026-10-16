@@ -198,7 +198,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                     ApixRoute.Movies -> SectionScreen("الأفلام", ApixKind.MOVIE, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) })
                     ApixRoute.Series -> SectionScreen("المسلسلات", ApixKind.SERIES, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) })
                     ApixRoute.Anime -> SectionScreen("الأنمي", ApixKind.ANIME, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) })
-                    ApixRoute.Settings -> SettingsScreen(state, onBack = { popOne() }, onToggleLanguage = vm::setLanguage, onToggleDownloads = vm::setDownloadsEnabled, onToggleBypass = vm::setBypassIsp, onReload = { vm.reload(true) })
+                    ApixRoute.Settings -> SettingsScreen(state, onBack = { popOne() }, onToggleLanguage = vm::setLanguage, onToggleDownloads = vm::setDownloadsEnabled, onToggleBypass = vm::setBypassIsp, onReload = { vm.reload(true) }, onSyncExtensions = { if (activity != null) vm.syncExtensions(activity, force = true) })
                     ApixRoute.Search -> SearchScreen(state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = vm::search, onLoadMore = vm::searchMore)
                     is ApixRoute.Browse -> {
                         val section = state.catalog.sectionById(current.sectionId)
@@ -218,12 +218,19 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                 LinearProgressIndicator(progress = { state.bootProgress.coerceIn(0.02f, 1f) }, modifier = Modifier.fillMaxWidth(), color = ApixGold, trackColor = Color(0xFF2A2A2A))
             }
         }
-        if (useSideNav) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        val isDetail = route is ApixRoute.Detail
+        if (isDetail) {
+            // Full-Screen Dedicated Screen for Detail: hide side nav and bottom nav completely
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                ContentBody(Modifier.fillMaxSize())
+            }
+        } else if (useSideNav) {
+            // RTL SideNav on far right
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     SideNav(currentTab, onTab, Modifier.fillMaxHeight().width(196.dp).navigationBarsPadding().statusBarsPadding())
                     Box(Modifier.fillMaxHeight().width(1.dp).background(Color(0xFF1E1E1E)))
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { ContentBody(Modifier.weight(1f).fillMaxHeight()) }
+                    ContentBody(Modifier.weight(1f).fillMaxHeight())
                 }
             }
         } else {

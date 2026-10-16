@@ -180,10 +180,20 @@ public final class DynamicStreamResolver {
     }
 
     private static boolean shouldProbe(String url) {
+        if (url == null) return false;
         String lower = url.toLowerCase();
-        if (lower.contains(".m3u8") && !lower.contains("#hls")) return false;
-        if (lower.contains(".mpd")) return false;
-        if (lower.endsWith(".ts") || lower.endsWith(".mp4")) return false;
+        int queryIdx = lower.indexOf('?');
+        int hashIdx = lower.indexOf('#');
+        int cutIdx = -1;
+        if (queryIdx != -1 && hashIdx != -1) cutIdx = Math.min(queryIdx, hashIdx);
+        else if (queryIdx != -1) cutIdx = queryIdx;
+        else if (hashIdx != -1) cutIdx = hashIdx;
+
+        String pathOnly = cutIdx != -1 ? lower.substring(0, cutIdx) : lower;
+
+        if (lower.contains(".m3u8") || pathOnly.endsWith(".m3u8")) return false;
+        if (lower.contains(".mpd") || pathOnly.endsWith(".mpd")) return false;
+        if (pathOnly.endsWith(".ts") || lower.contains(".ts?") || lower.contains(".ts&") || pathOnly.endsWith(".mp4")) return false;
         return true;
     }
 

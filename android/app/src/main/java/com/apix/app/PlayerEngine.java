@@ -22,6 +22,9 @@ import androidx.media3.exoplayer.dash.DashChunkSource;
 import androidx.media3.exoplayer.dash.DashMediaSource;
 import androidx.media3.exoplayer.dash.DefaultDashChunkSource;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory;
+import androidx.media3.extractor.DefaultExtractorsFactory;
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.source.MergingMediaSource;
@@ -205,14 +208,24 @@ public class PlayerEngine {
                     .setLoadErrorHandlingPolicy(errorPolicy)
                     .createMediaSource(mediaItem);
         }
+        DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
+                .setTsExtractorFlags(
+                        DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES |
+                        DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS);
+
         if (isHls) {
+            DefaultHlsExtractorFactory hlsExtractorFactory = new DefaultHlsExtractorFactory(
+                    DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES |
+                    DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
+                    true);
             return new HlsMediaSource.Factory(factory)
-                    .setAllowChunklessPreparation(true)
+                    .setExtractorFactory(hlsExtractorFactory)
+                    .setAllowChunklessPreparation(false)
                     .setLoadErrorHandlingPolicy(errorPolicy)
                     .createMediaSource(mediaItem);
         }
         // Fallback: progressive / generic — DefaultMediaSourceFactory route.
-        DefaultMediaSourceFactory generic = new DefaultMediaSourceFactory(factory)
+        DefaultMediaSourceFactory generic = new DefaultMediaSourceFactory(factory, extractorsFactory)
                 .setLoadErrorHandlingPolicy(errorPolicy);
         return generic.createMediaSource(mediaItem);
     }

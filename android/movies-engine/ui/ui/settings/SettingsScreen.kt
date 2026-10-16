@@ -22,6 +22,7 @@ fun SettingsScreen(
     onToggleDownloads: (Boolean) -> Unit,
     onToggleBypass: (Boolean) -> Unit,
     onReload: () -> Unit,
+    onSyncExtensions: (() -> Unit)? = null,
 ) {
     Column(modifier = Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState())) {
         AppTopBar(title = "الإعدادات", onBack = onBack)
@@ -40,11 +41,20 @@ fun SettingsScreen(
             SettingsRow("تجاوز مزود الخدمة", "تشغيل خاصية التجاوز فقط عند الحاجة") {
                 Switch(checked = state.bypassIsp, onCheckedChange = onToggleBypass, colors = SwitchDefaults.colors(checkedThumbColor = ApixGold, checkedTrackColor = ApixGold.copy(alpha = 0.45f)))
             }
-            SectionHeader("المزامنة", onMore = {})
+            SectionHeader("المزامنة والإضافات", onMore = {})
             SettingsRow("الوركر", if (state.workerStatus.isBlank()) "لم يتم الربط بعد" else state.workerStatus) { 
                 TextButton(onClick = onReload) { Text("إعادة تحميل", color = ApixGold) } 
             }
-            Text("يتم جلب البيانات من الخادم")
+            SettingsRow("إضافات ومصادر المشاهدة", "تنزيل وتحديث الإضافات تلقائياً في الخلفية") {
+                Button(
+                    onClick = { onSyncExtensions?.invoke() },
+                    colors = ButtonDefaults.buttonColors(containerColor = ApixGold, contentColor = Color.Black),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+                ) {
+                    Text("تحديث الإضافات الآن", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                }
+            }
+            Text("يتم جلب البيانات ومصادر البث تلقائياً من الإضافات والسيرفر", color = Color.Gray, fontSize = 12.sp)
         }
         Spacer(Modifier.height(32.dp))
     }

@@ -174,10 +174,132 @@ fun StudioCard(studio: ApixStudio, onClick: () -> Unit, modifier: Modifier = Mod
     val focused by interaction.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "studio_scale")
     val borderColor by animateColorAsState(if (focused) ApixGold else Color(0xFF303030), label = "studio_border")
-    Surface(modifier = modifier.scale(scale).size(width = 170.dp, height = 104.dp).border(if (focused) 3.dp else 1.dp, borderColor, RoundedCornerShape(22.dp)).clickable(interactionSource = interaction, indication = null, onClick = onClick).focusable(interactionSource = interaction), color = ApixSurface, shape = RoundedCornerShape(22.dp)) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(studio.name, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-            Text(studio.overview, color = ApixGray, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+    val studioColor = remember(studio.accent) {
+        runCatching { Color(android.graphics.Color.parseColor(studio.accent)) }.getOrDefault(ApixGold)
+    }
+
+    Surface(
+        modifier = modifier
+            .scale(scale)
+            .size(width = 180.dp, height = 110.dp)
+            .border(if (focused) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(20.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .focusable(interactionSource = interaction),
+        color = Color(0xFF1E1E1E),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(studioColor)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (studio.logo.isNotBlank()) {
+                    AsyncImage(
+                        model = studio.logo,
+                        contentDescription = studio.name,
+                        modifier = Modifier.height(34.dp).fillMaxWidth(0.75f),
+                        contentScale = ContentScale.Fit,
+                        alignment = Alignment.CenterStart
+                    )
+                } else {
+                    Text(
+                        studio.name,
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 19.sp
+                    )
+                }
+                Text(
+                    studio.overview.ifBlank { studio.name },
+                    color = ApixGray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CollectionCard(
+    item: ApixItem,
+    index: Int = 1,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "col_scale")
+    val border by animateColorAsState(if (focused) ApixGold else Color(0xFF2A2A2A), label = "col_border")
+
+    Box(
+        modifier = modifier
+            .width(280.dp)
+            .height(160.dp)
+            .scale(scale)
+            .clip(RoundedCornerShape(18.dp))
+            .border(if (focused) 2.5.dp else 1.dp, border, RoundedCornerShape(18.dp))
+            .background(Color(0xFF1E1E1E))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .focusable(interactionSource = interaction)
+    ) {
+        val bannerImg = item.backdropUrl.ifBlank { item.posterUrl }
+        if (bannerImg.isNotBlank()) {
+            AsyncImage(
+                model = bannerImg,
+                contentDescription = item.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Box(
+            modifier = Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
+                )
+            )
+        )
+        Box(
+            modifier = Modifier
+                .padding(10.dp)
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(ApixGold)
+                .align(Alignment.TopEnd),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "",
+                color = Color.Black,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 14.sp
+            )
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(12.dp)
+        ) {
+            Text(
+                item.title,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (item.year.isNotBlank()) {
+                Text(item.year, color = ApixGold, fontSize = 12.sp)
+            }
         }
     }
 }
@@ -228,9 +350,19 @@ fun PosterCard(item: ApixItem, focused: Boolean = false, onClick: () -> Unit, mo
 
 @Composable
 fun CategoryPill(title: String, selected: Boolean, onClick: () -> Unit) {
-    val bg = if (selected) ApixGold else ApixSurface2
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val bg = if (selected) ApixGold else if (focused) Color(0xFF2A2A2A) else ApixSurface2
     val fg = if (selected) Color.Black else Color.White
-    Surface(color = bg, shape = RoundedCornerShape(999.dp), modifier = Modifier.clickable(onClick = onClick)) {
+    val border = if (focused) ApixGold else if (selected) ApixGold.copy(alpha = 0.5f) else Color.Transparent
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(999.dp),
+        modifier = Modifier
+            .border(if (focused) 2.dp else if (selected) 1.dp else 0.dp, border, RoundedCornerShape(999.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .focusable(interactionSource = interaction)
+    ) {
         Text(title, color = fg, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), fontWeight = FontWeight.Bold)
     }
 }
@@ -248,11 +380,11 @@ fun SettingsRow(title: String, subtitle: String, trailing: @Composable () -> Uni
 }
 
 private val NAV_TABS = listOf(
-    NavSpec(ApixTab.HOME, "الرئيسية", Icons.Default.Home),
-    NavSpec(ApixTab.MOVIES, "أفلام", Icons.Default.Movie),
-    NavSpec(ApixTab.SERIES, "مسلسلات", Icons.Default.Tv),
-    NavSpec(ApixTab.ANIME, "أنمي", Icons.Default.PlayCircle),
-    NavSpec(ApixTab.SETTINGS, "إعدادات", Icons.Default.Settings),
+    NavSpec(ApixTab.HOME, "Home", Icons.Default.Home),
+    NavSpec(ApixTab.MOVIES, "Movies", Icons.Default.Movie),
+    NavSpec(ApixTab.SERIES, "Series", Icons.Default.Tv),
+    NavSpec(ApixTab.ANIME, "Anime", Icons.Default.PlayCircle),
+    NavSpec(ApixTab.SETTINGS, "Settings", Icons.Default.Settings),
 )
 
 @Composable
@@ -289,10 +421,16 @@ fun SideNav(current: ApixTab, onTab: (ApixTab) -> Unit, modifier: Modifier = Mod
             val focused by interaction.collectIsFocusedAsState()
             val bg = when { selected -> ApixGold; focused -> Color(0xFF2A2A2A); else -> ApixSurface }
             val fg = if (selected) Color.Black else Color.White
+            val border = when {
+                focused -> ApixGold
+                selected -> ApixGold.copy(alpha = 0.6f)
+                else -> Color.Transparent
+            }
             Surface(
                 color = bg,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
+                    .border(if (focused) 2.5.dp else if (selected) 1.5.dp else 0.dp, border, RoundedCornerShape(14.dp))
                     .clickable(interactionSource = interaction, indication = null) { onTab(spec.tab) }
                     .focusable(interactionSource = interaction),
             ) {
@@ -335,10 +473,13 @@ fun LoadMoreButton(loading: Boolean, onClick: () -> Unit, modifier: Modifier = M
 fun EpisodeRow(episode: ApixEpisode, onPlay: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val border by animateColorAsState(if (focused) ApixGold else Color.Transparent, label = "ep_border")
-    val borderWidth = if (focused) 2.dp else 1.dp
+    val scale by animateFloatAsState(if (focused) 1.02f else 1f, label = "ep_scale")
+    val border by animateColorAsState(if (focused) ApixGold else Color(0xFF262626), label = "ep_border")
+    val borderWidth = if (focused) 2.5.dp else 1.dp
     Row(
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .scale(scale)
+            .fillMaxWidth()
             .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(16.dp))
             .border(borderWidth, border, RoundedCornerShape(16.dp))

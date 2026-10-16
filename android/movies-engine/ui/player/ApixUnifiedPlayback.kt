@@ -26,7 +26,7 @@ import java.util.Locale
  */
 object ApixUnifiedPlayback {
 
-    private const val PLAYER_CLASS = "com.apix.app.PlayerActivity"
+    private const val PLAYER_CLASS = "com.apix.app.ComposeActivity"
 
     // ----------------------------------------------------------------- models
 
@@ -247,7 +247,7 @@ object ApixUnifiedPlayback {
                 Intent().apply {
                     setClassName(context.packageName, PLAYER_CLASS)
                     putExtra("streamConfig", json)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 }
             )
             true

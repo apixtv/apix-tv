@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -59,9 +60,9 @@ fun DashboardScreen(
         }
         Spacer(Modifier.height(18.dp))
         SectionHeader("الشركات والشبكات")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
             items(state.catalog.studios) { studio ->
-                StudioCard(studio = studio, onClick = { onOpen(ApixRoute.Movies) })
+                StudioCard(studio = studio, onClick = { onOpen(ApixRoute.Browse("studio:${studio.id}")) })
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -87,10 +88,10 @@ fun DashboardScreen(
         }
         Spacer(Modifier.height(6.dp))
         SectionHeader("سلاسل الأفلام", onMore = { onOpen(ApixRoute.Browse(ApixSectionCategory.MOVIE_COLLECTIONS.key)) })
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
             val collections = state.catalog.sectionById(ApixSectionCategory.MOVIE_COLLECTIONS.key)?.items.orEmpty().ifEmpty { state.catalog.itemsOf(ApixKind.MOVIE).take(10) }
-            items(collections.take(10)) { item ->
-                PosterCard(item = item, onClick = { onOpen(ApixRoute.Detail(item.id)) })
+            itemsIndexed(collections.take(10)) { idx, item ->
+                CollectionCard(item = item, index = idx + 1, onClick = { onOpen(ApixRoute.Detail(item.id)) })
             }
         }
         Spacer(Modifier.height(12.dp))

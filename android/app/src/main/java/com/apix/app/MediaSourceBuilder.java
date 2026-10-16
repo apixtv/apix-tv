@@ -51,12 +51,20 @@ public class MediaSourceBuilder {
         if (hint) return MimeTypes.APPLICATION_M3U8;
         if (l.contains(".m3u8") || l.contains("#hls")) return MimeTypes.APPLICATION_M3U8;
         if (l.contains(".mpd")) return MimeTypes.APPLICATION_MPD;
+        if (l.contains(".ts") && (l.contains("?") || l.endsWith(".ts"))) return MimeTypes.VIDEO_MP2T;
         // HLS hidden behind fake image / json extensions (no real content type).
         if (l.endsWith(".png") || l.endsWith(".jpg") || l.endsWith(".jpeg")
                 || l.endsWith(".webp") || l.endsWith(".json")) {
             return MimeTypes.APPLICATION_M3U8;
         }
         return null;
+    }
+
+    public static androidx.media3.extractor.DefaultExtractorsFactory createExtractorsFactory() {
+        return new androidx.media3.extractor.DefaultExtractorsFactory()
+                .setTsExtractorFlags(
+                        androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES |
+                        androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS);
     }
 
     private static void applyDrm(MediaItem.Builder builder, StreamConfig config) {
