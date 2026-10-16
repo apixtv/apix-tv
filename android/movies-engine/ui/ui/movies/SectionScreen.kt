@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
@@ -90,9 +91,10 @@ fun SectionScreen(
 
             val targetKind = if (studioTab == 0) ApixKind.MOVIE else ApixKind.SERIES
             val allItemsOfKind = state.catalog.itemsOf(targetKind)
+            val targetStudioId = studio.id
             val filtered = allItemsOfKind.filter {
-                it.studioId.equals(studioId, ignoreCase = true) ||
-                it.tags.any { t -> t.contains(studioId, ignoreCase = true) }
+                it.studioId.equals(targetStudioId, ignoreCase = true) ||
+                it.tags.any { t -> t.contains(targetStudioId, ignoreCase = true) }
             }.ifEmpty { allItemsOfKind.take(20) }
 
             LazyVerticalGrid(
@@ -164,22 +166,24 @@ fun SectionScreen(
                         .padding(horizontal = 18.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    itemsIndexed(seriesCategories) { idx, catTitle ->
-                        val selected = seriesCategoryFilter == idx
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) ApixGold else ApixSurface)
-                                .clickable { seriesCategoryFilter = idx }
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                catTitle,
-                                color = if (selected) Color.Black else Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp
-                            )
+                    seriesCategories.forEachIndexed { idx, catTitle ->
+                        item(key = "cat_") {
+                            val selected = seriesCategoryFilter == idx
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) ApixGold else ApixSurface)
+                                    .clickable { seriesCategoryFilter = idx }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    catTitle,
+                                    color = if (selected) Color.Black else Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                            }
                         }
                     }
                 }

@@ -370,7 +370,7 @@ fun PlayerScreen(
                     val format = mediaGroup.getFormat(i)
                     val lang = format.language ?: "und"
                     val label = format.label ?: if (lang == "ar") "عربي (مدمج)" else if (lang == "en") "English (Embedded)" else "$lang (Embedded)"
-                    list.add(com.apix.app.data.SubtitleTrack(url = "embedded:$lang:$i", language = lang, name = label))
+                    list.add(com.apix.app.data.SubtitleTrack(url = "embedded:$lang:$i", language = lang, label = label))
                 }
             }
         }

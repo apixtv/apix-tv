@@ -119,7 +119,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         val subs = Collections.synchronizedList(mutableListOf<SubtitleData>())
 
         scope.launch {
-            runCatching {
+            runCatching<Unit> {
                 vm.resolvePlaybackStreaming(
                     item, season, episode,
                     onLink = { link -> links.add(link) },
