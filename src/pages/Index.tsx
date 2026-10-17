@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import PlayerWrapper from '@/components/player/PlayerWrapper';
+import { supabase } from '@/integrations/supabase/client';
 import { useIptvData } from '@/hooks/useIptvData';
 import { useTVNavigation } from '@/hooks/useTVNavigation';
 import { useClock } from '@/hooks/useClock';
 import { ChannelCard, Sidebar, BottomNav, SearchOverlay, Loader, SettingsSection } from '@/components/tv';
 import { isAndroidApp, sendToAndroid, buildAndroidStreamConfig } from '@/lib/androidBridge';
-import type { Channel, StreamConfig, SubChannel, AndroidStreamConfig } from '@/types/admin';
+import type { Channel, StreamConfig, SubChannel, AndroidStreamConfig, Category } from '@/types/admin';
 import type { PlayerType } from '@/types/admin';
 
 const SETTINGS_ID = '__settings';
@@ -36,6 +37,25 @@ const searchIcon = (
   <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"></path>
 );
 
+// Helper to detect movie and series categories
+const isMovieCategory = (name: string): boolean => {
+  const n = (name || '').toLowerCase();
+  return (
+    n.includes('movie') ||
+    n.includes('film') ||
+    n.includes('cinema') ||
+    n.includes('series') ||
+    n.includes('vod') ||
+    n.includes('أفلام') ||
+    n.includes('افلام') ||
+    n.includes('مسلسلات') ||
+    n.includes('سينما') ||
+    n.includes('سلاسل') ||
+    n.includes('انمي') ||
+    n.includes('أنمي')
+  );
+};
+
 // Map category names to icons
 const iconMap: Record<string, React.ReactNode> = {
   sport: sportIcon,
@@ -63,12 +83,47 @@ const Index = () => {
   const time = useClock();
   const navigate = useNavigate();
 
-  const sortedCategories = useMemo(
-    () => Object.values(fbCategories)
+  const [appDisplayMode, setAppDisplayMode] = useState<'hybrid' | 'live' | 'movies'>('hybrid');
+
+  useEffect(() => {
+    const fetchDisplayMode = async () => {
+      try {
+        const { data } = await supabase
+          .from('system_settings')
+          .select('value')
+          .eq('key', 'app_display_mode')
+          .maybeSingle();
+        if (data?.value) {
+          const val = typeof data.value === 'string' ? data.value : (data.value as any)?.mode || (data.value as any)?.app_display_mode;
+          if (val === 'live' || val === 'movies' || val === 'hybrid') {
+            setAppDisplayMode(val);
+          }
+        }
+      } catch (e) {
+        console.warn('Failed to fetch app_display_mode', e);
+      }
+    };
+    fetchDisplayMode();
+  }, []);
+
+  const sortedCategories = useMemo(() => {
+    const allVisible = (Object.values(fbCategories) as Category[])
       .filter((cat) => !cat.hidden)
-      .sort((a, b) => a.sortOrder - b.sortOrder),
-    [fbCategories]
-  );
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+
+    if (appDisplayMode === 'live') {
+      const liveOnly = allVisible.filter((c) => !isMovieCategory(c.name));
+      return liveOnly.length > 0 ? liveOnly : allVisible;
+    }
+
+    if (appDisplayMode === 'movies') {
+      const movieOnly = allVisible.filter((c) => isMovieCategory(c.name));
+      if (movieOnly.length > 0) return movieOnly;
+      return allVisible;
+    }
+
+    return allVisible;
+  }, [fbCategories, appDisplayMode]);
 
   const [activeSectionId, setActiveSectionId] = useState<string>('');
   const initialCategorySet = useRef(false);

@@ -58,6 +58,8 @@ const ChannelManager: React.FC<ChannelManagerProps> = ({ categoryId, categoryNam
   const [sideMenus, setSideMenus] = useState<MenuRow[]>([]);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingChannel, setEditingChannel] = useState<ChannelRow | null>(null);
+  const [linkedSideMenuIds, setLinkedSideMenuIds] = useState<Set<string>>(new Set());
+  const [sideMenuFilterText, setSideMenuFilterText] = useState('');
 
   const [formData, setFormData] = useState<any>({
     name: '',
@@ -87,9 +89,25 @@ const ChannelManager: React.FC<ChannelManagerProps> = ({ categoryId, categoryNam
   };
 
   const loadMenus = async () => {
-    const { data } = await supabase.from('side_menus').select('id, name').order('sort_order');
-    setSideMenus(data ?? []);
+    const [{ data: menusData }, { data: linkedData }] = await Promise.all([
+      supabase.from('side_menus').select('id, name').order('sort_order'),
+      supabase.from('channels').select('side_menu_id').eq('category_id', categoryId).not('side_menu_id', 'is', null),
+    ]);
+    setSideMenus(menusData ?? []);
+    const ids = new Set((linkedData ?? []).map((c: any) => c.side_menu_id).filter(Boolean));
+    setLinkedSideMenuIds(ids);
   };
+
+  const sortedAndFilteredMenus = React.useMemo(() => {
+    return sideMenus
+      .filter((m) => m.name.toLowerCase().includes(sideMenuFilterText.toLowerCase()))
+      .sort((a, b) => {
+        const aLinked = linkedSideMenuIds.has(a.id) ? 1 : 0;
+        const bLinked = linkedSideMenuIds.has(b.id) ? 1 : 0;
+        if (aLinked !== bLinked) return bLinked - aLinked;
+        return a.name.localeCompare(b.name, 'ar');
+      });
+  }, [sideMenus, sideMenuFilterText, linkedSideMenuIds]);
 
   useEffect(() => {
     if (!categoryId) return;
@@ -420,12 +438,41 @@ const ChannelManager: React.FC<ChannelManagerProps> = ({ categoryId, categoryNam
               )}
 
               {formData.actionType === 'open_submenu' && (
-                <div className="space-y-2">
-                  <Label>اختر قائمة جانبية <span className="text-destructive">*</span></Label>
+                <div className="space-y-3 p-3 bg-secondary/30 rounded-lg border border-border">
+                  <div className="flex items-center justify-between">
+                    <Label className="font-medium text-foreground">اختر قائمة جانبية (باقة) <span className="text-destructive">*</span></Label>
+                    <span className="text-xs text-muted-foreground">الباقات المرتبطة بهذا القسم في المقدمة</span>
+                  </div>
+                  <Input
+                    placeholder="بحث سريع في أسماء الباقات..."
+                    value={sideMenuFilterText}
+                    onChange={(e) => setSideMenuFilterText(e.target.value)}
+                    className="bg-secondary border-border h-9 text-sm"
+                  />
                   <Select value={formData.sideMenuId || undefined} onValueChange={(value) => setFormData((p: any) => ({ ...p, sideMenuId: value }))}>
-                    <SelectTrigger className="bg-secondary border-border"><SelectValue placeholder="اختر قائمة جانبية" /></SelectTrigger>
-                    <SelectContent className="bg-popover border-border z-50">
-                      {sideMenus.map((m) => (<SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>))}
+                    <SelectTrigger className="bg-secondary border-border">
+                      <SelectValue placeholder="اختر قائمة جانبية" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-popover border-border z-50 max-h-64">
+                      {sortedAndFilteredMenus.length === 0 ? (
+                        <div className="p-3 text-xs text-center text-muted-foreground">لا توجد باقة مطابقة للبحث</div>
+                      ) : (
+                        sortedAndFilteredMenus.map((m) => {
+                          const isLinked = linkedSideMenuIds.has(m.id);
+                          return (
+                            <SelectItem key={m.id} value={m.id}>
+                              <div className="flex items-center gap-2">
+                                <span>{m.name}</span>
+                                {isLinked && (
+                                  <span className="text-[10px] bg-primary/20 text-primary px-1.5 py-0.5 rounded font-medium">
+                                    مرتبطة بهذا القسم
+                                  </span>
+                                )}
+                              </div>
+                            </SelectItem>
+                          );
+                        })
+                      )}
                     </SelectContent>
                   </Select>
                 </div>

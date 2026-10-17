@@ -24,6 +24,7 @@ const SETTINGS_KEY = 'hybrid_cloud_config';
 const SystemSettingsManager: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [appDisplayMode, setAppDisplayMode] = useState<'hybrid' | 'live' | 'movies'>('hybrid');
   const [bulkCaching, setBulkCaching] = useState<null | 'on' | 'off'>(null);
   const [importing, setImporting] = useState(false);
   const [uploadingAudio, setUploadingAudio] = useState(false);
@@ -65,6 +66,15 @@ const SystemSettingsManager: React.FC = () => {
       const cf = (cfRes.data?.value as any) || {};
       setCfAccountId(cf.accountId || '');
       setCfScript(cf.scriptName || 'apix-gateway');
+      const { data: modeRes } = await supabase
+        .from('system_settings')
+        .select('value')
+        .eq('key', 'app_display_mode')
+        .maybeSingle();
+      if (modeRes?.value) {
+        const m = typeof modeRes.value === 'string' ? modeRes.value : (modeRes.value as any)?.mode || (modeRes.value as any)?.app_display_mode;
+        if (m === 'live' || m === 'movies' || m === 'hybrid') setAppDisplayMode(m);
+      }
     })();
   }, []);
 
@@ -161,6 +171,11 @@ const SystemSettingsManager: React.FC = () => {
       });
       if (error) throw error;
       if (!data?.success) throw new Error(data?.error ?? 'فشل الحفظ');
+      await adminDb.upsert(
+        'system_settings',
+        { key: 'app_display_mode', value: { mode: appDisplayMode }, description: 'App Display Mode: hybrid, live, or movies' },
+        true,
+      );
       toast.success('تم حفظ الإعدادات');
     } catch (e: any) {
       toast.error(`فشل الحفظ: ${e?.message ?? 'خطأ غير معروف'}`);
@@ -484,6 +499,68 @@ const SystemSettingsManager: React.FC = () => {
           {uploadingAudio ? <Loader2 className="w-4 h-4 ml-2 animate-spin" /> : <Upload className="w-4 h-4 ml-2" />}
           رفع الأصوات إلى القنوات المحددة
         </Button>
+      </div>
+
+      {/* وضع واجهة التطبيق */}
+      <div className="bg-card rounded-2xl p-6 border border-border space-y-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+            <Rocket className="w-5 h-5 text-primary" />
+          </div>
+          <div>
+            <h3 className="text-lg font-bold text-foreground">وضع واجهة التطبيق (App Display Mode)</h3>
+            <p className="text-sm text-muted-foreground">
+              حدد وضع العرض في واجهة المستخدم: عرض البث والأفلام معاً، أو بث مباشر فقط، أو أفلام ومسلسلات فقط.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div
+            onClick={() => setAppDisplayMode('hybrid')}
+            className={`p-4 rounded-xl border cursor-pointer transition-all ${
+              appDisplayMode === 'hybrid'
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'border-border bg-secondary/40 text-foreground hover:bg-secondary'
+            }`}
+          >
+            <div className="font-bold flex items-center gap-2">
+              <input type="radio" name="app_mode" checked={appDisplayMode === 'hybrid'} onChange={() => setAppDisplayMode('hybrid')} className="accent-primary" />
+              <span>وضع هجين (Hybrid)</span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-2">عرض قنوات البث المباشر والأفلام معاً [افتراضي]</p>
+          </div>
+
+          <div
+            onClick={() => setAppDisplayMode('live')}
+            className={`p-4 rounded-xl border cursor-pointer transition-all ${
+              appDisplayMode === 'live'
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'border-border bg-secondary/40 text-foreground hover:bg-secondary'
+            }`}
+          >
+            <div className="font-bold flex items-center gap-2">
+              <input type="radio" name="app_mode" checked={appDisplayMode === 'live'} onChange={() => setAppDisplayMode('live')} className="accent-primary" />
+              <span>بث مباشر فقط (Live TV Only)</span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-2">إخفاء أقسام الأفلام والتركيز على قنوات البث الحي</p>
+          </div>
+
+          <div
+            onClick={() => setAppDisplayMode('movies')}
+            className={`p-4 rounded-xl border cursor-pointer transition-all ${
+              appDisplayMode === 'movies'
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'border-border bg-secondary/40 text-foreground hover:bg-secondary'
+            }`}
+          >
+            <div className="font-bold flex items-center gap-2">
+              <input type="radio" name="app_mode" checked={appDisplayMode === 'movies'} onChange={() => setAppDisplayMode('movies')} className="accent-primary" />
+              <span>أفلام ومسلسلات فقط (Movies Only)</span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-2">إخفاء القنوات وتوجيه الواجهة لمكتبة وسلاسل الأفلام</p>
+          </div>
+        </div>
       </div>
 
       <div className="bg-card rounded-2xl p-6 border border-border space-y-4">

@@ -28,6 +28,10 @@ interface SubRow {
 const SideMenuManager: React.FC = () => {
   const [menus, setMenus] = useState<MenuRow[]>([]);
   const [subChannels, setSubChannels] = useState<SubRow[]>([]);
+  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
+  const [mainChannels, setMainChannels] = useState<Array<{ id: string; name: string; category_id: string; side_menu_id: string | null }>>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
   const [isMenuDialogOpen, setIsMenuDialogOpen] = useState(false);
   const [isChannelDialogOpen, setIsChannelDialogOpen] = useState(false);
   const [editingMenu, setEditingMenu] = useState<MenuRow | null>(null);
@@ -51,8 +55,42 @@ const SideMenuManager: React.FC = () => {
     setSubChannels(data ?? []);
   };
 
+  const loadCategoriesAndChannels = async () => {
+    const [{ data: cats }, { data: chs }] = await Promise.all([
+      supabase.from('categories').select('id, name').order('sort_order'),
+      supabase.from('channels').select('id, name, category_id, side_menu_id').not('side_menu_id', 'is', null),
+    ]);
+    setCategories(cats ?? []);
+    setMainChannels(chs ?? []);
+  };
+
+  const menuCategoriesMap = React.useMemo(() => {
+    const map = new Map<string, string[]>();
+    const catMap = new Map(categories.map(c => [c.id, c.name]));
+    menus.forEach(menu => {
+      const linked = mainChannels.filter(c => c.side_menu_id === menu.id);
+      const catNames = Array.from(new Set(linked.map(c => catMap.get(c.category_id)).filter(Boolean) as string[]));
+      map.set(menu.id, catNames);
+    });
+    return map;
+  }, [menus, mainChannels, categories]);
+
+  const filteredMenus = React.useMemo(() => {
+    return menus.filter(menu => {
+      const matchesSearch = menu.name.toLowerCase().includes(searchQuery.toLowerCase());
+      if (!matchesSearch) return false;
+      if (categoryFilter === 'all') return true;
+      if (categoryFilter === 'unlinked') {
+        const linked = menuCategoriesMap.get(menu.id) || [];
+        return linked.length === 0;
+      }
+      const linkedChs = mainChannels.filter(c => c.side_menu_id === menu.id && c.category_id === categoryFilter);
+      return linkedChs.length > 0;
+    });
+  }, [menus, searchQuery, categoryFilter, menuCategoriesMap, mainChannels]);
+
   useEffect(() => {
-    loadMenus(); loadSubs();
+    loadMenus(); loadSubs(); loadCategoriesAndChannels();
     const s1 = supabase.channel('side-menus-rt').on('postgres_changes', { event: '*', schema: 'public', table: 'side_menus' }, () => loadMenus()).subscribe();
     const s2 = supabase.channel('sub-channels-rt').on('postgres_changes', { event: '*', schema: 'public', table: 'sub_channels' }, () => loadSubs()).subscribe();
     return () => { supabase.removeChannel(s1); supabase.removeChannel(s2); };
@@ -188,22 +226,60 @@ const SideMenuManager: React.FC = () => {
         </Button>
       </CardHeader>
       <CardContent>
-        {menus.length === 0 ? (
-          <p className="text-muted-foreground text-sm text-center py-8">لا توجد قوائم جانبية بعد</p>
+        {/* شريط تصفية وبحث الباقات والقنوات الثانوية */}
+        <div className="flex flex-col sm:flex-row gap-3 mb-4 p-3 bg-secondary/40 rounded-xl border border-border">
+          <div className="relative flex-1">
+            <Input
+              placeholder="بحث في أسماء الباقات..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="bg-background border-border h-9 text-sm"
+            />
+          </div>
+          <div className="w-full sm:w-64">
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="w-full bg-background border border-border rounded-md h-9 px-3 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              <option value="all">كل الأقسام الرئيسية</option>
+              <option value="unlinked">باقات غير مرتبطة بأي قسم</option>
+              {categories.map(cat => (
+                <option key={cat.id} value={cat.id}>{cat.name}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {filteredMenus.length === 0 ? (
+          <p className="text-muted-foreground text-sm text-center py-8">
+            {menus.length === 0 ? 'لا توجد قوائم جانبية بعد' : 'لا توجد باقات تطابق معايير البحث'}
+          </p>
         ) : (
           <Accordion type="multiple" className="space-y-2">
-            {menus.map((menu, menuIndex) => {
+            {filteredMenus.map((menu, menuIndex) => {
               const menuSubs = subChannels.filter(s => s.side_menu_id === menu.id).sort((a, b) => a.sort_order - b.sort_order);
               return (
                 <AccordionItem key={menu.id} value={menu.id} className="border border-border rounded-lg overflow-hidden">
                   <AccordionTrigger className="px-4 py-3 bg-secondary hover:bg-secondary/80 [&[data-state=open]]:bg-primary/10">
-                    <div className="flex items-center gap-3 flex-1">
-                      <Menu className="w-5 h-5 text-primary" />
+                    <div className="flex items-center gap-3 flex-1 flex-wrap">
+                      <Menu className="w-5 h-5 text-primary shrink-0" />
                       <span className="font-medium text-foreground">{menu.name}</span>
                       <span className="text-xs text-muted-foreground">{menuSubs.length} قناة</span>
                       {menu.pin_code && (
                         <span className="text-xs bg-amber-500/20 text-amber-500 px-1.5 py-0.5 rounded flex items-center gap-1">
                           <Lock className="w-3 h-3" /> مقفلة
+                        </span>
+                      )}
+                      {menuCategoriesMap.get(menu.id)?.length ? (
+                        menuCategoriesMap.get(menu.id)!.map(catName => (
+                          <span key={catName} className="text-[11px] bg-primary/20 text-primary px-2 py-0.5 rounded-full font-medium">
+                            {catName}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-[11px] bg-muted text-muted-foreground px-2 py-0.5 rounded-full">
+                          غير مرتبطة
                         </span>
                       )}
                     </div>

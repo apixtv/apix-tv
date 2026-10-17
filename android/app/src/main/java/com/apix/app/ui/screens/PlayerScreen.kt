@@ -361,22 +361,6 @@ fun PlayerScreen(
     val context = LocalContext.current
     var showChannelsDrawer by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
-    val embeddedSubtitleTracks = remember(player.currentTracks) {
-        val list = mutableListOf<com.apix.app.data.SubtitleTrack>()
-        for (group in player.currentTracks.groups) {
-            if (group.type == C.TRACK_TYPE_TEXT) {
-                val mediaGroup = group.mediaTrackGroup
-                for (i in 0 until mediaGroup.length) {
-                    val format = mediaGroup.getFormat(i)
-                    val lang = format.language ?: "und"
-                    val label = format.label ?: if (lang == "ar") "عربي (مدمج)" else if (lang == "en") "English (Embedded)" else "$lang (Embedded)"
-                    list.add(com.apix.app.data.SubtitleTrack(url = "embedded:$lang:$i", language = lang, label = label))
-                }
-            }
-        }
-        list
-    }
-    val hasEmbeddedSubtitles = embeddedSubtitleTracks.isNotEmpty()
 
     var activeSubtitle by remember { mutableStateOf<String?>(null) }
     val subScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -531,6 +515,23 @@ fun PlayerScreen(
         }
         ExoPlayer.Builder(context).setTrackSelector(audioTrackSelector).build()
     }
+
+    val embeddedSubtitleTracks = remember(player.currentTracks) {
+        val list = mutableListOf<com.apix.app.data.SubtitleTrack>()
+        for (group in player.currentTracks.groups) {
+            if (group.type == C.TRACK_TYPE_TEXT) {
+                val mediaGroup = group.mediaTrackGroup
+                for (i in 0 until mediaGroup.length) {
+                    val format = mediaGroup.getFormat(i)
+                    val lang = format.language ?: "und"
+                    val label = format.label ?: if (lang == "ar") "عربي (مدمج)" else if (lang == "en") "English (Embedded)" else "$lang (Embedded)"
+                    list.add(com.apix.app.data.SubtitleTrack(url = "embedded:$lang:$i", language = lang, label = label))
+                }
+            }
+        }
+        list
+    }
+    val hasEmbeddedSubtitles = embeddedSubtitleTracks.isNotEmpty()
 
     var resolvedConfig by remember { mutableStateOf(config) }
     val hasMultipleServers by remember {
