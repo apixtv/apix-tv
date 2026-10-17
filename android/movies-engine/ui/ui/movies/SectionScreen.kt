@@ -27,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import com.lagradost.cloudstream3.apix.data.*
 import com.lagradost.cloudstream3.apix.ui.components.*
@@ -152,7 +152,7 @@ fun SectionScreen(
             }
                 } else if (isCollectionDetail) {
             // Dedicated Franchise / Collection Screen
-            val banner = collectionItem?.backdrop ?: collectionItem?.poster.orEmpty()
+            val banner = collectionItem?.backdropUrl?.ifBlank { collectionItem.posterUrl }.orEmpty()
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -214,7 +214,7 @@ fun SectionScreen(
                         }
                     }
                 } else {
-                    itemsIndexed(collectionParts, key = { _, item -> item.id }) { idx, item ->
+                    itemsIndexed(collectionParts, key = { _, item: ApixItem -> item.id }) { idx: Int, item: ApixItem ->
                         Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
                             CollectionCard(
                                 item = item,

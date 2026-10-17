@@ -410,8 +410,7 @@ object PluginManager {
                 internalName = sitePlugin.internalName,
                 isOnline = true,
                 filePath = "",
-                version = sitePlugin.version,
-                repositoryUrl = repoUrl
+                version = sitePlugin.version
             )
             OnlinePluginData(savedData, onlineData)
         }

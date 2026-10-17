@@ -45,10 +45,10 @@ val FAMOUS_COLLECTIONS = listOf(
         title = "سلسلة المنتقمون (Avengers)",
         subtitle = "عالم مارفل السينمائي",
         overview = "جميع أجزاء سلسلة المنتقمون ملحمة الأبطال الخارقين الكاملة",
-        poster = "https://image.tmdb.org/t/p/w500/tL6n05PPbK8c6DoxO9Ucx6w21iN.jpg",
-        backdrop = "https://image.tmdb.org/t/p/w1280/2UNUv4NJdC36E5myDHACBJ99EwL.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/tL6n05PPbK8c6DoxO9Ucx6w21iN.jpg",
+        backdropUrl = "https://image.tmdb.org/t/p/w1280/2UNUv4NJdC36E5myDHACBJ99EwL.jpg",
         kind = ApixKind.MOVIE,
-        rating = 8.6,
+        rating = "8.6",
         year = "2012-2019",
         tags = listOf("مارفل", "خيال علمي", "أكشن")
     ),
@@ -57,10 +57,10 @@ val FAMOUS_COLLECTIONS = listOf(
         title = "سلسلة هاري بوتر (Harry Potter)",
         subtitle = "عالم السحر وهوغوورتس",
         overview = "المجموعة الكاملة لجميع أفلام هاري بوتر من البداية حتى النهاية",
-        poster = "https://image.tmdb.org/t/p/w500/eVPs2Y0LyvTLZn6AP5Z6taG9cuC.jpg",
-        backdrop = "https://image.tmdb.org/t/p/w1280/4gV0rKUjB1nLUdZB4zIltLvNZZr.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/eVPs2Y0LyvTLZn6AP5Z6taG9cuC.jpg",
+        backdropUrl = "https://image.tmdb.org/t/p/w1280/4gV0rKUjB1nLUdZB4zIltLvNZZr.jpg",
         kind = ApixKind.MOVIE,
-        rating = 8.4,
+        rating = "8.4",
         year = "2001-2011",
         tags = listOf("سحر", "مغامرة", "فانتازيا")
     ),
@@ -69,10 +69,10 @@ val FAMOUS_COLLECTIONS = listOf(
         title = "سلسلة سيد الخواتم (The Lord of the Rings)",
         subtitle = "ثلاثية الأرض الوسطى الملحمية",
         overview = "ثلاثية سيد الخواتم الحائزة على جوائز الأوسكار",
-        poster = "https://image.tmdb.org/t/p/w500/p4A545t1q1iW9Xl3Qf84L4m90N5.jpg",
-        backdrop = "https://image.tmdb.org/t/p/w1280/bccR2CGTWVVSZAG0yqmy3DIvhTX.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/p4A545t1q1iW9Xl3Qf84L4m90N5.jpg",
+        backdropUrl = "https://image.tmdb.org/t/p/w1280/bccR2CGTWVVSZAG0yqmy3DIvhTX.jpg",
         kind = ApixKind.MOVIE,
-        rating = 8.9,
+        rating = "8.9",
         year = "2001-2003",
         tags = listOf("فانتازيا", "مغامرة", "ملحمي")
     ),
@@ -81,10 +81,10 @@ val FAMOUS_COLLECTIONS = listOf(
         title = "سلسلة سبايدرمان (Spider-Man)",
         subtitle = "أفلام الرجل العنكبوت",
         overview = "مغامرات الرجل العنكبوت بيتر باركر في مواجهة أشرس الأعداء",
-        poster = "https://image.tmdb.org/t/p/w500/8X0Xn1f33kC4ZfV5Qf84L4m90N5.jpg",
-        backdrop = "https://image.tmdb.org/t/p/w1280/AvnqpRwlEaYNVL6wzC4RN94EdSd.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/8X0Xn1f33kC4ZfV5Qf84L4m90N5.jpg",
+        backdropUrl = "https://image.tmdb.org/t/p/w1280/AvnqpRwlEaYNVL6wzC4RN94EdSd.jpg",
         kind = ApixKind.MOVIE,
-        rating = 8.3,
+        rating = "8.3",
         year = "2017-2021",
         tags = listOf("مارفل", "أكشن", "بطل خارق")
     ),
@@ -93,10 +93,10 @@ val FAMOUS_COLLECTIONS = listOf(
         title = "سلسلة السرعة والغضب (Fast & Furious)",
         subtitle = "سباقات ومغامرات دوم توريتو وعائلته",
         overview = "جميع أجزاء سلسلة Fast & Furious الحافلة بالإثارة والسيارات الخارقة",
-        poster = "https://image.tmdb.org/t/p/w500/mBaXZzM19r5eZgK1N94EdSd8.jpg",
-        backdrop = "https://image.tmdb.org/t/p/w1280/zBG5B6LpXfG5mN64EdSd9.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/mBaXZzM19r5eZgK1N94EdSd8.jpg",
+        backdropUrl = "https://image.tmdb.org/t/p/w1280/zBG5B6LpXfG5mN64EdSd9.jpg",
         kind = ApixKind.MOVIE,
-        rating = 7.5,
+        rating = "7.5",
         year = "2001-2023",
         tags = listOf("أكشن", "سباقات", "إثارة")
     ),
@@ -105,10 +105,10 @@ val FAMOUS_COLLECTIONS = listOf(
         title = "سلسلة فارس الظلام (The Dark Knight)",
         subtitle = "ثلاثية كريستوفر نولان الأسطورية",
         overview = "ملحمة باتمان في مواجهة الجوكر وبين في مدينة غوثام",
-        poster = "https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg",
-        backdrop = "https://image.tmdb.org/t/p/w1280/c86hn5lq1K0lO2uL8yR1xV7wG.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg",
+        backdropUrl = "https://image.tmdb.org/t/p/w1280/c86hn5lq1K0lO2uL8yR1xV7wG.jpg",
         kind = ApixKind.MOVIE,
-        rating = 9.0,
+        rating = "9.0",
         year = "2005-2012",
         tags = listOf("دي سي", "جريمة", "إثارة")
     ),
@@ -117,10 +117,10 @@ val FAMOUS_COLLECTIONS = listOf(
         title = "سلسلة جون ويك (John Wick)",
         subtitle = "أسطورة القاتل المأجور بابا ياجا",
         overview = "المجموعة الكاملة لجميع أجزاء فيلم الأكشن الشهير جون ويك",
-        poster = "https://image.tmdb.org/t/p/w500/fZPS29VPZ572BI05MuT6eaJ2j5A.jpg",
-        backdrop = "https://image.tmdb.org/t/p/w1280/vI5n4m4f346eM47aN32b21.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/fZPS29VPZ572BI05MuT6eaJ2j5A.jpg",
+        backdropUrl = "https://image.tmdb.org/t/p/w1280/vI5n4m4f346eM47aN32b21.jpg",
         kind = ApixKind.MOVIE,
-        rating = 8.5,
+        rating = "8.5",
         year = "2014-2023",
         tags = listOf("أكشن", "جريمة", "انتقام")
     ),
@@ -129,10 +129,10 @@ val FAMOUS_COLLECTIONS = listOf(
         title = "سلسلة قراصنة الكاريبي (Pirates of the Caribbean)",
         subtitle = "مغامرات الكابتن جاك سبارو في أعالي البحار",
         overview = "جميع أجزاء قراصنة الكاريبي ورحلات البحث عن الكنوز الغامضة",
-        poster = "https://image.tmdb.org/t/p/w500/tL6n05PPbK8c6DoxO9Ucx6w21iN.jpg",
-        backdrop = "https://image.tmdb.org/t/p/w1280/7FjXN3Y1Z7R9X1X2.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/tL6n05PPbK8c6DoxO9Ucx6w21iN.jpg",
+        backdropUrl = "https://image.tmdb.org/t/p/w1280/7FjXN3Y1Z7R9X1X2.jpg",
         kind = ApixKind.MOVIE,
-        rating = 8.2,
+        rating = "8.2",
         year = "2003-2017",
         tags = listOf("مغامرة", "فانتازيا", "كوميديا")
     ),
@@ -141,10 +141,10 @@ val FAMOUS_COLLECTIONS = listOf(
         title = "سلسلة مهمة مستحيلة (Mission: Impossible)",
         subtitle = "عمليات إيثان هانت وأخطر المغامرات الجاسوسية",
         overview = "المجموعة الكاملة لأفلام توم كروز في مهمة مستحيلة",
-        poster = "https://image.tmdb.org/t/p/w500/AkGQo80a4xJjG5m61.jpg",
-        backdrop = "https://image.tmdb.org/t/p/w1280/628Dep6AxEtDxjUI4888oxbm2.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/AkGQo80a4xJjG5m61.jpg",
+        backdropUrl = "https://image.tmdb.org/t/p/w1280/628Dep6AxEtDxjUI4888oxbm2.jpg",
         kind = ApixKind.MOVIE,
-        rating = 8.0,
+        rating = "8.0",
         year = "1996-2023",
         tags = listOf("أكشن", "تجسس", "إثارة")
     )
@@ -306,10 +306,10 @@ class ApixRepository(private val context: Context) {
                     title = title,
                     subtitle = year,
                     overview = overview,
-                    poster = posterPath?.let { "https://image.tmdb.org/t/p/w500$it" }.orEmpty(),
-                    backdrop = backdropPath?.let { "https://image.tmdb.org/t/p/w1280$it" }.orEmpty(),
+                    posterUrl = posterPath?.let { "https://image.tmdb.org/t/p/w500$it" }.orEmpty(),
+                    backdropUrl = backdropPath?.let { "https://image.tmdb.org/t/p/w1280$it" }.orEmpty(),
                     kind = ApixKind.MOVIE,
-                    rating = (vote * 10).toInt() / 10.0,
+                    rating = ((vote * 10).toInt() / 10.0).toString(),
                     year = year
                 )
             )
@@ -334,13 +334,7 @@ class ApixRepository(private val context: Context) {
         val fullPath = if (path.contains("?")) "$path&language=ar-SA" else "$path?language=ar-SA"
         val json = tmdbCall(fullPath, t) ?: return emptyList()
         val results = json.optJSONArray("results") ?: return emptyList()
-        val list = mutableListOf<ApixItem>()
-        for (i in 0 until results.length()) {
-            val itemJson = results.optJSONObject(i) ?: continue
-            val item = parseTmdbItem(itemJson, kind)
-            if (item != null) list.add(item.copy(studioId = studioId))
-        }
-        return list
+        return mapTmdb(results, kind, "studio_" + studioId.lowercase()).map { it.copy(studioId = studioId) }
     }
 
     fun persist(catalog: ApixCatalog) {
