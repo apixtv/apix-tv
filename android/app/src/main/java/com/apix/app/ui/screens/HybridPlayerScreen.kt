@@ -32,6 +32,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -175,6 +179,7 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
     var isPlaying by remember { mutableStateOf(false) }
     var currentPosition by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
+    var bufferedPosition by remember { mutableLongStateOf(0L) }
     var showControls by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -388,9 +393,17 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
                         addJavascriptInterface(object : Any() {
                             @JavascriptInterface
                             fun updateState(time: Float, dur: Float, paused: Boolean, buffering: Boolean) {
+                                updateStateWithBuffer(time, dur, paused, buffering, 0f)
+                            }
+
+                            @JavascriptInterface
+                            fun updateStateWithBuffer(time: Float, dur: Float, paused: Boolean, buffering: Boolean, bufferedEnd: Float) {
                                 Handler(Looper.getMainLooper()).post {
                                     currentPosition = (time * 1000).toLong()
                                     duration = if (dur.isNaN()) 0L else (dur * 1000).toLong()
+                                    if (bufferedEnd > 0f) {
+                                        bufferedPosition = (bufferedEnd * 1000).toLong()
+                                    }
                                     isPlaying = !paused
                                     isBuffering = buffering
                                 }
@@ -486,11 +499,16 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
                     Column(modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(0.8f)))).padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(formatHybridTime(currentPosition), color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(end = 8.dp))
-                            Slider(
-                                value = if (duration > 0) currentPosition.toFloat() / duration else 0f,
-                                onValueChange = { webViewRef?.evaluateJavascript("window.seekTo(${(it * duration) / 1000f});", null) },
-                                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color(0xFFE50914), inactiveTrackColor = Color(0x44FFFFFF)),
-                                modifier = Modifier.weight(1f).height(16.dp).focusable()
+                            CinematicProgressBar(
+                                position = currentPosition,
+                                bufferedPosition = bufferedPosition,
+                                duration = duration,
+                                onSeek = { targetMs ->
+                                    webViewRef?.evaluateJavascript("window.seekTo(${targetMs / 1000f});", null)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusable()
                             )
                             Text(formatHybridTime(duration), color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
                         }
@@ -726,5 +744,105 @@ private fun HybridAudioSourceDialog(sources: List<com.apix.app.data.AudioSource>
                 Box(Modifier.fillMaxWidth().clickable { onDismiss() }.padding(12.dp), contentAlignment = Alignment.Center) { Text("إغلاق", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
             }
         }
+    }
+}
+
+@Composable
+private fun CinematicProgressBar(
+    position: Long,
+    bufferedPosition: Long,
+    duration: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val bufferedProgress = if (duration > 0) (bufferedPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
+
+    var isDragging by remember { mutableStateOf(false) }
+    var dragProgress by remember { mutableFloatStateOf(0f) }
+    val displayProgress = if (isDragging) dragProgress else progress
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .pointerInput(duration) {
+                detectTapGestures { offset ->
+                    if (duration > 0 && size.width > 0) {
+                        val newProgress = (offset.x / size.width).coerceIn(0f, 1f)
+                        onSeek((newProgress * duration).toLong())
+                    }
+                }
+            }
+            .pointerInput(duration) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        if (size.width > 0) {
+                            dragProgress = (offset.x / size.width).coerceIn(0f, 1f)
+                        }
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        if (duration > 0) {
+                            onSeek((dragProgress * duration).toLong())
+                        }
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        if (size.width > 0) {
+                            dragProgress = (change.position.x / size.width).coerceIn(0f, 1f)
+                        }
+                    }
+                )
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        val totalWidth = maxWidth
+
+        // Background track (3.5dp height with rounded corners)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.5.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color.White.copy(alpha = 0.2f))
+        )
+
+        // Buffered track (3.5dp height with Color.White.copy(alpha = 0.35f))
+        if (bufferedProgress > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(bufferedProgress)
+                    .height(3.5.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.35f))
+            )
+        }
+
+        // Active played track (3.5dp height with Color(0xFFE50914))
+        if (displayProgress > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(displayProgress)
+                    .height(3.5.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color(0xFFE50914))
+            )
+        }
+
+        // Circular thumb (12dp CircleShape pure white)
+        val thumbOffset = (totalWidth - 12.dp) * displayProgress
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset.coerceAtLeast(0.dp))
+                .size(12.dp)
+                .shadow(3.dp, CircleShape)
+                .clip(CircleShape)
+                .background(Color.White)
+        )
     }
 }

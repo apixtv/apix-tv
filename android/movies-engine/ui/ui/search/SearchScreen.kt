@@ -58,6 +58,14 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length >= 2 && q != state.searchQuery) {
+            kotlinx.coroutines.delay(400)
+            onSearch(q)
+        }
+    }
+
     val results = remember(state.searchResults, filter) {
         state.searchResults.filter { filter.kind == null || it.kind == filter.kind }
     }

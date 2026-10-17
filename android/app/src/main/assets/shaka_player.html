@@ -49,7 +49,23 @@
     function sendState() {
         if(window.AndroidHybrid) {
             let buffering = video.readyState < 3;
-            window.AndroidHybrid.updateState(video.currentTime || 0, video.duration || 0, video.paused, buffering);
+            let bufferedEnd = 0;
+            if (video.buffered && video.buffered.length > 0) {
+                for (let i = 0; i < video.buffered.length; i++) {
+                    if (video.buffered.start(i) <= video.currentTime && video.buffered.end(i) >= video.currentTime) {
+                        bufferedEnd = video.buffered.end(i);
+                        break;
+                    }
+                }
+                if (bufferedEnd === 0) {
+                    bufferedEnd = video.buffered.end(video.buffered.length - 1);
+                }
+            }
+            if (window.AndroidHybrid.updateStateWithBuffer) {
+                window.AndroidHybrid.updateStateWithBuffer(video.currentTime || 0, video.duration || 0, video.paused, buffering, bufferedEnd || 0);
+            } else {
+                window.AndroidHybrid.updateState(video.currentTime || 0, video.duration || 0, video.paused, buffering);
+            }
         }
     }
 

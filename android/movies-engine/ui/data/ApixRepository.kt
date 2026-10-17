@@ -39,14 +39,125 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+val FAMOUS_COLLECTIONS = listOf(
+    ApixItem(
+        id = "collection:86311",
+        title = "سلسلة المنتقمون (Avengers)",
+        subtitle = "عالم مارفل السينمائي",
+        overview = "جميع أجزاء سلسلة المنتقمون ملحمة الأبطال الخارقين الكاملة",
+        poster = "https://image.tmdb.org/t/p/w500/tL6n05PPbK8c6DoxO9Ucx6w21iN.jpg",
+        backdrop = "https://image.tmdb.org/t/p/w1280/2UNUv4NJdC36E5myDHACBJ99EwL.jpg",
+        kind = ApixKind.MOVIE,
+        rating = 8.6,
+        year = "2012-2019",
+        tags = listOf("مارفل", "خيال علمي", "أكشن")
+    ),
+    ApixItem(
+        id = "collection:1241",
+        title = "سلسلة هاري بوتر (Harry Potter)",
+        subtitle = "عالم السحر وهوغوورتس",
+        overview = "المجموعة الكاملة لجميع أفلام هاري بوتر من البداية حتى النهاية",
+        poster = "https://image.tmdb.org/t/p/w500/eVPs2Y0LyvTLZn6AP5Z6taG9cuC.jpg",
+        backdrop = "https://image.tmdb.org/t/p/w1280/4gV0rKUjB1nLUdZB4zIltLvNZZr.jpg",
+        kind = ApixKind.MOVIE,
+        rating = 8.4,
+        year = "2001-2011",
+        tags = listOf("سحر", "مغامرة", "فانتازيا")
+    ),
+    ApixItem(
+        id = "collection:119",
+        title = "سلسلة سيد الخواتم (The Lord of the Rings)",
+        subtitle = "ثلاثية الأرض الوسطى الملحمية",
+        overview = "ثلاثية سيد الخواتم الحائزة على جوائز الأوسكار",
+        poster = "https://image.tmdb.org/t/p/w500/p4A545t1q1iW9Xl3Qf84L4m90N5.jpg",
+        backdrop = "https://image.tmdb.org/t/p/w1280/bccR2CGTWVVSZAG0yqmy3DIvhTX.jpg",
+        kind = ApixKind.MOVIE,
+        rating = 8.9,
+        year = "2001-2003",
+        tags = listOf("فانتازيا", "مغامرة", "ملحمي")
+    ),
+    ApixItem(
+        id = "collection:531241",
+        title = "سلسلة سبايدرمان (Spider-Man)",
+        subtitle = "أفلام الرجل العنكبوت",
+        overview = "مغامرات الرجل العنكبوت بيتر باركر في مواجهة أشرس الأعداء",
+        poster = "https://image.tmdb.org/t/p/w500/8X0Xn1f33kC4ZfV5Qf84L4m90N5.jpg",
+        backdrop = "https://image.tmdb.org/t/p/w1280/AvnqpRwlEaYNVL6wzC4RN94EdSd.jpg",
+        kind = ApixKind.MOVIE,
+        rating = 8.3,
+        year = "2017-2021",
+        tags = listOf("مارفل", "أكشن", "بطل خارق")
+    ),
+    ApixItem(
+        id = "collection:9485",
+        title = "سلسلة السرعة والغضب (Fast & Furious)",
+        subtitle = "سباقات ومغامرات دوم توريتو وعائلته",
+        overview = "جميع أجزاء سلسلة Fast & Furious الحافلة بالإثارة والسيارات الخارقة",
+        poster = "https://image.tmdb.org/t/p/w500/mBaXZzM19r5eZgK1N94EdSd8.jpg",
+        backdrop = "https://image.tmdb.org/t/p/w1280/zBG5B6LpXfG5mN64EdSd9.jpg",
+        kind = ApixKind.MOVIE,
+        rating = 7.5,
+        year = "2001-2023",
+        tags = listOf("أكشن", "سباقات", "إثارة")
+    ),
+    ApixItem(
+        id = "collection:263",
+        title = "سلسلة فارس الظلام (The Dark Knight)",
+        subtitle = "ثلاثية كريستوفر نولان الأسطورية",
+        overview = "ملحمة باتمان في مواجهة الجوكر وبين في مدينة غوثام",
+        poster = "https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg",
+        backdrop = "https://image.tmdb.org/t/p/w1280/c86hn5lq1K0lO2uL8yR1xV7wG.jpg",
+        kind = ApixKind.MOVIE,
+        rating = 9.0,
+        year = "2005-2012",
+        tags = listOf("دي سي", "جريمة", "إثارة")
+    ),
+    ApixItem(
+        id = "collection:404609",
+        title = "سلسلة جون ويك (John Wick)",
+        subtitle = "أسطورة القاتل المأجور بابا ياجا",
+        overview = "المجموعة الكاملة لجميع أجزاء فيلم الأكشن الشهير جون ويك",
+        poster = "https://image.tmdb.org/t/p/w500/fZPS29VPZ572BI05MuT6eaJ2j5A.jpg",
+        backdrop = "https://image.tmdb.org/t/p/w1280/vI5n4m4f346eM47aN32b21.jpg",
+        kind = ApixKind.MOVIE,
+        rating = 8.5,
+        year = "2014-2023",
+        tags = listOf("أكشن", "جريمة", "انتقام")
+    ),
+    ApixItem(
+        id = "collection:295",
+        title = "سلسلة قراصنة الكاريبي (Pirates of the Caribbean)",
+        subtitle = "مغامرات الكابتن جاك سبارو في أعالي البحار",
+        overview = "جميع أجزاء قراصنة الكاريبي ورحلات البحث عن الكنوز الغامضة",
+        poster = "https://image.tmdb.org/t/p/w500/tL6n05PPbK8c6DoxO9Ucx6w21iN.jpg",
+        backdrop = "https://image.tmdb.org/t/p/w1280/7FjXN3Y1Z7R9X1X2.jpg",
+        kind = ApixKind.MOVIE,
+        rating = 8.2,
+        year = "2003-2017",
+        tags = listOf("مغامرة", "فانتازيا", "كوميديا")
+    ),
+    ApixItem(
+        id = "collection:87359",
+        title = "سلسلة مهمة مستحيلة (Mission: Impossible)",
+        subtitle = "عمليات إيثان هانت وأخطر المغامرات الجاسوسية",
+        overview = "المجموعة الكاملة لأفلام توم كروز في مهمة مستحيلة",
+        poster = "https://image.tmdb.org/t/p/w500/AkGQo80a4xJjG5m61.jpg",
+        backdrop = "https://image.tmdb.org/t/p/w1280/628Dep6AxEtDxjUI4888oxbm2.jpg",
+        kind = ApixKind.MOVIE,
+        rating = 8.0,
+        year = "1996-2023",
+        tags = listOf("أكشن", "تجسس", "إثارة")
+    )
+)
+
 val GLOBAL_STUDIOS = listOf(
-    ApixStudio("netflix", "Netflix", logo = "https://upload.wikimedia.org/wikipedia/commons/0/08/Netflix_2015_logo.svg", accent = "#E50914", overview = "عالم نيتفلكس"),
-    ApixStudio("prime", "Prime Video", logo = "https://upload.wikimedia.org/wikipedia/commons/1/11/Amazon_Prime_Video_logo.svg", accent = "#00A8E1", overview = "أعمال برايم فيديو الحصرية"),
-    ApixStudio("disney", "Disney+", logo = "https://upload.wikimedia.org/wikipedia/commons/3/3e/Disney%2B_logo.svg", accent = "#113CCF", overview = "ديزني ومارفل وستار وورز"),
-    ApixStudio("hbo", "HBO Max", logo = "https://upload.wikimedia.org/wikipedia/commons/1/17/HBO_Max_Logo.svg", accent = "#9900FF", overview = "مسلسلات وأفلام HBO الأصلية"),
-    ApixStudio("apple", "Apple TV+", logo = "https://upload.wikimedia.org/wikipedia/commons/2/28/Apple_TV_Plus_Logo.svg", accent = "#FFFFFF", overview = "إنتاجات آبل الأصلية"),
-    ApixStudio("osn", "OSN+", logo = "https://upload.wikimedia.org/wikipedia/commons/e/e0/OSN_Plus_logo.png", accent = "#E31B23", overview = "محتوى OSN الحصري"),
-    ApixStudio("shahid", "Shahid", logo = "https://upload.wikimedia.org/wikipedia/commons/c/cb/Shahid_VIP_Logo.png", accent = "#23B878", overview = "عالم شاهد VIP العربي")
+    ApixStudio("netflix", "Netflix", logo = "https://image.tmdb.org/t/p/w500/wwemzKWzjKYJFfCeiB57q3r4Bcm.png", accent = "#E50914", overview = "عالم نيتفلكس"),
+    ApixStudio("prime", "Prime Video", logo = "https://image.tmdb.org/t/p/w500/w7HfLNm9CWwRmAMU58udl2L7We7.png", accent = "#00A8E1", overview = "أعمال برايم فيديو الحصرية"),
+    ApixStudio("disney", "Disney+", logo = "https://image.tmdb.org/t/p/w500/1edZOYAfoyZyZ3rklNSiUpXX30Q.png", accent = "#113CCF", overview = "ديزني ومارفل وستار وورز"),
+    ApixStudio("hbo", "HBO Max", logo = "https://image.tmdb.org/t/p/w500/tuomPhY2UtuPTqqFnKMVHvSb724.png", accent = "#9900FF", overview = "مسلسلات وأفلام HBO الأصلية"),
+    ApixStudio("apple", "Apple TV+", logo = "https://image.tmdb.org/t/p/w500/bngHRFi794mnMq34gfVcm9nDxN1.png", accent = "#FFFFFF", overview = "إنتاجات آبل الأصلية"),
+    ApixStudio("osn", "OSN+", logo = "https://image.tmdb.org/t/p/w500/fjK6FNOciAA7UnDE5ANaGzCSpGT.png", accent = "#E31B23", overview = "محتوى OSN الحصري"),
+    ApixStudio("shahid", "Shahid", logo = "https://image.tmdb.org/t/p/w500/9WNCdYfkJYs4Yjv2i4ElcoazDly.png", accent = "#23B878", overview = "عالم شاهد VIP العربي")
 )
 
 /** Result of a full playback resolution: every server found across every installed extension. */
@@ -61,7 +172,9 @@ class ApixRepository(private val context: Context) {
     /** TIMPD/TMDB token baked into the APK by CI (GitHub secret); worker value is only a fallback. */
     private fun tmdbToken(fallback: String = ""): String {
         val fromBuild = BuildConfig.APIX_TMDB_TOKEN.trim()
-        return if (fromBuild.isNotBlank()) fromBuild else fallback.trim()
+        if (fromBuild.isNotBlank()) return fromBuild
+        if (fallback.isNotBlank()) return fallback.trim()
+        return STATIC_TMDB_TOKEN
     }
 
     // ---------------------------------------------------------------- catalog
@@ -167,6 +280,69 @@ class ApixRepository(private val context: Context) {
     }
 
     /** Persists a catalog snapshot (used after "load more" / episode enrichment). */
+    
+    suspend fun fetchCollectionParts(collectionId: String, token: String = ""): List<ApixItem> {
+        val cleanId = collectionId.removePrefix("collection:")
+        val t = tmdbToken(token)
+        if (t.isBlank()) return emptyList()
+        val path = "/3/collection/$cleanId?language=ar-SA"
+        val json = tmdbCall(path, t) ?: return emptyList()
+        val parts = json.optJSONArray("parts") ?: return emptyList()
+        val list = mutableListOf<ApixItem>()
+        for (i in 0 until parts.length()) {
+            val p = parts.optJSONObject(i) ?: continue
+            val id = p.optInt("id", 0)
+            if (id <= 0) continue
+            val title = p.optString("title").ifBlank { p.optString("original_title") }
+            val posterPath = p.optString("poster_path").takeIf { it.isNotBlank() }
+            val backdropPath = p.optString("backdrop_path").takeIf { it.isNotBlank() }
+            val releaseDate = p.optString("release_date")
+            val year = releaseDate.take(4).ifBlank { "" }
+            val vote = p.optDouble("vote_average", 0.0)
+            val overview = p.optString("overview")
+            list.add(
+                ApixItem(
+                    id = "tmdb:movie:$id",
+                    title = title,
+                    subtitle = year,
+                    overview = overview,
+                    poster = posterPath?.let { "https://image.tmdb.org/t/p/w500$it" }.orEmpty(),
+                    backdrop = backdropPath?.let { "https://image.tmdb.org/t/p/w1280$it" }.orEmpty(),
+                    kind = ApixKind.MOVIE,
+                    rating = (vote * 10).toInt() / 10.0,
+                    year = year
+                )
+            )
+        }
+        list.sortBy { it.year }
+        return list
+    }
+
+    suspend fun fetchStudioItems(studioId: String, kind: ApixKind, token: String = ""): List<ApixItem> {
+        val t = tmdbToken(token)
+        if (t.isBlank()) return emptyList()
+        val path = when (studioId.lowercase()) {
+            "netflix" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=17846&sort_by=popularity.desc&vote_count.gte=10" else "/3/discover/tv?with_networks=213&sort_by=popularity.desc&vote_count.gte=10"
+            "prime" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=20580&sort_by=popularity.desc&vote_count.gte=10" else "/3/discover/tv?with_networks=1024&sort_by=popularity.desc&vote_count.gte=10"
+            "disney" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=2&sort_by=popularity.desc&vote_count.gte=10" else "/3/discover/tv?with_networks=2739&sort_by=popularity.desc&vote_count.gte=10"
+            "hbo" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=3268&sort_by=popularity.desc&vote_count.gte=10" else "/3/discover/tv?with_networks=49&sort_by=popularity.desc&vote_count.gte=10"
+            "apple" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=194232&sort_by=popularity.desc&vote_count.gte=10" else "/3/discover/tv?with_networks=2552&sort_by=popularity.desc&vote_count.gte=10"
+            "osn" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=210541&sort_by=popularity.desc" else "/3/discover/tv?with_networks=2868&sort_by=popularity.desc"
+            "shahid" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=150718&sort_by=popularity.desc" else "/3/discover/tv?with_networks=150718&sort_by=popularity.desc"
+            else -> if (kind == ApixKind.MOVIE) "/3/discover/movie?sort_by=popularity.desc&vote_count.gte=20" else "/3/discover/tv?sort_by=popularity.desc&vote_count.gte=20"
+        }
+        val fullPath = if (path.contains("?")) "$path&language=ar-SA" else "$path?language=ar-SA"
+        val json = tmdbCall(fullPath, t) ?: return emptyList()
+        val results = json.optJSONArray("results") ?: return emptyList()
+        val list = mutableListOf<ApixItem>()
+        for (i in 0 until results.length()) {
+            val itemJson = results.optJSONObject(i) ?: continue
+            val item = parseTmdbItem(itemJson, kind)
+            if (item != null) list.add(item.copy(studioId = studioId))
+        }
+        return list
+    }
+
     fun persist(catalog: ApixCatalog) {
         runCatching {
             prefs.edit()
@@ -257,7 +433,7 @@ class ApixRepository(private val context: Context) {
             ApixSectionCategory.ANIME_FOREIGN -> "/3/discover/tv?with_genres=16&without_original_language=ja,ko&sort_by=popularity.desc&vote_count.gte=10"
             ApixSectionCategory.ANIME_JAPANESE -> "/3/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&vote_count.gte=10"
             ApixSectionCategory.ANIME_KOREAN -> "/3/discover/tv?with_genres=16&with_original_language=ko&sort_by=popularity.desc&vote_count.gte=10"
-            ApixSectionCategory.MOVIE_COLLECTIONS -> "/3/discover/movie?sort_by=popularity.desc&vote_count.gte=20"
+            ApixSectionCategory.MOVIE_COLLECTIONS -> return FAMOUS_COLLECTIONS
         } + "&without_genres=$BLOCKED_GENRES&without_keywords=$BLOCKED_KEYWORDS&page=$page"
         val kind = when (category) {
             ApixSectionCategory.MOVIES_ARABIC, ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIE_COLLECTIONS -> ApixKind.MOVIE

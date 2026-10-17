@@ -48,7 +48,10 @@ fun SettingsScreen(
             }
             SettingsRow("إضافات ومصادر المشاهدة", "تنزيل وتحديث الإضافات تلقائياً في الخلفية") {
                 Button(
-                    onClick = { onSyncExtensions?.invoke() },
+                    onClick = {
+                        android.widget.Toast.makeText(context, "جاري بدء فحص وتحميل الإضافات...", android.widget.Toast.LENGTH_SHORT).show()
+                        onSyncExtensions?.invoke()
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = ApixGold, contentColor = Color.Black),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
                 ) {

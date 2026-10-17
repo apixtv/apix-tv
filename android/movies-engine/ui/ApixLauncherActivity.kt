@@ -218,8 +218,8 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                 LinearProgressIndicator(progress = { state.bootProgress.coerceIn(0.02f, 1f) }, modifier = Modifier.fillMaxWidth(), color = ApixGold, trackColor = Color(0xFF2A2A2A))
             }
         }
-        val isDetail = route is ApixRoute.Detail
-        if (isDetail) {
+        val isDedicatedScreen = route is ApixRoute.Detail || route is ApixRoute.Search
+        if (isDedicatedScreen) {
             // Full-Screen Dedicated Screen for Detail: hide side nav and bottom nav completely
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 ContentBody(Modifier.fillMaxSize())

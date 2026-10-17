@@ -100,7 +100,20 @@ object RepositoryManager {
     }
 
     fun convertRawGitUrl(url: String): String {
-        return url
+        val trimmed = url.trim()
+        val ghBlobRegex = Regex("^https?://github\\.com/([^/]+)/([^/]+)/blob/([^/]+)/(.*)$")
+        val matchBlob = ghBlobRegex.find(trimmed)
+        if (matchBlob != null) {
+            val (owner, repo, branch, path) = matchBlob.destructured
+            return "https://raw.githubusercontent.com/$owner/$repo/$branch/$path"
+        }
+        val ghRawRegex = Regex("^https?://github\\.com/([^/]+)/([^/]+)/raw/([^/]+)/(.*)$")
+        val matchRaw = ghRawRegex.find(trimmed)
+        if (matchRaw != null) {
+            val (owner, repo, branch, path) = matchRaw.destructured
+            return "https://raw.githubusercontent.com/$owner/$repo/$branch/$path"
+        }
+        return trimmed
     }
 
     suspend fun parseRepoUrl(url: String): String? {
@@ -118,8 +131,9 @@ object RepositoryManager {
 
     suspend fun parseRepository(url: String): Repository? {
         return safeAsync {
-            // Take manifestVersion and such into account later
-            app.get(convertRawGitUrl(url)).parsedSafe<Repository>()
+            val raw = convertRawGitUrl(url)
+            val response = app.get(raw)
+            tryParseJson<Repository>(response.text)
         }
     }
 
@@ -140,22 +154,43 @@ object RepositoryManager {
      * Gets all plugins from repositories and pairs them with the repository url
      */
     suspend fun getRepoPlugins(repositoryUrl: String): List<Pair<String, SitePlugin>>? {
-        // Accept both the normal repository manifest and a direct plugins.json array.
         val fixedUrl = repositoryUrl.trim()
         if (fixedUrl.isBlank()) return null
+        val rawUrl = convertRawGitUrl(fixedUrl)
 
-        val repo = parseRepository(fixedUrl)
-        if (repo != null) {
+        val repo = parseRepository(rawUrl)
+        if (repo != null && repo.pluginLists.isNotEmpty()) {
             return repo.pluginLists.amap { url ->
-                parsePlugins(url).map { fixedUrl to it }
+                parsePlugins(url).map { rawUrl to it }
             }.flatten()
         }
 
         return try {
-            val response = app.get(convertRawGitUrl(fixedUrl))
-            val direct = tryParseJson<Array<SitePlugin>>(response.text)?.toList()
-                ?: return null
-            direct.map { fixedUrl to it }
+            val response = app.get(rawUrl)
+            val text = response.text
+
+            val direct = tryParseJson<Array<SitePlugin>>(text)?.toList()
+            if (!direct.isNullOrEmpty()) {
+                return direct.map { rawUrl to it }
+            }
+
+            val repoDbItems = tryParseJson<Array<com.fasterxml.jackson.databind.JsonNode>>(text)
+            if (repoDbItems != null && repoDbItems.isNotEmpty()) {
+                val combined = mutableListOf<Pair<String, SitePlugin>>()
+                for (node in repoDbItems) {
+                    val subUrl = if (node.isTextual) node.asText() else node.get("url")?.asText()
+                    if (!subUrl.isNullOrBlank()) {
+                        val subFixed = convertRawGitUrl(subUrl)
+                        val subList = getRepoPlugins(subFixed)
+                        if (!subList.isNullOrEmpty()) {
+                            combined.addAll(subList)
+                        }
+                    }
+                }
+                if (combined.isNotEmpty()) return combined
+            }
+
+            null
         } catch (t: Throwable) {
             logError(t)
             null

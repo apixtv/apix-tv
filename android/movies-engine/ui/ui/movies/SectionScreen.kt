@@ -26,6 +26,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 import com.lagradost.cloudstream3.apix.data.*
 import com.lagradost.cloudstream3.apix.ui.components.*
 import com.lagradost.cloudstream3.apix.ui.theme.ApixGold
@@ -48,18 +51,50 @@ fun SectionScreen(
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val gridState = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
 
+    val context = LocalContext.current
     val isStudio = sectionId?.startsWith("studio:") == true
     val studioId = if (isStudio) sectionId!!.removePrefix("studio:") else null
     val studio = if (isStudio) state.catalog.studios.firstOrNull { it.id == studioId } else null
 
+    val isCollectionDetail = sectionId?.startsWith("collection:") == true
+    val collectionId = if (isCollectionDetail) sectionId!!.removePrefix("collection:") else null
+    val collectionItem = if (isCollectionDetail) FAMOUS_COLLECTIONS.firstOrNull { it.id == sectionId || it.id.endsWith(collectionId ?: "") } else null
+
+    var collectionParts by remember(collectionId) { mutableStateOf<List<ApixItem>>(emptyList()) }
+    var collectionLoading by remember(collectionId) { mutableStateOf(isCollectionDetail) }
+
+    LaunchedEffect(collectionId) {
+        if (collectionId != null) {
+            collectionLoading = true
+            val parts = runCatching { ApixRepository(context).fetchCollectionParts(collectionId) }.getOrDefault(emptyList())
+            collectionParts = parts
+            collectionLoading = false
+        }
+    }
+
     // For studio view: 0 = Movies, 1 = Series
     var studioTab by rememberSaveable(studioId) { mutableIntStateOf(0) }
+    var studioItems by remember(studioId, studioTab) { mutableStateOf<List<ApixItem>>(emptyList()) }
+    var studioLoading by remember(studioId, studioTab) { mutableStateOf(isStudio) }
+
+    LaunchedEffect(studioId, studioTab) {
+        if (studioId != null) {
+            studioLoading = true
+            val targetKind = if (studioTab == 0) ApixKind.MOVIE else ApixKind.SERIES
+            val items = runCatching { ApixRepository(context).fetchStudioItems(studioId, targetKind) }.getOrDefault(emptyList())
+            studioItems = if (items.isNotEmpty()) items else {
+                val all = state.catalog.itemsOf(targetKind)
+                all.filter { it.studioId.equals(studioId, true) || it.tags.any { t -> t.contains(studioId, true) } }
+            }
+            studioLoading = false
+        }
+    }
 
     // For Series category filtering: 0 = All, 1 = Arabic, 2 = Foreign, 3 = Korean, 4 = Anime
     var seriesCategoryFilter by rememberSaveable { mutableIntStateOf(0) }
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
-        AppTopBar(title = studio?.name ?: title, onBack = onBack)
+        AppTopBar(title = studio?.name ?: collectionItem?.title ?: title, onBack = onBack)
 
         if (isStudio && studio != null) {
             // Dedicated Studio Screen split into Movies and Series
@@ -89,27 +124,109 @@ fun SectionScreen(
                 }
             }
 
-            val targetKind = if (studioTab == 0) ApixKind.MOVIE else ApixKind.SERIES
-            val allItemsOfKind = state.catalog.itemsOf(targetKind)
-            val targetStudioId = studio.id
-            val filtered = allItemsOfKind.filter {
-                it.studioId.equals(targetStudioId, ignoreCase = true) ||
-                it.tags.any { t -> t.contains(targetStudioId, ignoreCase = true) }
-            }.ifEmpty { allItemsOfKind.take(20) }
-
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Adaptive(minSize = 160.dp),
-                contentPadding = PaddingValues(18.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                itemsIndexed(filtered, key = { _, item -> item.id }) { _, item ->
-                    PosterCard(item = item, onClick = { onOpenItem(item.id) })
+            val displayItems = if (studioItems.isNotEmpty()) studioItems else {
+                val targetKind = if (studioTab == 0) ApixKind.MOVIE else ApixKind.SERIES
+                state.catalog.itemsOf(targetKind).filter {
+                    it.studioId.equals(studio.id, ignoreCase = true) ||
+                    it.tags.any { t -> t.contains(studio.id, ignoreCase = true) }
                 }
             }
-        } else if (sectionId != null) {
+
+            if (studioLoading) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = ApixGold)
+                }
+            } else {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(minSize = 160.dp),
+                    contentPadding = PaddingValues(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    itemsIndexed(displayItems, key = { _, item -> item.id }) { _, item ->
+                        PosterCard(item = item, onClick = { onOpenItem(item.id) })
+                    }
+                }
+            }
+                } else if (isCollectionDetail) {
+            // Dedicated Franchise / Collection Screen
+            val banner = collectionItem?.backdrop ?: collectionItem?.poster.orEmpty()
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 32.dp)
+            ) {
+                item {
+                    Box(modifier = Modifier.fillMaxWidth().height(240.dp)) {
+                        if (banner.isNotBlank()) {
+                            AsyncImage(
+                                model = banner,
+                                contentDescription = collectionItem?.title,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                            Box(
+                                modifier = Modifier.fillMaxSize().background(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f), Color.Black)
+                                    )
+                                )
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.align(Alignment.BottomStart).padding(18.dp)
+                        ) {
+                            Text(
+                                collectionItem?.title ?: "سلسلة أفلام",
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 22.sp
+                            )
+                            if (!collectionItem?.overview.isNullOrBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    collectionItem!!.overview,
+                                    color = Color.LightGray,
+                                    fontSize = 13.sp,
+                                    maxLines = 3
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Text(
+                        "أفلام السلسلة بالترتيب (${collectionParts.size})",
+                        color = ApixGold,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                    )
+                }
+
+                if (collectionLoading) {
+                    item {
+                        Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = ApixGold)
+                        }
+                    }
+                } else {
+                    itemsIndexed(collectionParts, key = { _, item -> item.id }) { idx, item ->
+                        Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
+                            CollectionCard(
+                                item = item,
+                                index = idx + 1,
+                                onClick = { onOpenItem(item.id) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+} else if (sectionId != null) {
             val isCollections = sectionId == ApixSectionCategory.MOVIE_COLLECTIONS.key
             val sectionItems = state.catalog.sectionById(sectionId)?.items.orEmpty().ifEmpty {
                 if (isCollections) state.catalog.itemsOf(ApixKind.MOVIE).take(20) else emptyList()
@@ -129,7 +246,7 @@ fun SectionScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     itemsIndexed(visibleItems, key = { _, item -> item.id }) { idx, item ->
-                        CollectionCard(item = item, index = idx + 1, onClick = { onOpenItem(item.id) })
+                        CollectionCard(item = item, index = idx + 1, onClick = { onOpenSection("collection:${item.id}") })
                     }
                     if (visibleItems.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -167,7 +284,7 @@ fun SectionScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     seriesCategories.forEachIndexed { idx, catTitle ->
-                        item(key = "cat_") {
+                        item(key = "cat_$idx") {
                             val selected = seriesCategoryFilter == idx
                             Box(
                                 modifier = Modifier

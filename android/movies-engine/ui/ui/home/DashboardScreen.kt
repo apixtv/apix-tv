@@ -91,7 +91,7 @@ fun DashboardScreen(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
             val collections = state.catalog.sectionById(ApixSectionCategory.MOVIE_COLLECTIONS.key)?.items.orEmpty().ifEmpty { state.catalog.itemsOf(ApixKind.MOVIE).take(10) }
             itemsIndexed(collections.take(10)) { idx, item ->
-                CollectionCard(item = item, index = idx + 1, onClick = { onOpen(ApixRoute.Detail(item.id)) })
+                CollectionCard(item = item, index = idx + 1, onClick = { onOpen(ApixRoute.Browse("collection:${item.id}")) })
             }
         }
         Spacer(Modifier.height(12.dp))

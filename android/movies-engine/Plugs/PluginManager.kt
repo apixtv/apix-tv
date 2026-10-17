@@ -370,11 +370,9 @@ object PluginManager {
             val sitePlugin = onlineData.second
             val tvtypes = sitePlugin.tvTypes ?: listOf()
 
+            val repoUrl = if (!sitePlugin.repositoryUrl.isNullOrBlank()) sitePlugin.repositoryUrl!! else onlineData.first
             //Don't include empty urls
-            if (sitePlugin.url.isBlank()) {
-                return@mapNotNull null
-            }
-            if (sitePlugin.repositoryUrl.isNullOrBlank()) {
+            if (sitePlugin.url.isBlank() || repoUrl.isBlank()) {
                 return@mapNotNull null
             }
 
@@ -412,11 +410,45 @@ object PluginManager {
                 internalName = sitePlugin.internalName,
                 isOnline = true,
                 filePath = "",
-                version = sitePlugin.version
+                version = sitePlugin.version,
+                repositoryUrl = repoUrl
             )
             OnlinePluginData(savedData, onlineData)
         }
         //Log.i(TAG, "notDownloadedPlugins => ${notDownloadedPlugins.toJson()}")
+
+        val totalPlugins = notDownloadedPlugins.size
+        val downloadedCounter = java.util.concurrent.atomic.AtomicInteger(0)
+        val progressNotifId = 882194
+
+        if (totalPlugins > 0) {
+            main {
+                try {
+                    if (!hasCreatedNotChanel) {
+                        activity.createNotificationChannel()
+                    }
+                    val notificationManager = NotificationManagerCompat.from(activity)
+                    if (ActivityCompat.checkSelfPermission(
+                            activity,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) == PackageManager.PERMISSION_GRANTED || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                    ) {
+                        val initNotif = NotificationCompat.Builder(activity, EXTENSIONS_CHANNEL_ID)
+                            .setSmallIcon(R.drawable.ic_baseline_extension_24)
+                            .setContentTitle("جاري تحميل الإضافات...")
+                            .setContentText("0 / $totalPlugins")
+                            .setProgress(totalPlugins, 0, false)
+                            .setOngoing(true)
+                            .setOnlyAlertOnce(true)
+                            .setPriority(NotificationCompat.PRIORITY_LOW)
+                            .build()
+                        notificationManager.notify(progressNotifId, initNotif)
+                    }
+                } catch (t: Throwable) {
+                    logError(t)
+                }
+            }
+        }
 
         notDownloadedPlugins.amap { pluginData ->
             downloadPlugin(
@@ -427,12 +459,58 @@ object PluginManager {
                 pluginData.onlineData.first,
                 !pluginData.isDisabled
             ).let { success ->
-                if (success)
+                val current = downloadedCounter.incrementAndGet()
+                if (success) {
                     newDownloadPlugins.add(pluginData.onlineData.second.name)
+                }
+                main {
+                    try {
+                        val notificationManager = NotificationManagerCompat.from(activity)
+                        if (ActivityCompat.checkSelfPermission(
+                                activity,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) == PackageManager.PERMISSION_GRANTED || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                        ) {
+                            val notif = NotificationCompat.Builder(activity, EXTENSIONS_CHANNEL_ID)
+                                .setSmallIcon(R.drawable.ic_baseline_extension_24)
+                                .setContentTitle("جاري تحميل الإضافات ($current / $totalPlugins)")
+                                .setContentText(pluginData.onlineData.second.name)
+                                .setProgress(totalPlugins, current, false)
+                                .setOngoing(true)
+                                .setOnlyAlertOnce(true)
+                                .setPriority(NotificationCompat.PRIORITY_LOW)
+                                .build()
+                            notificationManager.notify(progressNotifId, notif)
+                        }
+                    } catch (t: Throwable) {
+                        logError(t)
+                    }
+                }
             }
         }
 
         main {
+            try {
+                val notificationManager = NotificationManagerCompat.from(activity)
+                if (ActivityCompat.checkSelfPermission(
+                        activity,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                ) {
+                    val finalNotif = NotificationCompat.Builder(activity, EXTENSIONS_CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_baseline_extension_24)
+                        .setContentTitle("اكتمل تحميل الإضافات")
+                        .setContentText("تم بنجاح تحميل ${newDownloadPlugins.size} إضافة")
+                        .setProgress(0, 0, false)
+                        .setOngoing(false)
+                        .setAutoCancel(true)
+                        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                        .build()
+                    notificationManager.notify(progressNotifId, finalNotif)
+                }
+            } catch (t: Throwable) {
+                logError(t)
+            }
             val uitext = txt(R.string.plugins_downloaded, newDownloadPlugins.size)
             createNotification(activity, uitext, newDownloadPlugins)
         }
