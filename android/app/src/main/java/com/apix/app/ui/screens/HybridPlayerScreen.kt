@@ -503,7 +503,7 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
                                 position = currentPosition,
                                 bufferedPosition = bufferedPosition,
                                 duration = duration,
-                                onSeek = { targetMs ->
+                                onSeek = { targetMs: Long ->
                                     webViewRef?.evaluateJavascript("window.seekTo(${targetMs / 1000f});", null)
                                 },
                                 modifier = Modifier
@@ -744,105 +744,5 @@ private fun HybridAudioSourceDialog(sources: List<com.apix.app.data.AudioSource>
                 Box(Modifier.fillMaxWidth().clickable { onDismiss() }.padding(12.dp), contentAlignment = Alignment.Center) { Text("إغلاق", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
             }
         }
-    }
-}
-
-@Composable
-private fun CinematicProgressBar(
-    position: Long,
-    bufferedPosition: Long,
-    duration: Long,
-    onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val bufferedProgress = if (duration > 0) (bufferedPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
-
-    var isDragging by remember { mutableStateOf(false) }
-    var dragProgress by remember { mutableFloatStateOf(0f) }
-    val displayProgress = if (isDragging) dragProgress else progress
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(28.dp)
-            .pointerInput(duration) {
-                detectTapGestures { offset ->
-                    if (duration > 0 && size.width > 0) {
-                        val newProgress = (offset.x / size.width).coerceIn(0f, 1f)
-                        onSeek((newProgress * duration).toLong())
-                    }
-                }
-            }
-            .pointerInput(duration) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        isDragging = true
-                        if (size.width > 0) {
-                            dragProgress = (offset.x / size.width).coerceIn(0f, 1f)
-                        }
-                    },
-                    onDragEnd = {
-                        isDragging = false
-                        if (duration > 0) {
-                            onSeek((dragProgress * duration).toLong())
-                        }
-                    },
-                    onDragCancel = {
-                        isDragging = false
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        if (size.width > 0) {
-                            dragProgress = (change.position.x / size.width).coerceIn(0f, 1f)
-                        }
-                    }
-                )
-            },
-        contentAlignment = Alignment.CenterStart
-    ) {
-        val totalWidth = maxWidth
-
-        // Background track (3.5dp height with rounded corners)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(3.5.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(Color.White.copy(alpha = 0.2f))
-        )
-
-        // Buffered track (3.5dp height with Color.White.copy(alpha = 0.35f))
-        if (bufferedProgress > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(bufferedProgress)
-                    .height(3.5.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.35f))
-            )
-        }
-
-        // Active played track (3.5dp height with Color(0xFFE50914))
-        if (displayProgress > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(displayProgress)
-                    .height(3.5.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color(0xFFE50914))
-            )
-        }
-
-        // Circular thumb (12dp CircleShape pure white)
-        val thumbOffset = (totalWidth - 12.dp) * displayProgress
-        Box(
-            modifier = Modifier
-                .offset(x = thumbOffset.coerceAtLeast(0.dp))
-                .size(12.dp)
-                .shadow(3.dp, CircleShape)
-                .clip(CircleShape)
-                .background(Color.White)
-        )
     }
 }
