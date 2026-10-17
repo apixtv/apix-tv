@@ -214,14 +214,16 @@ fun SectionScreen(
                         }
                     }
                 } else {
-                    itemsIndexed(collectionParts, key = { _, item: ApixItem -> item.id }) { idx: Int, item: ApixItem ->
-                        Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
-                            CollectionCard(
-                                item = item,
-                                index = idx + 1,
-                                onClick = { onOpenItem(item.id) },
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                    collectionParts.forEachIndexed { idx, part ->
+                        item(key = part.id) {
+                            Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
+                                CollectionCard(
+                                    item = part,
+                                    index = idx + 1,
+                                    onClick = { onOpenItem(part.id) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }

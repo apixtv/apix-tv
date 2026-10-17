@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import com.lagradost.cloudstream3.apix.data.*
 import com.lagradost.cloudstream3.apix.ui.components.*
 import com.lagradost.cloudstream3.apix.ui.theme.*
@@ -25,6 +26,7 @@ fun SettingsScreen(
     onReload: () -> Unit,
     onSyncExtensions: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     Column(modifier = Modifier.fillMaxSize().background(Color.Black).verticalScroll(rememberScrollState())) {
         AppTopBar(title = "الإعدادات", onBack = onBack)
         Spacer(Modifier.height(6.dp))
