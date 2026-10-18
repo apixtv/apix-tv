@@ -218,7 +218,10 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                 LinearProgressIndicator(progress = { state.bootProgress.coerceIn(0.02f, 1f) }, modifier = Modifier.fillMaxWidth(), color = ApixGold, trackColor = Color(0xFF2A2A2A))
             }
         }
-        val isDedicatedScreen = route is ApixRoute.Detail || route is ApixRoute.Search || (route is ApixRoute.Browse && (route.sectionId.startsWith("collection:") || route.sectionId.startsWith("studio:"))) || (route is ApixRoute.Browse && route.sectionId == com.lagradost.cloudstream3.apix.data.ApixSectionCategory.MOVIE_COLLECTIONS.key)
+        val activeRoute = route
+        val isDedicatedScreen = activeRoute is ApixRoute.Detail || activeRoute is ApixRoute.Search ||
+            (activeRoute is ApixRoute.Browse && (activeRoute.sectionId.startsWith("collection:") || activeRoute.sectionId.startsWith("studio:"))) ||
+            (activeRoute is ApixRoute.Browse && activeRoute.sectionId == com.lagradost.cloudstream3.apix.data.ApixSectionCategory.MOVIE_COLLECTIONS.key)
         if (isDedicatedScreen) {
             // Full-Screen Dedicated Screen for Detail: hide side nav and bottom nav completely
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {

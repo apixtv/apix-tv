@@ -85,6 +85,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.rememberAsyncImagePainter
+import com.apix.app.SanitizingHlsPlaylistParserFactory
 import com.apix.app.data.*
 import com.apix.app.ui.theme.Gold
 import com.apix.app.ui.theme.MediumRed
