@@ -90,8 +90,7 @@ fun SectionScreen(
         }
     }
 
-    // For Series category filtering: 0 = All, 1 = Arabic, 2 = Foreign, 3 = Korean, 4 = Anime
-    var seriesCategoryFilter by rememberSaveable { mutableIntStateOf(0) }
+    
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         AppTopBar(title = studio?.name ?: collectionItem?.title ?: title, onBack = onBack)
@@ -276,47 +275,18 @@ fun SectionScreen(
                 }
             }
         } else {
-            // Multi-category filter for Series
-            if (kind == ApixKind.SERIES) {
-                val seriesCategories = listOf("الكل", "مسلسلات عربية", "مسلسلات أجنبية", "مسلسلات كورية", "أنمي")
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    seriesCategories.forEachIndexed { idx, catTitle ->
-                        item(key = "cat_$idx") {
-                            val selected = seriesCategoryFilter == idx
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (selected) ApixGold else ApixSurface)
-                                    .clickable { seriesCategoryFilter = idx }
-                                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    catTitle,
-                                    color = if (selected) Color.Black else Color.White,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             val rawSections = state.catalog.categorySections(kind).filter { it.items.isNotEmpty() }
-            val sections = if (kind == ApixKind.SERIES && seriesCategoryFilter > 0) {
-                when (seriesCategoryFilter) {
-                    1 -> rawSections.filter { it.id == ApixSectionCategory.SERIES_ARABIC.key }
-                    2 -> rawSections.filter { it.id == ApixSectionCategory.SERIES_FOREIGN.key }
-                    3 -> rawSections.filter { it.id == ApixSectionCategory.SERIES_KOREAN.key }
-                    4 -> state.catalog.categorySections(ApixKind.ANIME).filter { it.items.isNotEmpty() }
-                    else -> rawSections
-                }.ifEmpty { rawSections }
+            val sections = if (kind == ApixKind.SERIES) {
+                // Display three distinct horizontal rails: Foreign, Korean, Arabic
+                val preferredOrder = listOf(
+                    ApixSectionCategory.SERIES_FOREIGN.key,
+                    ApixSectionCategory.SERIES_KOREAN.key,
+                    ApixSectionCategory.SERIES_ARABIC.key,
+                )
+                rawSections.sortedBy { sec ->
+                    val idx = preferredOrder.indexOf(sec.id)
+                    if (idx >= 0) idx else 99
+                }
             } else {
                 rawSections
             }

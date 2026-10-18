@@ -153,15 +153,27 @@ object RepositoryManager {
     /**
      * Gets all plugins from repositories and pairs them with the repository url
      */
+    fun resolveRepoRelativeUrl(baseUrl: String, targetUrl: String): String {
+        val clean = targetUrl.trim()
+        if (clean.startsWith("http://") || clean.startsWith("https://")) {
+            return convertRawGitUrl(clean)
+        }
+        val cleanBase = baseUrl.substringBefore('?')
+        val parent = if (cleanBase.contains('/')) cleanBase.substringBeforeLast('/') else cleanBase
+        return "$parent/$clean"
+    }
+
     suspend fun getRepoPlugins(repositoryUrl: String): List<Pair<String, SitePlugin>>? {
         val fixedUrl = repositoryUrl.trim()
         if (fixedUrl.isBlank()) return null
         val rawUrl = convertRawGitUrl(fixedUrl)
 
+        // Shape 1: Standard repo.json manifest with pluginLists
         val repo = parseRepository(rawUrl)
         if (repo != null && repo.pluginLists.isNotEmpty()) {
             return repo.pluginLists.amap { url ->
-                parsePlugins(url).map { rawUrl to it }
+                val resolvedUrl = resolveRepoRelativeUrl(rawUrl, url)
+                parsePlugins(resolvedUrl).map { rawUrl to it }
             }.flatten()
         }
 
@@ -169,11 +181,13 @@ object RepositoryManager {
             val response = app.get(rawUrl)
             val text = response.text
 
+            // Shape 2: Direct plugins.json containing Array<SitePlugin>
             val direct = tryParseJson<Array<SitePlugin>>(text)?.toList()
             if (!direct.isNullOrEmpty()) {
                 return direct.map { rawUrl to it }
             }
 
+            // Shape 3: repos-db.json containing array of repo objects or URL strings
             val repoDbItems = tryParseJson<Array<com.fasterxml.jackson.databind.JsonNode>>(text)
             if (repoDbItems != null && repoDbItems.isNotEmpty()) {
                 val combined = mutableListOf<Pair<String, SitePlugin>>()

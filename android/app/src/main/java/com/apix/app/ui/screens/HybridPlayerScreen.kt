@@ -183,6 +183,7 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
     var showControls by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showErrorDialog by remember { mutableStateOf(false) }
     
     // UI Dialogs
     var showTrackDialog by remember { mutableStateOf(false) }
@@ -473,21 +474,76 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
                 CircularProgressIndicator(color = MediumRed, strokeWidth = 3.dp, modifier = Modifier.size(44.dp).align(Alignment.Center))
             }
 
-            // رسالة الخطأ
-            errorMessage?.let { err ->
-                Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.9f)), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.Error, null, tint = MediumRed, modifier = Modifier.size(64.dp))
-                        Spacer(Modifier.height(16.dp))
-                        Text(err, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(32.dp))
-                        Spacer(Modifier.height(24.dp))
-                        HybridControlButton(icon = BackOutlineIcon, contentDescription = "إغلاق", onClick = onBack)
+            // Subtle 'i' button and Dialog on error
+            if (errorMessage != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 16.dp, end = 16.dp)
+                ) {
+                    IconButton(
+                        onClick = { showErrorDialog = true },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                            .border(1.dp, Color(0xFFFFD54F).copy(alpha = 0.5f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = "معلومات الخطأ",
+                            tint = Color(0xFFFFD54F),
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
 
+            if (showErrorDialog && errorMessage != null) {
+                val dismissFocus = remember { FocusRequester() }
+                LaunchedEffect(Unit) {
+                    runCatching { dismissFocus.requestFocus() }
+                }
+                AlertDialog(
+                    onDismissRequest = { showErrorDialog = false },
+                    icon = {
+                        Icon(Icons.Default.Info, contentDescription = null, tint = MediumRed, modifier = Modifier.size(32.dp))
+                    },
+                    title = {
+                        Text("تفاصيل الخطأ التقني", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    },
+                    text = {
+                        Column {
+                            Text(
+                                text = errorMessage ?: "",
+                                color = Color(0xFFE0E0E0),
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "جاري إعادة المحاولة تلقائياً في الخلفية...",
+                                color = Color(0xFFFFD54F),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { showErrorDialog = false },
+                            modifier = Modifier.focusRequester(dismissFocus),
+                            colors = ButtonDefaults.buttonColors(containerColor = MediumRed)
+                        ) {
+                            Text("إلغاء / إغلاق", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    containerColor = Color(0xFF1E1E1E),
+                    tonalElevation = 8.dp
+                )
+            }
+
             // ===== تصميم المشغل الأصلي (Compose) =====
-            AnimatedVisibility(visible = showControls && errorMessage == null, enter = fadeIn(), exit = fadeOut()) {
+            AnimatedVisibility(visible = showControls, enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize()) {
                     // الشريط العلوي
                     Row(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(0.7f), Color.Transparent))).padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

@@ -286,7 +286,7 @@ class ApixRepository(private val context: Context) {
         val t = tmdbToken(token)
         if (t.isBlank()) return emptyList()
         val path = "/3/collection/$cleanId?language=ar-SA"
-        val json = tmdbCall(path, t) ?: return emptyList()
+        val json = tmdbCall(t, path) ?: return emptyList()
         val parts = json.optJSONArray("parts") ?: return emptyList()
         val list = mutableListOf<ApixItem>()
         for (i in 0 until parts.length()) {
@@ -332,7 +332,7 @@ class ApixRepository(private val context: Context) {
             else -> if (kind == ApixKind.MOVIE) "/3/discover/movie?sort_by=popularity.desc&vote_count.gte=20" else "/3/discover/tv?sort_by=popularity.desc&vote_count.gte=20"
         }
         val fullPath = if (path.contains("?")) "$path&language=ar-SA" else "$path?language=ar-SA"
-        val json = tmdbCall(fullPath, t) ?: return emptyList()
+        val json = tmdbCall(t, fullPath) ?: return emptyList()
         val results = json.optJSONArray("results") ?: return emptyList()
         return mapTmdb(results, kind, "studio_" + studioId.lowercase()).map { it.copy(studioId = studioId) }
     }
@@ -1149,7 +1149,13 @@ class ApixRepository(private val context: Context) {
         private const val TMDB_LANG = "en-US"
 
         private const val STATIC_PLUGIN_LIST_URL =
-            "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/plugins.json"
+            "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json"
+        val DEFAULT_PLUGIN_REPOS = listOf(
+            "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json",
+            "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/builds/plugins.json",
+            "https://raw.githubusercontent.com/doGior/doGiorsHadEnough/refs/heads/builds/repo.json",
+            "https://github.com/recloudstream/cs-repos/blob/master/repos-db.json",
+        )
         private const val STATIC_PLUGIN_LIST_NAME = "Abodabodd Arabic Extensions"
         private const val STATIC_TMDB_TOKEN = "17e13ed1cd1d260680b35ec2e61259db"
 

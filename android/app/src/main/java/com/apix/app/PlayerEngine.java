@@ -220,6 +220,7 @@ public class PlayerEngine {
                     true);
             return new HlsMediaSource.Factory(factory)
                     .setExtractorFactory(hlsExtractorFactory)
+                    .setPlaylistParserFactory(new SanitizingHlsPlaylistParserFactory())
                     .setAllowChunklessPreparation(false)
                     .setLoadErrorHandlingPolicy(errorPolicy)
                     .createMediaSource(mediaItem);

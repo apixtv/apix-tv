@@ -75,7 +75,12 @@ fun DashboardScreen(
         Spacer(Modifier.height(6.dp))
         SectionHeader("مسلسلات رائعة", onMore = { onOpen(ApixRoute.Series) })
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
-            items(state.catalog.itemsOf(ApixKind.SERIES).take(10)) { item ->
+            val foreignSeries = state.catalog.sectionById(ApixSectionCategory.SERIES_FOREIGN.key)?.items.orEmpty().ifEmpty {
+                state.catalog.itemsOf(ApixKind.SERIES).filter { it.originalLanguage != "ar" && !it.tags.contains("عربي") }.ifEmpty {
+                    state.catalog.itemsOf(ApixKind.SERIES)
+                }
+            }
+            items(foreignSeries.take(10)) { item ->
                 PosterCard(item = item, onClick = { onOpen(ApixRoute.Detail(item.id)) })
             }
         }
@@ -89,7 +94,7 @@ fun DashboardScreen(
         Spacer(Modifier.height(6.dp))
         SectionHeader("سلاسل الأفلام", onMore = { onOpen(ApixRoute.Browse(ApixSectionCategory.MOVIE_COLLECTIONS.key)) })
         LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
-            val collections = state.catalog.sectionById(ApixSectionCategory.MOVIE_COLLECTIONS.key)?.items.orEmpty().ifEmpty { state.catalog.itemsOf(ApixKind.MOVIE).take(10) }
+            val collections = state.catalog.sectionById(ApixSectionCategory.MOVIE_COLLECTIONS.key)?.items.orEmpty().ifEmpty { com.lagradost.cloudstream3.apix.data.FAMOUS_COLLECTIONS }
             itemsIndexed(collections.take(10)) { idx, item ->
                 CollectionCard(item = item, index = idx + 1, onClick = { onOpen(ApixRoute.Browse("collection:${item.id}")) })
             }

@@ -417,6 +417,7 @@ fun PlayerScreen(
     var bufferedPosition by remember { mutableStateOf(0L) }
     var showControls by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showErrorDialog by remember { mutableStateOf(false) }
     var currentResizeMode by remember { mutableStateOf(0) }
     var showTrackDialog by remember { mutableStateOf(false) }
     var showServerDialog by remember { mutableStateOf(false) }
@@ -846,6 +847,9 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_READY) {
+                    errorMessage = null
+                }
             }
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -1062,24 +1066,75 @@ fun PlayerScreen(
                 )
             }
 
-            errorMessage?.let { err ->
+            // Subtle 'i' button and Dialog on error
+            if (errorMessage != null) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.9f)),
-                    contentAlignment = Alignment.Center
+                        .align(Alignment.TopEnd)
+                        .padding(top = 16.dp, end = 16.dp)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.Error, null, tint = MediumRed, modifier = Modifier.size(64.dp))
-                        Spacer(Modifier.height(16.dp))
-                        Text(err, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(32.dp))
-                        Spacer(Modifier.height(24.dp))
-                        PlayerControlButton(icon = BackOutlineIcon, contentDescription = "إغلاق", onClick = onBack)
+                    IconButton(
+                        onClick = { showErrorDialog = true },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                            .border(1.dp, Color(0xFFFFD54F).copy(alpha = 0.5f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = "معلومات الخطأ",
+                            tint = Color(0xFFFFD54F),
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
 
-            AnimatedVisibility(visible = showControls && errorMessage == null, enter = fadeIn(), exit = fadeOut()) {
+            if (showErrorDialog && errorMessage != null) {
+                val dismissFocus = remember { FocusRequester() }
+                LaunchedEffect(Unit) {
+                    runCatching { dismissFocus.requestFocus() }
+                }
+                AlertDialog(
+                    onDismissRequest = { showErrorDialog = false },
+                    icon = {
+                        Icon(Icons.Default.Info, contentDescription = null, tint = MediumRed, modifier = Modifier.size(32.dp))
+                    },
+                    title = {
+                        Text("تفاصيل الخطأ التقني", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    },
+                    text = {
+                        Column {
+                            Text(
+                                text = errorMessage ?: "",
+                                color = Color(0xFFE0E0E0),
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "جاري إعادة المحاولة تلقائياً في الخلفية...",
+                                color = Color(0xFFFFD54F),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = { showErrorDialog = false },
+                            modifier = Modifier.focusRequester(dismissFocus),
+                            colors = ButtonDefaults.buttonColors(containerColor = MediumRed)
+                        ) {
+                            Text("إلغاء / إغلاق", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    containerColor = Color(0xFF1E1E1E),
+                    tonalElevation = 8.dp
+                )
+            }
+
+            AnimatedVisibility(visible = showControls, enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize()) {
                     Row(
                         modifier = Modifier
@@ -1999,6 +2054,48 @@ private fun buildMediaSourceWithDrm(context: Context, config: PlayerConfig, stre
 
     val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
     val format = detectStreamFormat(streamUrl)
+
+    if (format == "hls") {
+        val hlsExtractorFactory = DefaultHlsExtractorFactory(
+            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
+            true
+        )
+        val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
+            .setExtractorFactory(hlsExtractorFactory)
+            .setPlaylistParserFactory(SanitizingHlsPlaylistParserFactory())
+            .setAllowChunklessPreparation(false)
+
+        if (jsonKeys != null) {
+            val callback = LocalMediaDrmCallback(jsonKeys.toByteArray(StandardCharsets.UTF_8))
+            val drmSessionManager = DefaultDrmSessionManager.Builder()
+                .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
+                .setMultiSession(false)
+                .build(callback)
+            hlsFactory.setDrmSessionManagerProvider { drmSessionManager }
+        }
+
+        val drm = config.drm
+        if (drm != null && drm.scheme?.lowercase() == "widevine" && !drm.licenseUrl.isNullOrEmpty()) {
+            val drmBuilder = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
+                .setLicenseUri(drm.licenseUrl)
+            if (!config.drmLicenseHeaders.isNullOrEmpty()) {
+                drmBuilder.setLicenseRequestHeaders(config.drmLicenseHeaders!!)
+            }
+            mediaItemBuilder.setDrmConfiguration(drmBuilder.build())
+        }
+
+        if (!config.subtitleUrl.isNullOrEmpty()) {
+            val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(config.subtitleUrl!!))
+                .setMimeType(if (config.subtitleUrl!!.lowercase().contains(".srt")) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT)
+                .setLanguage("ar")
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
+                .build()
+            mediaItemBuilder.setSubtitleConfigurations(listOf(subtitleConfig))
+        }
+
+        return hlsFactory.createMediaSource(mediaItemBuilder.build())
+    }
 
     when (format) {
         "dash" -> mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)

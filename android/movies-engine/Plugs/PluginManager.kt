@@ -377,7 +377,8 @@ object PluginManager {
             }
 
             //Omit already existing plugins
-            if (getPluginPath(activity, sitePlugin.internalName, onlineData.first).exists()) {
+            val localFile = getPluginPath(activity, sitePlugin.internalName, onlineData.first)
+            if (localFile.exists() && localFile.length() > 0) {
                 Log.i(TAG, "Skip > ${sitePlugin.internalName}")
                 return@mapNotNull null
             }
@@ -456,7 +457,7 @@ object PluginManager {
                 pluginData.onlineData.second.fileHash,
                 pluginData.savedData.internalName,
                 pluginData.onlineData.first,
-                !pluginData.isDisabled
+                true
             ).let { success ->
                 val current = downloadedCounter.incrementAndGet()
                 if (success) {

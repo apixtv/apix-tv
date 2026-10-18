@@ -202,7 +202,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                     ApixRoute.Search -> SearchScreen(state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = vm::search, onLoadMore = vm::searchMore)
                     is ApixRoute.Browse -> {
                         val section = state.catalog.sectionById(current.sectionId)
-                        SectionScreen(section?.title ?: "القائمة", section?.kind ?: ApixKind.MOVIE, state, sectionId = current.sectionId, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = {})
+                        SectionScreen(section?.title ?: "القائمة", section?.kind ?: ApixKind.MOVIE, state, sectionId = current.sectionId, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) })
                     }
                     is ApixRoute.Detail -> DetailScreen(state, current.id, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onPlayEpisode = ::openPlayEpisode, onLoadEpisodes = vm::ensureEpisodes, onFavorite = vm::toggleFavorite)
                 }
@@ -218,7 +218,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                 LinearProgressIndicator(progress = { state.bootProgress.coerceIn(0.02f, 1f) }, modifier = Modifier.fillMaxWidth(), color = ApixGold, trackColor = Color(0xFF2A2A2A))
             }
         }
-        val isDedicatedScreen = route is ApixRoute.Detail || route is ApixRoute.Search
+        val isDedicatedScreen = route is ApixRoute.Detail || route is ApixRoute.Search || (route is ApixRoute.Browse && (route.sectionId.startsWith("collection:") || route.sectionId.startsWith("studio:"))) || (route is ApixRoute.Browse && route.sectionId == com.lagradost.cloudstream3.apix.data.ApixSectionCategory.MOVIE_COLLECTIONS.key)
         if (isDedicatedScreen) {
             // Full-Screen Dedicated Screen for Detail: hide side nav and bottom nav completely
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {

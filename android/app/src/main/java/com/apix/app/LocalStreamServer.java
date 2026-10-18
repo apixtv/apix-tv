@@ -415,6 +415,10 @@ public final class LocalStreamServer extends NanoHTTPD {
             if (line.isEmpty()) { out.append('\n'); continue; }
 
             if (line.startsWith("#")) {
+                if (line.regionMatches(true, 0, "#EXT-X-START", 0, 12)) {
+                    line = line.replaceAll("(?i)TIME-OFFSET\\s*[:=]\\s*", "TIME-OFFSET=")
+                               .replaceAll("\\s*,\\s*", ",");
+                }
                 Matcher m = HLS_URI_PATTERN.matcher(line);
                 StringBuffer sb = new StringBuffer();
                 while (m.find()) {
