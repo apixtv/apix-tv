@@ -28,53 +28,54 @@ import com.apix.app.data.SupabaseRepository
 import com.apix.app.ui.theme.APiXTheme
 import com.apix.app.viewmodel.MainViewModel
 
-class ComposeActivity : ComponentActivity() {
+private fun tryLaunchIntent(context: android.content.Context, channel: Channel): Boolean {
+    val intentUri = channel.androidStream?.intentUri?.takeIf { it.isNotBlank() }
+    val streamUrl = channel.androidStream?.url?.takeIf { it.isNotBlank() } ?: channel.stream?.url?.takeIf { it.isNotBlank() }
+    val uriString = intentUri ?: streamUrl ?: return false
 
-    private fun tryLaunchIntent(context: android.content.Context, channel: Channel): Boolean {
-        val intentUri = channel.androidStream?.intentUri?.takeIf { it.isNotBlank() }
-        val streamUrl = channel.androidStream?.url?.takeIf { it.isNotBlank() } ?: channel.stream?.url?.takeIf { it.isNotBlank() }
-        val uriString = intentUri ?: streamUrl ?: return false
-
-        try {
-            val parsedIntent = if (uriString.startsWith("intent:") || uriString.startsWith("#Intent")) {
-                Intent.parseUri(uriString, Intent.URI_INTENT_SCHEME)
-            } else {
-                Intent(Intent.ACTION_VIEW).apply {
-                    val uri = Uri.parse(uriString)
-                    setDataAndType(uri, "video/*")
-                }
+    try {
+        val parsedIntent = if (uriString.startsWith("intent:") || uriString.startsWith("#Intent")) {
+            Intent.parseUri(uriString, Intent.URI_INTENT_SCHEME)
+        } else {
+            Intent(Intent.ACTION_VIEW).apply {
+                val uri = Uri.parse(uriString)
+                setDataAndType(uri, "video/*")
             }
+        }
 
-            // Security sanitization: strip permission grant flags
-            parsedIntent.flags = parsedIntent.flags and (
-                Intent.FLAG_GRANT_READ_URI_PERMISSION.inv() and
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION.inv() and
-                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION.inv()
-            )
-            parsedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Security sanitization: strip permission grant flags
+        parsedIntent.flags = parsedIntent.flags and (
+            Intent.FLAG_GRANT_READ_URI_PERMISSION.inv() and
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION.inv() and
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION.inv()
+        )
+        parsedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-            val packageManager = context.packageManager
-            if (parsedIntent.resolveActivity(packageManager) != null) {
-                context.startActivity(parsedIntent)
-                return true
-            } else {
-                android.widget.Toast.makeText(
-                    context,
-                    "لم يتم العثور على مشغل خارجي مثبت لتشغيل هذا الرابط",
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
-                return true
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("ComposeActivity", "Failed to launch external player intent", e)
+        val packageManager = context.packageManager
+        if (parsedIntent.resolveActivity(packageManager) != null) {
+            context.startActivity(parsedIntent)
+            return true
+        } else {
             android.widget.Toast.makeText(
                 context,
-                "تعذر تشغيل المشغل الخارجي: ${e.localizedMessage ?: "خطأ غير معروف"}",
+                "لم يتم العثور على مشغل خارجي مثبت لتشغيل هذا الرابط",
                 android.widget.Toast.LENGTH_LONG
             ).show()
             return true
         }
+    } catch (e: Exception) {
+        android.util.Log.e("ComposeActivity", "Failed to launch external player intent", e)
+        android.widget.Toast.makeText(
+            context,
+            "تعذر تشغيل المشغل الخارجي: ${e.localizedMessage ?: "خطأ غير معروف"}",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+        return true
     }
+}
+
+class ComposeActivity : ComponentActivity() {
+
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -221,7 +222,7 @@ fun AppNavigation(
             else -> {
                 val actionType = channel.androidActionType ?: "native"
                 if (actionType.equals("intent", ignoreCase = true) || !channel.androidStream?.intentUri.isNullOrBlank()) {
-                    val hostCtx = activity ?: this@ComposeActivity
+                    val hostCtx = context
                     if (tryLaunchIntent(hostCtx, channel)) {
                         return@openChannelAfterGate
                     }
@@ -264,7 +265,7 @@ fun AppNavigation(
                                 if (rawUrl.isNotBlank()) navigateTo(Screen.YouTubeSniffer(rawUrl, config))
                             }
                             "intent" -> {
-                                val hostCtx = activity ?: this@ComposeActivity
+                                val hostCtx = context
                                 tryLaunchIntent(hostCtx, channel)
                             }
                             else -> navigateTo(Screen.Player(config))
@@ -650,7 +651,7 @@ fun AppNavigation(
                     onChannelClick = { ch ->
                         val actionType = ch.androidActionType ?: "native"
                         if (actionType.equals("intent", ignoreCase = true) || !ch.androidStream?.intentUri.isNullOrBlank()) {
-                            val hostCtx = activity ?: this@ComposeActivity
+                            val hostCtx = context
                             if (tryLaunchIntent(hostCtx, ch)) {
                                 return@SearchScreen
                             }
@@ -670,7 +671,7 @@ fun AppNavigation(
                                     navigateTo(Screen.YouTubeSniffer(url, config))
                                 }
                                 "intent" -> {
-                                    val hostCtx = activity ?: this@ComposeActivity
+                                    val hostCtx = context
                                     tryLaunchIntent(hostCtx, ch)
                                 }
                                 else -> navigateTo(Screen.Player(config))
