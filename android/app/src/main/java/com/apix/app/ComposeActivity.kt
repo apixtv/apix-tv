@@ -182,7 +182,7 @@ fun AppNavigation(
     var packageList by remember { mutableStateOf<List<Channel>>(emptyList()) }
     var packageCurrentId by remember { mutableStateOf<String?>(null) }
 
-    val openChannelAfterGate: (Channel) -> Unit = { channel ->
+    val openChannelAfterGate: (Channel) -> Unit = openChannelAfterGate@{ channel ->
         when (channel.actionType) {
             "open_submenu" -> {
                 val menu = channel.sideMenuId?.let { sideMenus[it] }
