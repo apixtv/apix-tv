@@ -30,6 +30,53 @@ import com.apix.app.viewmodel.MainViewModel
 
 class ComposeActivity : ComponentActivity() {
 
+    private fun tryLaunchIntent(context: android.content.Context, channel: Channel): Boolean {
+        val intentUri = channel.androidStream?.intentUri?.takeIf { it.isNotBlank() }
+        val streamUrl = channel.androidStream?.url?.takeIf { it.isNotBlank() } ?: channel.stream?.url?.takeIf { it.isNotBlank() }
+        val uriString = intentUri ?: streamUrl ?: return false
+
+        try {
+            val parsedIntent = if (uriString.startsWith("intent:") || uriString.startsWith("#Intent")) {
+                Intent.parseUri(uriString, Intent.URI_INTENT_SCHEME)
+            } else {
+                Intent(Intent.ACTION_VIEW).apply {
+                    val uri = Uri.parse(uriString)
+                    setDataAndType(uri, "video/*")
+                }
+            }
+
+            // Security sanitization: strip permission grant flags
+            parsedIntent.flags = parsedIntent.flags and (
+                Intent.FLAG_GRANT_READ_URI_PERMISSION.inv() and
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION.inv() and
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION.inv()
+            )
+            parsedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+            val packageManager = context.packageManager
+            if (parsedIntent.resolveActivity(packageManager) != null) {
+                context.startActivity(parsedIntent)
+                return true
+            } else {
+                android.widget.Toast.makeText(
+                    context,
+                    "لم يتم العثور على مشغل خارجي مثبت لتشغيل هذا الرابط",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+                return true
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ComposeActivity", "Failed to launch external player intent", e)
+            android.widget.Toast.makeText(
+                context,
+                "تعذر تشغيل المشغل الخارجي: ${e.localizedMessage ?: "خطأ غير معروف"}",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            return true
+        }
+    }
+
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -172,6 +219,13 @@ fun AppNavigation(
             }
             "external_link" -> Unit
             else -> {
+                val actionType = channel.androidActionType ?: "native"
+                if (actionType.equals("intent", ignoreCase = true) || !channel.androidStream?.intentUri.isNullOrBlank()) {
+                    val hostCtx = activity ?: this@ComposeActivity
+                    if (tryLaunchIntent(hostCtx, channel)) {
+                        return@openChannelAfterGate
+                    }
+                }
                 val config = viewModel.buildPlayerConfig(channel)
                 if (config != null) {
                     val rawUrl = channel.androidStream?.url ?: channel.stream?.url ?: ""
@@ -208,6 +262,10 @@ fun AppNavigation(
                             }
                             "youtube" -> {
                                 if (rawUrl.isNotBlank()) navigateTo(Screen.YouTubeSniffer(rawUrl, config))
+                            }
+                            "intent" -> {
+                                val hostCtx = activity ?: this@ComposeActivity
+                                tryLaunchIntent(hostCtx, channel)
                             }
                             else -> navigateTo(Screen.Player(config))
                         }
@@ -590,9 +648,15 @@ fun AppNavigation(
                 SearchScreen(
                     onSearch = { viewModel.searchChannels(it) },
                     onChannelClick = { ch ->
+                        val actionType = ch.androidActionType ?: "native"
+                        if (actionType.equals("intent", ignoreCase = true) || !ch.androidStream?.intentUri.isNullOrBlank()) {
+                            val hostCtx = activity ?: this@ComposeActivity
+                            if (tryLaunchIntent(hostCtx, ch)) {
+                                return@SearchScreen
+                            }
+                        }
                         val config = viewModel.buildPlayerConfig(ch)
                         if (config != null) {
-                            val actionType = ch.androidActionType ?: "native"
                             when (actionType) {
                                 "shaka_web", "jw_web" -> {
                                     navigateTo(Screen.HybridPlayer(config))
@@ -604,6 +668,10 @@ fun AppNavigation(
                                 "youtube" -> {
                                     val url = ch.androidStream?.url ?: ch.stream?.url ?: return@SearchScreen
                                     navigateTo(Screen.YouTubeSniffer(url, config))
+                                }
+                                "intent" -> {
+                                    val hostCtx = activity ?: this@ComposeActivity
+                                    tryLaunchIntent(hostCtx, ch)
                                 }
                                 else -> navigateTo(Screen.Player(config))
                             }

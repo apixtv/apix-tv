@@ -109,6 +109,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (menus != null) {
                     _sideMenus.value = menus
                 }
+                val settings = SupabaseRepository.observeAppSettings().firstOrNull()
+                if (settings != null) {
+                    _uiState.update { state ->
+                        state.copy(showSettingsSection = settings.showSettingsSection)
+                    }
+                }
                 kotlinx.coroutines.delay(400)
             } finally {
                 _isRefreshing.value = false

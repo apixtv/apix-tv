@@ -150,17 +150,36 @@ const AndroidConfigForm: React.FC<AndroidConfigFormProps> = ({
         </Select>
       </div>
 
-      {/* Stream URL */}
-      <div className="space-y-2">
-        <Label>رابط البث للتطبيق</Label>
-        <Input
-          value={config.url || ''}
-          onChange={(e) => updateConfig({ url: e.target.value })}
-          placeholder="https://stream.example.com/live.m3u8"
-          className="bg-secondary border-border font-mono text-sm"
-          dir="ltr"
-        />
-      </div>
+      {/* Stream URL (for non-intent actions) */}
+      {actionType !== 'intent' ? (
+        <div className="space-y-2">
+          <Label>رابط البث للتطبيق</Label>
+          <Input
+            value={config.url || ''}
+            onChange={(e) => updateConfig({ url: e.target.value })}
+            placeholder="https://stream.example.com/live.m3u8"
+            className="bg-secondary border-border font-mono text-sm"
+            dir="ltr"
+          />
+        </div>
+      ) : (
+        <div className="space-y-2 p-3.5 rounded-lg border border-purple-500/40 bg-purple-950/25">
+          <Label className="text-purple-300 font-semibold flex items-center gap-2">
+            <ExternalLink className="w-4 h-4 text-purple-400" />
+            حقل مخصص لـ Android Intent URI (للمشغل الخارجي)
+          </Label>
+          <Input
+            value={config.intentUri || config.url || ''}
+            onChange={(e) => updateConfig({ intentUri: e.target.value, url: e.target.value })}
+            placeholder="intent:#Intent;action=android.intent.action.VIEW;type=video/*;data=https://...;package=org.videolan.vlc;end"
+            className="bg-secondary border-border font-mono text-xs"
+            dir="ltr"
+          />
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            يُستخدم لتشغيل القناة مباشرة عبر تطبيق مشغل خارجي مثبت على الجهاز (مثل VLC أو MX Player) دون فتح المشغل الداخلي.
+          </p>
+        </div>
+      )}
 
       {isWebViewAction && (
         <div className="space-y-2 p-3 rounded-lg border border-blue-600/30 bg-blue-950/20">
@@ -179,20 +198,6 @@ const AndroidConfigForm: React.FC<AndroidConfigFormProps> = ({
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">WebView هنا مجرد عارض موقع، لذلك نعرض الرابط ووضعية الشاشة فقط.</p>
-        </div>
-      )}
-
-      {/* Intent URI */}
-      {actionType === 'intent' && (
-        <div className="space-y-2">
-          <Label>Intent URI</Label>
-          <Input
-            value={config.intentUri || ''}
-            onChange={(e) => updateConfig({ intentUri: e.target.value })}
-            placeholder="intent://..."
-            className="bg-secondary border-border font-mono text-xs"
-            dir="ltr"
-          />
         </div>
       )}
 

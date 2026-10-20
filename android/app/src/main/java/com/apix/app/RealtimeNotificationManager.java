@@ -141,6 +141,22 @@ public class RealtimeNotificationManager {
                         "ban_signals"
                 ).toString());
 
+                // Subscribe to categories updates (order, names, additions, deletions).
+                ws.send(buildJoin(
+                        "realtime:public:categories",
+                        "6",
+                        "*",
+                        "categories"
+                ).toString());
+
+                // Subscribe to system_settings updates (display mode, feature flags).
+                ws.send(buildJoin(
+                        "realtime:public:system_settings",
+                        "7",
+                        "*",
+                        "system_settings"
+                ).toString());
+
 
 
                 // Heartbeat every 25s
@@ -193,25 +209,30 @@ public class RealtimeNotificationManager {
                 JSONObject data = payload.optJSONObject("data");
                 if (data == null) return;
                 String table = data.optString("table", "");
+                String type = data.optString("type", "");
                 JSONObject record = data.optJSONObject("record");
-                if (record == null) return;
+                JSONObject oldRecord = data.optJSONObject("old_record");
+                JSONObject targetRecord = record != null ? record : oldRecord;
+                if (targetRecord == null) return;
 
                 if ("app_notifications".equals(table)) {
-                    String id = record.optString("id", "");
-                    String title = record.optString("title", "");
-                    String body = record.optString("body", "");
-                    String createdAt = record.optString("created_at", null);
-                    JSONObject action = record.optJSONObject("action");
+                    if ("DELETE".equalsIgnoreCase(type)) return;
+                    String id = targetRecord.optString("id", "");
+                    String title = targetRecord.optString("title", "");
+                    String body = targetRecord.optString("body", "");
+                    String createdAt = targetRecord.optString("created_at", null);
+                    JSONObject action = targetRecord.optJSONObject("action");
                     if (appContext != null) {
                         NotificationService.show(appContext, id, title, body, action, createdAt);
                     }
-                } else if ("sub_channels".equals(table) || "side_menus".equals(table) || "channels".equals(table)) {
-                    String type = data.optString("type", "");
+                } else if ("sub_channels".equals(table) || "side_menus".equals(table) || "channels".equals(table) || "categories".equals(table) || "system_settings".equals(table)) {
                     if (appContext != null) {
-                        patchCache(table, record, type);
+                        patchCache(table, targetRecord, type);
                     }
                 } else if ("ban_signals".equals(table)) {
-                    handleRealtimeBan(record);
+                    if (record != null) {
+                        handleRealtimeBan(record);
+                    }
                 }
             } catch (Exception e) {
                 Log.w(TAG, "msg parse error", e);
@@ -261,15 +282,25 @@ public class RealtimeNotificationManager {
                 String prefKey;
                 if ("sub_channels".equals(table)) prefKey = "sub_channels_json";
                 else if ("side_menus".equals(table)) prefKey = "side_menus_json";
+                else if ("categories".equals(table)) prefKey = "categories_json";
+                else if ("system_settings".equals(table)) prefKey = "settings_json";
                 else prefKey = "channels_json";
+
                 String raw = sp.getString(prefKey, "[]");
                 JSONArray arr = new JSONArray(raw);
                 String rid = record.optString("id", "");
-                if (rid.isEmpty()) return;
+                String rkey = record.optString("key", "");
+                if (rid.isEmpty() && rkey.isEmpty()) return;
 
                 int existing = -1;
                 for (int i = 0; i < arr.length(); i++) {
-                    if (rid.equals(arr.optJSONObject(i).optString("id"))) {
+                    JSONObject item = arr.optJSONObject(i);
+                    if (item == null) continue;
+                    if (!rid.isEmpty() && rid.equals(item.optString("id"))) {
+                        existing = i;
+                        break;
+                    }
+                    if ("system_settings".equals(table) && !rkey.isEmpty() && rkey.equals(item.optString("key"))) {
                         existing = i;
                         break;
                     }
@@ -284,7 +315,12 @@ public class RealtimeNotificationManager {
                         arr.put(record);
                     }
                 }
-                sp.edit().putString(prefKey, arr.toString()).apply();
+
+                // Invalidate cached bundle ETag so subsequent HTTP fetches get fresh data
+                sp.edit()
+                  .putString(prefKey, arr.toString())
+                  .remove("bundle_etag")
+                  .apply();
 
                 // Notify the rest of the app that the cache changed so any
                 // open screen can re-render. This is a simple in-process
@@ -292,6 +328,7 @@ public class RealtimeNotificationManager {
                 android.content.Intent intent = new android.content.Intent("com.apix.app.CACHE_UPDATED");
                 intent.putExtra("table", table);
                 intent.putExtra("id", rid);
+                intent.putExtra("type", type);
                 appContext.sendBroadcast(intent);
             } catch (Exception e) {
                 Log.w(TAG, "patchCache error", e);
