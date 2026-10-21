@@ -356,9 +356,12 @@ object PluginManager {
 
         val newDownloadPlugins = mutableListOf<String>()
         val urls = RepositoryManager.getRepositories()
-        val onlinePlugins = urls.toList().amap {
-            getRepoPlugins(it.url)?.toList() ?: emptyList()
-        }.flatten().distinctBy { it.second.url }
+        val onlinePluginsInRepositoryOrder = mutableListOf<Pair<String, SitePlugin>>()
+        for (repository in urls) {
+            val repositoryPlugins = runCatching { getRepoPlugins(repository.url) }.getOrNull()
+            if (!repositoryPlugins.isNullOrEmpty()) onlinePluginsInRepositoryOrder.addAll(repositoryPlugins)
+        }
+        val onlinePlugins = onlinePluginsInRepositoryOrder.distinctBy { it.second.url }
 
         val providerLang = activity.getApiProviderLangSettings()
         //Log.i(TAG, "providerLang => ${providerLang.toJson()}")
@@ -375,8 +378,15 @@ object PluginManager {
             }
 
             //Omit already existing plugins
+            // Downloads are stored under onlineData.first; checking repositoryUrl here used
+            // to miss installed files and repeatedly redownload the same extension.
             val localFile = getPluginPath(activity, sitePlugin.internalName, onlineData.first)
-            if (localFile.exists() && localFile.length() > 0) {
+            val legacyFile = if (repoUrl != onlineData.first) {
+                getPluginPath(activity, sitePlugin.internalName, repoUrl)
+            } else null
+            if ((localFile.exists() && localFile.length() > 0) ||
+                (legacyFile?.exists() == true && legacyFile.length() > 0)
+            ) {
                 Log.i(TAG, "Skip > ${sitePlugin.internalName}")
                 return@mapNotNull null
             }
@@ -448,7 +458,15 @@ object PluginManager {
             }
         }
 
-        notDownloadedPlugins.amap { pluginData ->
+        // Process repositories in sequence, so notifications clearly show which URL is active.
+        val pluginsByRepository = notDownloadedPlugins.groupBy { it.onlineData.first }
+        var completedRepositories = 0
+        for ((repositoryUrl, repositoryPlugins) in pluginsByRepository) {
+            val repositoryIndex = urls.indexOfFirst {
+                RepositoryManager.convertRawGitUrl(it.url).trimEnd('/') == repositoryUrl.trimEnd('/')
+            }.let { if (it >= 0) it + 1 else completedRepositories + 1 }
+            val repositoryName = "الرابط $repositoryIndex: $repositoryUrl"
+            for (pluginData in repositoryPlugins) {
             downloadPlugin(
                 activity,
                 pluginData.onlineData.second.url,
@@ -471,8 +489,8 @@ object PluginManager {
                         ) {
                             val notif = NotificationCompat.Builder(activity, EXTENSIONS_CHANNEL_ID)
                                 .setSmallIcon(R.drawable.ic_baseline_extension_24)
-                                .setContentTitle("جاري تحميل الإضافات ($current / $totalPlugins)")
-                                .setContentText(pluginData.onlineData.second.name)
+                                .setContentTitle("جاري تحميل إضافات $repositoryName ($current / $totalPlugins)")
+                                .setContentText("المستودع ${completedRepositories + 1} / ${pluginsByRepository.size} • ${pluginData.onlineData.second.name}")
                                 .setProgress(totalPlugins, current, false)
                                 .setOngoing(true)
                                 .setOnlyAlertOnce(true)
@@ -485,6 +503,8 @@ object PluginManager {
                     }
                 }
             }
+            }
+            completedRepositories++
         }
 
         main {

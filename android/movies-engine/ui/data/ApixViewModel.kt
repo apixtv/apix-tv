@@ -53,6 +53,20 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Ensures extension providers are registered before playback searches them. */
+    suspend fun ensureExtensionsLoaded(activity: Activity): Int {
+        val catalog = state.value.catalog
+        val count = withContext(Dispatchers.IO) { repo.syncExtensions(activity, catalog) }
+        state.value = state.value.copy(
+            providerCount = count,
+            workerStatus = "تم تحميل $count مصدر من الإضافات",
+            bootLabel = if (count > 0) "الإضافات جاهزة" else "لم يتم تحميل مصادر من الإضافات",
+            bootProgress = 1f,
+            booting = false,
+        )
+        return count
+    }
+
     /**
      * Loads extensions. When the same extension list was already downloaded recently this only
      * re-registers the plugins already on disk — no re-download on every app open.

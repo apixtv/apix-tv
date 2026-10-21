@@ -26,6 +26,8 @@ import com.lagradost.cloudstream3.plugins.support.RepositoryData
 import com.lagradost.cloudstream3.apix.player.ApixLinkPolicy
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -573,6 +575,8 @@ class ApixRepository(private val context: Context) {
 
     // ------------------------------------------------------------ extensions
 
+    private val extensionSyncMutex = Mutex()
+
     /** Number of extensions currently downloaded on disk. */
     fun installedExtensionCount(): Int =
         runCatching { PluginManager.getPluginsOnline().size }.getOrDefault(0)
@@ -596,7 +600,8 @@ class ApixRepository(private val context: Context) {
      * @return the number of providers available after the sync.
      */
     @OptIn(InternalAPI::class)
-    suspend fun syncExtensions(activity: Activity, catalog: ApixCatalog, force: Boolean = false): Int {
+    suspend fun syncExtensions(activity: Activity, catalog: ApixCatalog, force: Boolean = false): Int =
+        extensionSyncMutex.withLock {
         // Cheap: register whatever is already on disk first so we can tell if anything is loaded.
         runCatching { PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(activity) }
         // Cache is only trusted when it actually produced providers.
@@ -627,7 +632,7 @@ class ApixRepository(private val context: Context) {
         }
         // Always load what is already on disk (cheap, no network).
         runCatching { PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(activity) }
-        return loadedProviderCount()
+        loadedProviderCount()
     }
 
     // ------------------------------------------------------------- playback
@@ -842,17 +847,20 @@ class ApixRepository(private val context: Context) {
             val found = runCatching { withTimeoutOrNull(SEARCH_TIMEOUT) { api.search(q) } }.getOrNull()
             if (found != null) raw.addAll(found)
         }
-        val results = raw
-            .distinctBy { it.url }
-            .filter { response ->
-                val name = response.name.lowercase(Locale.ROOT)
-                val known = (listOf(item.title) + item.altTitles)
-                    .map { it.lowercase(Locale.ROOT).trim() }.filter { it.isNotBlank() }
-                known.any { title ->
-                    name.contains(title) || title.contains(name) || name.similarTo(title) > 0.6
-                }
+        val distinctResults = raw.distinctBy { it.url }
+        val known = (listOf(item.title) + item.altTitles)
+            .map { it.lowercase(Locale.ROOT).trim() }
+            .filter { it.isNotBlank() }
+        val matchingResults = distinctResults.filter { response ->
+            val name = response.name.lowercase(Locale.ROOT).trim()
+            known.any { title ->
+                name.contains(title) || title.contains(name) || name.similarTo(title) > 0.6
             }
-            .take(4)
+        }
+        // Some providers return localized/transliterated titles that do not compare well.
+        // Searches are already issued with the work's known titles, so retain a small top-result
+        // fallback when strict title matching would otherwise hide every result from that provider.
+        val results = (matchingResults.ifEmpty { distinctResults.take(2) }).take(4)
 
         for (result in results) {
             val loaded = runCatching { withTimeoutOrNull(LOAD_TIMEOUT) { api.load(result.url) } }

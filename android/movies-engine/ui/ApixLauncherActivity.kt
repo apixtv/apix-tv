@@ -120,6 +120,13 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
 
         scope.launch {
             runCatching<Unit> {
+                val activity = context as? Activity
+                if (activity != null) {
+                    resolveLabel = "التحقق من جاهزية الإضافات…"
+                    runCatching { vm.ensureExtensionsLoaded(activity) }
+                        .onFailure { Log.w("ApixPlayback", "Extension sync failed; trying loaded providers", it) }
+                }
+                resolveLabel = "جاري البحث في الإضافات…"
                 vm.resolvePlaybackStreaming(
                     item, season, episode,
                     onLink = { link -> links.add(link) },
@@ -144,7 +151,12 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                 progressKey = progressKey,
             )
             if (!started) {
-                Toast.makeText(context, "لم يتم العثور على مصدر قابل للتشغيل", Toast.LENGTH_LONG).show()
+                val message = if (vm.state.value.providerCount == 0) {
+                    "لم يتم تحميل أي إضافة/مصدر. تحقق من روابط المستودعات والاتصال ثم أعد المزامنة."
+                } else {
+                    "لم تُرجع الإضافات مصدراً لهذا العنوان. تحقق من الاسم أو جرّب عنواناً آخر."
+                }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
         }
     }
