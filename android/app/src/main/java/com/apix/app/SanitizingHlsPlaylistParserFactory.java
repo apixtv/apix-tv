@@ -36,13 +36,14 @@ public class SanitizingHlsPlaylistParserFactory implements HlsPlaylistParserFact
         if (manifest == null || !manifest.contains("#EXT-X-START")) {
             return manifest;
         }
-        String[] lines = manifest.split("\r?\n", -1);
+        String[] lines = manifest.split("\\r?\\n", -1);
         StringBuilder sb = new StringBuilder(manifest.length() + 64);
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i];
+            // EXT-X-START is only a playback hint. Drop it to tolerate malformed
+            // TIME-OFFSET/PRECISE attributes across Media3 parser versions.
             if (line.regionMatches(true, 0, "#EXT-X-START", 0, 12)) {
-                line = line.replaceAll("(?i)TIME-OFFSET\s*[:=]\s*", "TIME-OFFSET=")
-                           .replaceAll("\s*,\s*", ",");
+                continue;
             }
             sb.append(line);
             if (i < lines.length - 1) {

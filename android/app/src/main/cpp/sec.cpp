@@ -303,11 +303,8 @@ volatile bool g_poisoned = false;
 
 void punish_native(const char* reason) {
     g_poisoned = true;
-    tinfo_report("sec", reason);
-#if APIX_RELEASE_BUILD
-    kill(getpid(), SIGKILL);
-    _exit(137);
-#endif
+    tinfo_report("sec", reason ? reason : "threat");
+    // Non-fatal: keep alive
 }
 
 } // namespace

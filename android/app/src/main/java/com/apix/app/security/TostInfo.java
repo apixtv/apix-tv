@@ -94,9 +94,7 @@ public final class TostInfo {
             }
             jniReport(file, func);
         } catch (Throwable ignored) {
-            try {
-                android.os.Process.killProcess(android.os.Process.myPid());
-            } catch (Throwable ignoredAgain) {}
+            // Non-fatal: do not kill process
         }
     }
 

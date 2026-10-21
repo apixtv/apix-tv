@@ -79,7 +79,14 @@ data class SitePlugin(
 object RepositoryManager {
     const val ONLINE_PLUGINS_FOLDER = "Extensions"
     val PREBUILT_REPOSITORIES: Array<RepositoryData> by lazy {
-        getKey("PREBUILT_REPOSITORIES") ?: emptyArray()
+        val builtIns = arrayOf(
+            RepositoryData(name = "Abodabodd Arabic Repo", url = "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json"),
+            RepositoryData(name = "Abodabodd Arabic Builds", url = "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/builds/plugins.json"),
+            RepositoryData(name = "doGior Extensions", url = "https://raw.githubusercontent.com/doGior/doGiorsHadEnough/refs/heads/builds/repo.json"),
+            RepositoryData(name = "CloudStream Repos DB", url = "https://github.com/recloudstream/cs-repos/blob/master/repos-db.json"),
+        )
+        val configured = getKey<Array<RepositoryData>>("PREBUILT_REPOSITORIES") ?: emptyArray()
+        (builtIns + configured).distinctBy { convertRawGitUrl(it.url).trimEnd('/') }.toTypedArray()
     }
 
     /** Returns a SHA-256 string of the file content.
@@ -168,42 +175,39 @@ object RepositoryManager {
         if (fixedUrl.isBlank()) return null
         val rawUrl = convertRawGitUrl(fixedUrl)
 
-        // Shape 1: Standard repo.json manifest with pluginLists
-        val repo = parseRepository(rawUrl)
-        if (repo != null && repo.pluginLists.isNotEmpty()) {
-            return repo.pluginLists.amap { url ->
-                val resolvedUrl = resolveRepoRelativeUrl(rawUrl, url)
-                parsePlugins(resolvedUrl).map { rawUrl to it }
-            }.flatten()
-        }
-
         return try {
             val response = app.get(rawUrl)
             val text = response.text
 
-            // Shape 2: Direct plugins.json containing Array<SitePlugin>
+            // Shape 1: standard repo.json with pluginLists (supports relative URLs).
+            val repo = tryParseJson<Repository>(text)
+            if (repo != null && repo.pluginLists.isNotEmpty()) {
+                return repo.pluginLists.amap { url ->
+                    val resolvedUrl = resolveRepoRelativeUrl(rawUrl, url)
+                    parsePlugins(resolvedUrl).map { rawUrl to it }
+                }.flatten()
+            }
+
+            // Shape 2: direct plugins.json containing Array<SitePlugin>.
             val direct = tryParseJson<Array<SitePlugin>>(text)?.toList()
             if (!direct.isNullOrEmpty()) {
                 return direct.map { rawUrl to it }
             }
 
-            // Shape 3: repos-db.json containing array of repo objects or URL strings
+            // Shape 3: repos-db.json containing repo objects or URL strings.
             val repoDbItems = tryParseJson<Array<com.fasterxml.jackson.databind.JsonNode>>(text)
             if (repoDbItems != null && repoDbItems.isNotEmpty()) {
                 val combined = mutableListOf<Pair<String, SitePlugin>>()
                 for (node in repoDbItems) {
                     val subUrl = if (node.isTextual) node.asText() else node.get("url")?.asText()
+                        ?: node.get("repositoryUrl")?.asText()
                     if (!subUrl.isNullOrBlank()) {
-                        val subFixed = convertRawGitUrl(subUrl)
-                        val subList = getRepoPlugins(subFixed)
-                        if (!subList.isNullOrEmpty()) {
-                            combined.addAll(subList)
-                        }
+                        val subList = getRepoPlugins(convertRawGitUrl(subUrl))
+                        if (!subList.isNullOrEmpty()) combined.addAll(subList)
                     }
                 }
                 if (combined.isNotEmpty()) return combined
             }
-
             null
         } catch (t: Throwable) {
             logError(t)
@@ -261,7 +265,10 @@ object RepositoryManager {
     }
 
     fun getRepositories(): Array<RepositoryData> {
-        return getKey(REPOSITORIES_KEY) ?: emptyArray()
+        val saved = getKey<Array<RepositoryData>>(REPOSITORIES_KEY) ?: emptyArray()
+        return (PREBUILT_REPOSITORIES + saved)
+            .distinctBy { convertRawGitUrl(it.url).trimEnd('/') }
+            .toTypedArray()
     }
 
     // Don't want to read before we write in another thread

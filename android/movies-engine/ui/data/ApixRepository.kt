@@ -230,16 +230,23 @@ class ApixRepository(private val context: Context) {
             ?: ApixCatalog(workerUrl = workerUrl)
         if (catalog.workerUrl.isBlank()) catalog = catalog.copy(workerUrl = workerUrl)
 
-        // Keep the known-good repository available until the APiX worker owns the extension list.
-        // If the worker already supplies it, do not duplicate it; otherwise append the static source.
-        val staticExtension = ApixExtension(
-            name = STATIC_PLUGIN_LIST_NAME,
-            url = STATIC_PLUGIN_LIST_URL,
-            enabled = true,
-        )
-        if (catalog.extensions.none { it.url.trim() == STATIC_PLUGIN_LIST_URL }) {
-            catalog = catalog.copy(extensions = (catalog.extensions + staticExtension).distinctBy { it.url.trim() })
+        // Always retain built-in public repositories alongside user/worker repositories.
+        val builtInExtensions = DEFAULT_PLUGIN_REPOS.mapIndexed { index, url ->
+            ApixExtension(
+                name = when (index) {
+                    0 -> "Abodabodd Arabic Repo"
+                    1 -> "Abodabodd Arabic Builds"
+                    2 -> "doGior Extensions"
+                    else -> "CloudStream Repos DB"
+                },
+                url = url,
+                enabled = true,
+            )
         }
+        catalog = catalog.copy(
+            extensions = (catalog.extensions + builtInExtensions)
+                .distinctBy { it.url.trim().trimEnd('/') }
+        )
 
         val token = tmdbToken(catalog.tmdbToken.ifBlank { STATIC_TMDB_TOKEN })
         if ((!catalog.hasDisplayItems() || catalog.categorySections().isEmpty()) && token.isNotBlank()) {
@@ -285,7 +292,7 @@ class ApixRepository(private val context: Context) {
         val cleanId = collectionId.removePrefix("collection:")
         val t = tmdbToken(token)
         if (t.isBlank()) return emptyList()
-        val path = "/3/collection/$cleanId?language=ar-SA"
+        val path = "/3/collection/$cleanId"
         val json = tmdbCall(t, path) ?: return emptyList()
         val parts = json.optJSONArray("parts") ?: return emptyList()
         val list = mutableListOf<ApixItem>()
@@ -331,8 +338,8 @@ class ApixRepository(private val context: Context) {
             "shahid" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=150718&sort_by=popularity.desc" else "/3/discover/tv?with_networks=150718&sort_by=popularity.desc"
             else -> if (kind == ApixKind.MOVIE) "/3/discover/movie?sort_by=popularity.desc&vote_count.gte=20" else "/3/discover/tv?sort_by=popularity.desc&vote_count.gte=20"
         }
-        val fullPath = if (path.contains("?")) "$path&language=ar-SA" else "$path?language=ar-SA"
-        val json = tmdbCall(t, fullPath) ?: return emptyList()
+        // tmdbCall applies one canonical language parameter to every request.
+        val json = tmdbCall(t, path) ?: return emptyList()
         val results = json.optJSONArray("results") ?: return emptyList()
         return mapTmdb(results, kind, "studio_" + studioId.lowercase()).map { it.copy(studioId = studioId) }
     }
@@ -417,18 +424,18 @@ class ApixRepository(private val context: Context) {
 
     private fun fetchTmdbSection(token: String, category: ApixSectionCategory, page: Int): List<ApixItem> {
         val path = when (category) {
-            ApixSectionCategory.MOVIES_ARABIC -> "/3/discover/movie?with_original_language=ar&sort_by=popularity.desc&vote_count.gte=20"
-            ApixSectionCategory.MOVIES_FOREIGN -> "/3/discover/movie?without_original_language=ar,ko&sort_by=popularity.desc&vote_count.gte=20"
-            ApixSectionCategory.MOVIES_ANIMATION -> "/3/discover/movie?with_genres=16&sort_by=popularity.desc&vote_count.gte=20"
-            ApixSectionCategory.MOVIES_KOREAN -> "/3/discover/movie?with_original_language=ko&sort_by=popularity.desc&vote_count.gte=20"
-            ApixSectionCategory.SERIES_ARABIC -> "/3/discover/tv?with_original_language=ar&sort_by=popularity.desc&vote_count.gte=20"
+            ApixSectionCategory.MOVIES_ARABIC -> "/3/discover/movie?with_original_language=ar&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.MOVIES_FOREIGN -> "/3/discover/movie?without_original_language=ar,ko&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.MOVIES_ANIMATION -> "/3/discover/movie?with_genres=16&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.MOVIES_KOREAN -> "/3/discover/movie?with_original_language=ko&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.SERIES_ARABIC -> "/3/discover/tv?with_original_language=ar&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.SERIES_FOREIGN -> "/3/discover/tv?without_original_language=ar,ko&without_genres=$BLOCKED_GENRES,16&sort_by=popularity.desc&vote_count.gte=20"
             ApixSectionCategory.SERIES_KOREAN -> "/3/discover/tv?with_original_language=ko&without_genres=$BLOCKED_GENRES,16&sort_by=popularity.desc&vote_count.gte=20"
-            ApixSectionCategory.ANIME_FOREIGN -> "/3/discover/tv?with_genres=16&without_original_language=ja,ko&sort_by=popularity.desc&vote_count.gte=10"
-            ApixSectionCategory.ANIME_JAPANESE -> "/3/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&vote_count.gte=10"
-            ApixSectionCategory.ANIME_KOREAN -> "/3/discover/tv?with_genres=16&with_original_language=ko&sort_by=popularity.desc&vote_count.gte=10"
+            ApixSectionCategory.ANIME_FOREIGN -> "/3/discover/tv?with_genres=16&without_original_language=ja,ko&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.ANIME_JAPANESE -> "/3/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.ANIME_KOREAN -> "/3/discover/tv?with_genres=16&with_original_language=ko&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.MOVIE_COLLECTIONS -> return FAMOUS_COLLECTIONS
-        } + "&without_genres=$BLOCKED_GENRES&without_keywords=$BLOCKED_KEYWORDS&page=$page"
+        } + "&without_keywords=$BLOCKED_KEYWORDS&page=$page"
         val kind = when (category) {
             ApixSectionCategory.MOVIES_ARABIC, ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIE_COLLECTIONS -> ApixKind.MOVIE
             ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN -> ApixKind.SERIES

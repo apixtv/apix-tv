@@ -46,10 +46,8 @@ public final class g3 {
     }
 
     private static void k() {
-        TostInfo.report("g3", "env");
-        // JNI never returns. If it is unavailable, terminate here rather than
-        // throwing into a caller that intentionally catches guard failures.
-        try { android.os.Process.killProcess(android.os.Process.myPid()); } catch (Throwable ignored) {}
+        try { TostInfo.report("g3", "env"); } catch (Throwable ignored) {}
+        // Non-fatal: do not kill process
     }
 
     private g3() {}

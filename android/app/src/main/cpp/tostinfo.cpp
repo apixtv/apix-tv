@@ -59,13 +59,7 @@ Java_com_apix_app_security_TostInfo_jniBind(JNIEnv* env, jclass cls) {
 }
 
 static void tinfo_dispatch(const char* file, const char* func) {
-#if APIX_RELEASE_BUILD
-    (void)file;
-    (void)func;
-    kill(getpid(), SIGKILL);
-    _exit(137);
-#else
-    // في نسخة Debug: نظهر التوست فوراً ليخبرك بالتهديد المكتشف بدون قتل التطبيق نهائياً
+    // Non-fatal reporting across both debug and release
     if (g_vm == nullptr || g_tost_cls == nullptr || g_show_mid == nullptr) {
         return;
     }
@@ -85,9 +79,6 @@ static void tinfo_dispatch(const char* file, const char* func) {
     env->CallStaticVoidMethod(g_tost_cls, g_show_mid, js);
     env->DeleteLocalRef(js);
     if (attached) g_vm->DetachCurrentThread();
-
-    // لا يتم استدعاء kill أو _exit في الديباج إطلاقاً
-#endif
 }
 
 extern "C" void tinfo_report(const char* file, const char* func) {

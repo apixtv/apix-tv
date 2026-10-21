@@ -75,11 +75,9 @@ fun DashboardScreen(
         Spacer(Modifier.height(6.dp))
         SectionHeader("مسلسلات رائعة", onMore = { onOpen(ApixRoute.Series) })
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
-            val foreignSeries = state.catalog.sectionById(ApixSectionCategory.SERIES_FOREIGN.key)?.items.orEmpty().ifEmpty {
-                state.catalog.itemsOf(ApixKind.SERIES).filter { it.originalLanguage != "ar" && !it.tags.contains("عربي") }.ifEmpty {
-                    state.catalog.itemsOf(ApixKind.SERIES)
-                }
-            }
+            val allSeries = state.catalog.itemsOf(ApixKind.SERIES)
+            val foreignSeries = state.catalog.sectionById(ApixSectionCategory.SERIES_FOREIGN.key)?.items.orEmpty()
+                .ifEmpty { allSeries.filter { it.originalLanguage != "ar" && !it.tags.contains("عربي") } }
             items(foreignSeries.take(10)) { item ->
                 PosterCard(item = item, onClick = { onOpen(ApixRoute.Detail(item.id)) })
             }

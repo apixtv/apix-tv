@@ -39,7 +39,13 @@ private fun tryLaunchIntent(context: android.content.Context, channel: Channel):
         } else {
             Intent(Intent.ACTION_VIEW).apply {
                 val uri = Uri.parse(uriString)
-                setDataAndType(uri, "video/*")
+                val scheme = uri.scheme?.lowercase()
+                if (scheme == "arix") {
+                    setPackage("com.arix.player")
+                    setData(uri)
+                } else {
+                    setDataAndType(uri, "video/*")
+                }
             }
         }
 
@@ -51,16 +57,18 @@ private fun tryLaunchIntent(context: android.content.Context, channel: Channel):
         )
         parsedIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        val packageManager = context.packageManager
-        if (parsedIntent.resolveActivity(packageManager) != null) {
+        // Attempt launch directly despite null resolveActivity (package visibility restrictions)
+        try {
             context.startActivity(parsedIntent)
             return true
-        } else {
-            android.widget.Toast.makeText(
-                context,
-                "لم يتم العثور على مشغل خارجي مثبت لتشغيل هذا الرابط",
-                android.widget.Toast.LENGTH_LONG
-            ).show()
+        } catch (e: android.content.ActivityNotFoundException) {
+            val targetPkg = parsedIntent.`package` ?: parsedIntent.component?.packageName
+            val msg = if (!targetPkg.isNullOrBlank()) {
+                "تطبيق المشغل ($targetPkg) غير مثبت على جهازك، يرجى تثبيته أولاً"
+            } else {
+                "لم يتم العثور على مشغل متوافق لتشغيل هذا الرابط على جهازك"
+            }
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
             return true
         }
     } catch (e: Exception) {

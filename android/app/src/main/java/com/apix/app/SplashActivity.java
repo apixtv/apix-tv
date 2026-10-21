@@ -329,6 +329,14 @@ public class SplashActivity extends AppCompatActivity {
 
             try { SupabaseDataManager.syncDeveloperUUIDs(SplashActivity.this); } catch (Throwable ignored) {}
 
+            String displayMode = null;
+            try { displayMode = SupabaseDataManager.fetchAppDisplayMode(); } catch (Throwable ignored) {}
+            if (displayMode != null) {
+                getSharedPreferences("apix_display", MODE_PRIVATE).edit().putString("mode", displayMode).apply();
+            } else {
+                displayMode = getSharedPreferences("apix_display", MODE_PRIVATE).getString("mode", "hybrid");
+            }
+
             GateActivity.revalidateBypass(SplashActivity.this, currentCode);
             boolean bypassed = GateActivity.isBypassed(SplashActivity.this);
 
@@ -338,9 +346,12 @@ public class SplashActivity extends AppCompatActivity {
                         && !getIntent().getStringExtra("notification_action").isEmpty());
             // An active IPTV account is an authorised entry on its own.
             boolean iptvActive = com.lagradost.cloudstream3.apix.iptv.IptvAccount.isActive(SplashActivity.this);
+            Class<?> modeTarget = "live".equals(displayMode) ? ComposeActivity.class
+                    : "movies".equals(displayMode) ? com.lagradost.cloudstream3.apix.ApixLauncherActivity.class
+                    : HomeComposeActivity.class;
             Class<?> target = (gateEnabled && !bypassed && !iptvActive)
                     ? GateActivity.class
-                    : (directCompose ? ComposeActivity.class : HomeComposeActivity.class);
+                    : (directCompose ? ComposeActivity.class : modeTarget);
             runOnUiThread(() -> AdManager.maybeRunAppOpenGate(SplashActivity.this, () -> {
                 Intent intent = new Intent(SplashActivity.this, target);
                 String actionJson = getIntent().getStringExtra("notification_action");

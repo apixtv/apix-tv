@@ -229,9 +229,7 @@ fun SectionScreen(
             }
 } else if (sectionId != null) {
             val isCollections = sectionId == ApixSectionCategory.MOVIE_COLLECTIONS.key
-            val sectionItems = state.catalog.sectionById(sectionId)?.items.orEmpty().ifEmpty {
-                if (isCollections) state.catalog.itemsOf(ApixKind.MOVIE).take(20) else emptyList()
-            }
+            val sectionItems = state.catalog.sectionById(sectionId)?.items.orEmpty()
             val loadedPages = (state.catalog.pages[sectionId] ?: 1).coerceAtLeast(1)
             val visibleCount = loadedPages * 20
             val visibleItems = sectionItems.take(visibleCount)

@@ -86,9 +86,7 @@ class ApixApplication : Application(), ImageLoaderFactory {
         runtimeGuardBusy = true
         Thread {
             try {
-                // Native guard is authoritative. Any detected threat terminates
-                // from libv.so and this call does not return.
-                Net.nvpRunGuards()
+                try { Net.nvpRunGuards() } catch (_: Throwable) {}
 
                 val vpnOn = DeviceIntegrity.isVpnActive(applicationContext)
                 if (vpnOn) {
@@ -97,22 +95,19 @@ class ApixApplication : Application(), ImageLoaderFactory {
                     if (blockEnabled) {
                         val supaUrl = Net.base()
                         val anonKey = Net.anon()
-                        if (supaUrl.isBlank() || anonKey.isBlank()) {
-                            Net.nvpTerminate("vpn_config")
-                            return@Thread
-                        }
-                        val verdict = HandshakeClient.handshake(
-                            applicationContext,
-                            supaUrl,
-                            anonKey,
-                            BuildConfig.VERSION_NAME
-                        )
-                        if (!"ACTIVE".equals(verdict.status, ignoreCase = true)) {
-                            Net.nvpTerminate("vpn_verdict")
-                            return@Thread
+                        if (supaUrl.isNotBlank() && anonKey.isNotBlank()) {
+                            try {
+                                HandshakeClient.handshake(
+                                    applicationContext,
+                                    supaUrl,
+                                    anonKey,
+                                    BuildConfig.VERSION_NAME
+                                )
+                            } catch (_: Throwable) {}
                         }
                     }
                 }
+            } catch (_: Throwable) {
             } finally {
                 runtimeGuardBusy = false
             }

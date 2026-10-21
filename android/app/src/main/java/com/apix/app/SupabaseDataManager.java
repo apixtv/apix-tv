@@ -273,6 +273,25 @@ public class SupabaseDataManager {
         }
     }
 
+    /** Fetch the configured UI mode: hybrid, live, or movies. */
+    public static String fetchAppDisplayMode() {
+        try {
+            String json = restGet("/rest/v1/system_settings?key=eq.app_display_mode&select=value");
+            JSONArray arr = new JSONArray(json);
+            if (arr.length() == 0) return null;
+            Object value = arr.getJSONObject(0).opt("value");
+            String mode = value instanceof JSONObject
+                    ? ((JSONObject) value).optString("mode", ((JSONObject) value).optString("value", ""))
+                    : (value == null ? "" : String.valueOf(value));
+            mode = mode.trim().toLowerCase(java.util.Locale.ROOT);
+            if ("live".equals(mode) || "movies".equals(mode) || "hybrid".equals(mode)) return mode;
+            return null;
+        } catch (Exception e) {
+            Log.w(TAG, "fetchAppDisplayMode error", e);
+            return null;
+        }
+    }
+
     public static JSONObject fetchAdConfig() {
         try {
             String json = restGet("/rest/v1/system_settings?key=eq.adConfig&select=value");

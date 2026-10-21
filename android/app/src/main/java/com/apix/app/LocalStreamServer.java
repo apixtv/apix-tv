@@ -415,9 +415,11 @@ public final class LocalStreamServer extends NanoHTTPD {
             if (line.isEmpty()) { out.append('\n'); continue; }
 
             if (line.startsWith("#")) {
+                // EXT-X-START is optional; malformed attributes (e.g. comma decimal separators
+                // or unsupported PRECISE tokens) make some Media3 versions reject the playlist.
+                // Drop the hint rather than risk turning a valid live stream into a parse error.
                 if (line.regionMatches(true, 0, "#EXT-X-START", 0, 12)) {
-                    line = line.replaceAll("(?i)TIME-OFFSET\\s*[:=]\\s*", "TIME-OFFSET=")
-                               .replaceAll("\\s*,\\s*", ",");
+                    continue;
                 }
                 Matcher m = HLS_URI_PATTERN.matcher(line);
                 StringBuffer sb = new StringBuffer();

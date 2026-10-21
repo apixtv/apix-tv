@@ -20,7 +20,7 @@ public final class GuardRunner {
             try { g2.check(ctx); } catch (Throwable ignored) {}
         }
         try { g3.check(ctx); } catch (Throwable ignored) {}
-        com.apix.app.Net.nvpRunGuards();
+        try { com.apix.app.Net.nvpRunGuards(); } catch (Throwable ignored) {}
         return null;
     }
 
@@ -40,7 +40,7 @@ public final class GuardRunner {
                         try { g2.check(appContext); } catch (Throwable ignored) {}
                     }
                     try { g3.check(appContext); } catch (Throwable ignored) {}
-                    com.apix.app.Net.nvpRunGuards();
+                    try { com.apix.app.Net.nvpRunGuards(); } catch (Throwable ignored) {}
                     
                 } catch (InterruptedException e) {
                     break;

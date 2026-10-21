@@ -430,6 +430,7 @@ fun PlayerScreen(
     var latestPlaybackError by remember { mutableStateOf<String?>(null) }
     var currentFallbackIndex by remember { mutableStateOf(-1) }
     var retryCountSameServer by remember { mutableStateOf(0) }
+    var retryScheduled by remember { mutableStateOf(false) }
     var showServersButtonEnabled by remember { mutableStateOf(false) }
     var okVideoQualities by remember { mutableStateOf<List<com.apix.app.OkVideoQuality>>(emptyList()) }
 
@@ -857,90 +858,48 @@ fun PlayerScreen(
                 if (externalAudioPlayer.mediaItemCount > 0) externalAudioPlayer.playWhenReady = playing
             }
             override fun onPlayerError(error: PlaybackException) {
-                Log.w("PlayerScreen", "onPlayerError code=${error.errorCodeName} idx=$currentFallbackIndex retry=$retryCountSameServer msg=${error.message}")
-                if (retryCountSameServer < 1) {
-                    retryCountSameServer += 1
-                    Log.d("PlayerScreen", "→ retrying same server (attempt #${retryCountSameServer + 1})")
+                latestPlaybackError = error.message ?: error.errorCodeName
+                errorMessage = "خطأ تقني: ${error.errorCodeName}\n${error.cause?.message ?: error.message.orEmpty()}"
+                isBuffering = true
+                Log.w("PlayerScreen", "Playback failed; retrying current source in background", error)
+                if (!retryScheduled) {
+                    retryScheduled = true
                     kotlinx.coroutines.MainScope().launch {
-                        kotlinx.coroutines.delay(800)
-                        loadStream(currentServerUrl, resolvedConfig)
-                    }
-                    return
-                }
-                retryCountSameServer = 0
-                val fbList = resolvedConfig.fallbackServers ?: emptyList()
-                val nextIdx = currentFallbackIndex + 1
-                val nextFb = fbList.getOrNull(nextIdx)
-                if (nextFb != null && !nextFb.url.isNullOrEmpty()) {
-                    currentFallbackIndex = nextIdx
-                    val merged = mergeFallbackConfig(resolvedConfig, nextFb).copy(
-                        // Preserve remaining fallbacks so the next screen can keep failing over.
-                        fallbackServers = resolvedConfig.fallbackServers
-                    )
-                    // Cross-engine fallback: hand this server to the Hybrid/Shaka screen.
-                    if (engineForPlayerType(nextFb.playerType) == ENGINE_HYBRID && onSwitchEngine != null) {
-                        Log.d("PlayerScreen", "→ fallback #$nextIdx switches engine to hybrid: ${nextFb.name ?: nextFb.url}")
-                        kotlinx.coroutines.MainScope().launch { onSwitchEngine.invoke(merged, ENGINE_HYBRID) }
-                        return
-                    }
-                    resolvedConfig = merged
-                    currentServerUrl = nextFb.url!!
-                    Log.d("PlayerScreen", "→ trying fallback #$nextIdx: ${nextFb.name ?: nextFb.url}")
-                    kotlinx.coroutines.MainScope().launch { loadStream(nextFb.url!!, merged) }
-                    return
-                }
-                val backup = resolvedConfig.backupUrl
-                if (!backup.isNullOrEmpty() && currentServerUrl != backup) {
-                    currentServerUrl = backup
-                    kotlinx.coroutines.MainScope().launch { loadStream(backup, resolvedConfig) }
-                    return
-                }
-                // إذا كان OK.ru — أعد الاستخراج تلقائياً
-                val okruId = resolvedConfig.okruVideoId
-                if (!okruId.isNullOrBlank()) {
-                    errorMessage = null
-                    isBuffering = true
-                    kotlinx.coroutines.MainScope().launch {
-                        val isVideo = resolvedConfig.okruChannel == "video"
-                        
-                        if (isVideo) {
-                            // إعادة محاولة للفيديو المسجل
-                            val qualities = kotlinx.coroutines.suspendCancellableCoroutine<List<com.apix.app.OkVideoQuality>> { cont ->
-                                com.apix.app.OkVideoex.resolve(context, "https://ok.ru/video/$okruId.mp4") { list ->
-                                    if (cont.isActive) cont.resume(list) {}
+                        kotlinx.coroutines.delay(2500)
+                        retryScheduled = false
+                        if (player.playbackState != Player.STATE_READY) {
+                            retryCountSameServer += 1
+                            val fallbacks = resolvedConfig.fallbackServers.orEmpty()
+                            val nextIndex = currentFallbackIndex + 1
+                            val fallback = fallbacks.getOrNull(nextIndex)
+                            if (fallback != null && !fallback.url.isNullOrBlank()) {
+                                currentFallbackIndex = nextIndex
+                                val retryConfig = mergeFallbackConfig(resolvedConfig, fallback).copy(
+                                    fallbackServers = resolvedConfig.fallbackServers
+                                )
+                                if (engineForPlayerType(fallback.playerType) == ENGINE_HYBRID && onSwitchEngine != null) {
+                                    onSwitchEngine.invoke(retryConfig, ENGINE_HYBRID)
+                                } else {
+                                    resolvedConfig = retryConfig
+                                    currentServerUrl = fallback.url!!
+                                    loadStream(fallback.url!!, retryConfig)
                                 }
-                            }
-                            if (qualities.isNotEmpty()) {
-                                val primary = qualities.first()
-                                resolvedConfig = resolvedConfig.copy(url = primary.url, drm = null)
-                                currentServerUrl = primary.url
-                                loadStreamAsMp4(primary.url)
                             } else {
-                                errorMessage = "خطأ تقني: ${error.errorCodeName}"
-                            }
-                        } else {
-                            // إعادة محاولة للبث المباشر
-                            val streamUrl = kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
-                                com.apix.app.OkRuExtractor.retry(
-                                    context, okruId, resolvedConfig.okruChannel ?: ""
-                                ) { url -> if (cont.isActive) cont.resume(url) {} }
-                            }
-                            if (streamUrl != null) {
-                                val retryConfig = resolvedConfig.copy(url = streamUrl, useLocalProxy = false, drm = null)
-                                resolvedConfig = retryConfig
-                                currentServerUrl = streamUrl
-                                loadStream(streamUrl, retryConfig)
-                            } else {
-                                errorMessage = "خطأ تقني: ${error.errorCodeName}"
+                                // Cycle through backup and original source indefinitely.
+                                currentFallbackIndex = -1
+                                val retryUrl = if (!resolvedConfig.backupUrl.isNullOrBlank() && currentServerUrl != resolvedConfig.backupUrl) {
+                                    resolvedConfig.backupUrl!!
+                                } else {
+                                    config.url
+                                }
+                                if (retryUrl.isNotBlank()) {
+                                    currentServerUrl = retryUrl
+                                    loadStream(retryUrl, config.copy(url = retryUrl))
+                                }
                             }
                         }
                     }
-                    return
                 }
-
-                val causeMsg = error.cause?.message ?: ""
-                errorMessage = "خطأ تقني: ${error.errorCodeName}\n$causeMsg"
-                latestPlaybackError = error.message
             }
         }
         player.addListener(listener)
@@ -1078,6 +1037,7 @@ fun PlayerScreen(
                         onClick = { showErrorDialog = true },
                         modifier = Modifier
                             .size(38.dp)
+                            .focusable()
                             .background(Color.Black.copy(alpha = 0.65f), CircleShape)
                             .border(1.dp, Color(0xFFFFD54F).copy(alpha = 0.5f), CircleShape)
                     ) {

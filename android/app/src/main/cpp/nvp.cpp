@@ -163,10 +163,7 @@ static constexpr T FTAG{"nvp"};
 
 void report_and_die(const char* func) {
     tinfo_report(FTAG.get().c_str(), func);
-#if APIX_RELEASE_BUILD
-    kill(getpid(), SIGKILL);
-    _exit(137);
-#endif
+    // Non-fatal: do not kill process
 }
 
 } // namespace
