@@ -275,13 +275,36 @@ public class SplashActivity extends AppCompatActivity {
                         com.apix.app.security.HandshakeClient.handshake(SplashActivity.this, supaUrl, anonKey,
                                 com.apix.app.BuildConfig.VERSION_NAME);
                 verdictStatus = v.status;
-                if (v.status != null && !"ACTIVE".equals(v.status) && !"ERROR".equals(v.status)) {
-                    final com.apix.app.security.HandshakeClient.Verdict fv = v;
-                    com.apix.app.security.Enforcement.enforce(SplashActivity.this, fv);
+                String normalizedVerdict = v.status == null
+                        ? "ERROR"
+                        : v.status.trim().toUpperCase(java.util.Locale.ROOT);
+
+                // Enforce only explicit, recognized server ban verdicts. Unknown statuses
+                // (for example a backend schema/status change) must not be converted into
+                // a process kill. A temporary ban is active only while its valid deadline
+                // is still in the future.
+                boolean explicitBan = "BANNED".equals(normalizedVerdict)
+                        || "PERMA_BAN".equals(normalizedVerdict)
+                        || "TAMPERED_MOD".equals(normalizedVerdict)
+                        || "ENVIRONMENT_DANGER".equals(normalizedVerdict);
+                if ("TEMP_BAN".equals(normalizedVerdict)) {
+                    try {
+                        String until = v.banUntil;
+                        explicitBan = until != null && !until.trim().isEmpty()
+                                && java.time.Instant.parse(until).toEpochMilli() > System.currentTimeMillis();
+                    } catch (Throwable invalidDeadline) {
+                        explicitBan = false;
+                    }
+                }
+
+                if (explicitBan) {
+                    com.apix.app.security.Enforcement.enforce(SplashActivity.this, v);
                     return;
-                } else if (v.status != null && "ACTIVE".equals(v.status)) {
-                    // Clear any stale cached ban once the server confirms ACTIVE.
+                } else if ("ACTIVE".equals(normalizedVerdict)) {
+                    // Clear/update cached verdict only after an explicit ACTIVE response.
                     com.apix.app.security.Enforcement.cacheVerdict(SplashActivity.this, v);
+                } else if (!"ERROR".equals(normalizedVerdict)) {
+                    Log.w(TAG, "Ignoring unrecognized/non-active handshake status: " + normalizedVerdict);
                 }
             } catch (Throwable ignored) {}
 
