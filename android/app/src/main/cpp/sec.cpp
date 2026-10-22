@@ -278,18 +278,7 @@ bool scan_frida_port() {
 }
 
 bool scan_proxy_ports() {
-    // Avoid scanning or killing processes on ports 8080, 8888, and 1080 commonly used by standard media daemons / LocalStreamServer
-    return false;
-    for (const auto& path : paths) {
-        FILE* f = fopen(path.c_str(), "r");
-        if (!f) continue;
-        char line[512];
-        while (fgets(line, sizeof(line), f)) {
-            for (const auto& p : ports)
-                if (strstr(line, p.c_str())) { fclose(f); return true; }
-        }
-        fclose(f);
-    }
+    // Disabled to prevent false-positive kills on Android TV / phones with system media daemons
     return false;
 }
 

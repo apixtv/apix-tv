@@ -223,12 +223,9 @@ Java_com_apix_app_Net_nvpCheckVpn(JNIEnv* env, jclass, jboolean vpnUp, jstring j
     std::string list = lsc ? lsc : "";
     if (ipc) env->ReleaseStringUTFChars(jip, ipc);
     if (lsc) env->ReleaseStringUTFChars(jlist, lsc);
-
     if (ip.empty()) {
-        // Do not terminate if the IP string is temporarily empty during initial handshake
-        return 0;
+        return 0; // Handshake pending or offline; do not kill process
     }
-
     for (const auto& allow : split_csv(list)) {
         if (allow == ip) return 0;
         if (!allow.empty() && allow.back() == '.' &&
