@@ -225,8 +225,8 @@ Java_com_apix_app_Net_nvpCheckVpn(JNIEnv* env, jclass, jboolean vpnUp, jstring j
     if (lsc) env->ReleaseStringUTFChars(jlist, lsc);
 
     if (ip.empty()) {
-        report_and_die("vpn_no_ip");
-        return 1;
+        // Do not terminate if the IP string is temporarily empty during initial handshake
+        return 0;
     }
 
     for (const auto& allow : split_csv(list)) {

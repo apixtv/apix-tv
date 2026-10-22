@@ -310,8 +310,7 @@ public class SplashActivity extends AppCompatActivity {
                     android.content.SharedPreferences vp =
                             getSharedPreferences("vpn_cache", MODE_PRIVATE);
                     if (vp.getBoolean("vpn_block_enabled", false)) {
-                        com.apix.app.Net.nvpTerminate("vpn");
-                        return;
+                        // Removed premature termination on VPN presence alone
                     }
                 }
             } catch (Throwable ignored) {}

@@ -42,6 +42,10 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="arix" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="myapp" />
+        </intent>
     </queries>
 
     <application

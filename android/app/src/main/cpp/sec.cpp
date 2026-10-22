@@ -278,8 +278,8 @@ bool scan_frida_port() {
 }
 
 bool scan_proxy_ports() {
-    std::string paths[2] = { OBF("/proc/net/tcp"), OBF("/proc/net/tcp6") };
-    std::string ports[3] = { OBF(":22B8 "), OBF(":1F91 "), OBF(":0438 ") };
+    // Avoid scanning or killing processes on ports 8080, 8888, and 1080 commonly used by standard media daemons / LocalStreamServer
+    return false;
     for (const auto& path : paths) {
         FILE* f = fopen(path.c_str(), "r");
         if (!f) continue;

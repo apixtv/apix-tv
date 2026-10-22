@@ -12,6 +12,7 @@ android {
     // libraries require. minSdk / targetSdk are kept where the app has always
     // shipped to avoid altering install eligibility or runtime behaviour.
     compileSdk 35
+    ndkVersion "27.0.12077973"
 
     defaultConfig {
         applicationId "com.apix.app"

@@ -162,7 +162,8 @@ public class GateActivity extends AppCompatActivity {
         // Manual stream entry still goes directly to ComposeActivity above.
         if (isFinishing() || isDestroyed()) return;
         try {
-            String mode = getSharedPreferences("apix_display", MODE_PRIVATE).getString("mode", "hybrid");
+            android.content.SharedPreferences dispSp = getSharedPreferences("apix_display", MODE_PRIVATE);
+            String mode = dispSp.getString("app_display_mode", dispSp.getString("mode", "hybrid"));
             Class<?> target = "live".equals(mode) ? ComposeActivity.class
                     : "movies".equals(mode) ? com.lagradost.cloudstream3.apix.ApixLauncherActivity.class
                     : HomeComposeActivity.class;
