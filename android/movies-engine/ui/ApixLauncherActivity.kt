@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.res.Configuration
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import android.util.Log
@@ -64,8 +65,28 @@ class ApixLauncherActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        try { com.apix.app.util.DisplayRefreshRateHelper.unlockMaxRefreshRate(this) } catch (_: Throwable) {}
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+
+        // Max refresh rate lock using native Android APIs only
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    display
+                } else {
+                    @Suppress("DEPRECATION")
+                    windowManager.defaultDisplay
+                }
+                val maxMode = currentDisplay?.supportedModes?.maxByOrNull { it.refreshRate }
+                if (maxMode != null) {
+                    val params = window.attributes
+                    params.preferredDisplayModeId = maxMode.modeId
+                    window.attributes = params
+                }
+            } catch (_: Throwable) {
+                // Fallback gracefully on devices without display mode switching
+            }
+        }
+
         val openMovies = intent.getBooleanExtra("open_movies", false)
         setContent { APiXTheme { ApixShell(vm, if (openMovies) "movies" else "home") } }
     }
