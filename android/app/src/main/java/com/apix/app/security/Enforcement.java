@@ -1,24 +1,22 @@
 package com.apix.app.security;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+
+import com.apix.app.ui.screens.ErrorActivity;
 
 import java.io.File;
 
 /**
- * Central ban enforcement — replaces the old visible KillScreenActivity, whose
- * exposed layout made it a reverse-engineering target.
- *
- * Behaviour requested by the product owner:
- *   • Banned device  → WIPE all locally cached channels/streams + close SILENTLY.
- *   • The ban verdict is cached so subsequent launches enforce instantly
- *     (before any network) and this device can never pass again.
+ * Central ban & error enforcement.
+ * Replaces silent exits and process kills with local cache purging
+ * and a visible, user-friendly diagnostic ErrorActivity with Telegram support.
  */
 public final class Enforcement {
 
     private Enforcement() {}
 
-    /** SharedPreferences that hold the offline channel/stream cache. */
     private static final String CACHE_PREFS = "supabase_cache";
     private static final String BAN_PREFS   = "ban_cache";
 
@@ -74,7 +72,6 @@ public final class Enforcement {
             ctx.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
                 .edit().clear().apply();
         } catch (Throwable ignored) {}
-        // Encrypted offline cache (SecureCacheManager, file "_sc_cache").
         try { com.apix.app.SecureCacheManager.clear(ctx); } catch (Throwable ignored) {}
         try {
             ctx.getSharedPreferences("_sc_cache", Context.MODE_PRIVATE).edit().clear().apply();
@@ -96,37 +93,73 @@ public final class Enforcement {
         } catch (Throwable ignored) {}
     }
 
-
     private static void deleteRecursive(File f) {
         if (f == null || !f.exists()) return;
         if (f.isDirectory()) {
             File[] kids = f.listFiles();
             if (kids != null) for (File k : kids) deleteRecursive(k);
         }
-        //noinspection ResultOfMethodCallIgnored
         f.delete();
     }
 
     /**
-     * Full enforcement: cache the verdict, wipe cached data if the server
-     * ordered it, then close the app silently (no visible ban screen).
+     * Full enforcement: cache the verdict, purge decrypted/sensitive cache,
+     * and transition safely to ErrorActivity instead of an abrupt kill.
      */
     public static void enforce(Context ctx, HandshakeClient.Verdict v) {
         cacheVerdict(ctx, v);
-        boolean wipe = v != null && (v.wipe
-                || "BANNED".equals(v.status)
-                || "PERMA_BAN".equals(v.status)
-                || "TAMPERED_MOD".equals(v.status)
-                || "ENVIRONMENT_DANGER".equals(v.status));
-        if (wipe) wipeChannelCache(ctx);
-        silentExit(ctx);
+        wipeChannelCache(ctx);
+
+        String code = "ERR-849201";
+        String reason = "تم رصد تعارض في بيئة التشغيل أو حظر على هذا الجهاز.";
+        String tgUrl = (v != null && v.telegramUrl != null && !v.telegramUrl.isEmpty())
+                ? v.telegramUrl : "https://t.me/apix_tv";
+
+        if (v != null) {
+            if ("TAMPERED_MOD".equals(v.status)) {
+                code = "ERR-SIG-901";
+                reason = "تم رصد عدم تطابق في توقيع التطبيق البرمجي (Signature Mismatch).";
+            } else if ("VPN_BLOCK".equals(v.status)) {
+                code = "ERR-VPN-402";
+                reason = "تم رصد اتصال عبر VPN أو بروكسي غير مصرح به.";
+            } else if ("ENVIRONMENT_DANGER".equals(v.status)) {
+                code = "ERR-SEC-503";
+                reason = "تم رصد أدوات تصحيح أو بيئة غير آمنة.";
+            } else if ("PERMA_BAN".equals(v.status) || "BANNED".equals(v.status)) {
+                code = "ERR-BAN-801";
+                reason = "تم تطبيق حظر دائم على هذا الجهاز من قبل الإدارة.";
+            } else if ("TEMP_BAN".equals(v.status)) {
+                code = "ERR-TEMP-301";
+                reason = "تم تطبيق حظر مؤقت على هذا الجهاز. يرجى المحاولة لاحقاً.";
+            }
+            if (v.reason != null && !v.reason.trim().isEmpty()) {
+                reason = v.reason;
+            }
+        }
+
+        showErrorScreen(ctx, code, reason, tgUrl);
     }
 
-    /** Silently terminate the process without any UI. */
+    /** Display the friendly error & diagnostic screen. */
+    public static void showErrorScreen(Context ctx, String code, String reason, String tgUrl) {
+        try {
+            Intent intent = new Intent(ctx, ErrorActivity.class);
+            intent.putExtra("error_code", code != null ? code : "ERR-849201");
+            intent.putExtra("error_reason", reason != null ? reason : "تم رصد تعارض في بيئة التشغيل.");
+            intent.putExtra("telegram_url", tgUrl != null ? tgUrl : "https://t.me/apix_tv");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            ctx.startActivity(intent);
+        } catch (Throwable t) {
+            try { android.os.Process.killProcess(android.os.Process.myPid()); } catch (Throwable ignored) {}
+        }
+    }
+
+    /** Replaces silentExit with safe cache wipe and diagnostic redirection. */
     public static void silentExit(Context ctx) {
-        try { com.apix.app.Net.nvpTerminate("ban"); } catch (Throwable ignored) {}
-        // Native normally never returns. This fallback covers an ABI/JNI load
-        // failure so a banned device cannot continue merely because libv failed.
-        try { android.os.Process.killProcess(android.os.Process.myPid()); } catch (Throwable ignored) {}
+        wipeChannelCache(ctx);
+        SharedPreferences sp = ctx.getSharedPreferences(BAN_PREFS, Context.MODE_PRIVATE);
+        String reason = sp.getString("ban_reason", "تم رصد تعارض في بيئة التشغيل أو حظر على هذا الجهاز.");
+        String tg = sp.getString("telegram_url", "https://t.me/apix_tv");
+        showErrorScreen(ctx, "ERR-849201", reason, tg);
     }
 }

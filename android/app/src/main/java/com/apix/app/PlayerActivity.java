@@ -57,6 +57,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        com.apix.app.util.DisplayRefreshRateHelper.unlockMaxRefreshRate(this);
         // Block screen recording / casting from capturing protected streams.
         getWindow().setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,

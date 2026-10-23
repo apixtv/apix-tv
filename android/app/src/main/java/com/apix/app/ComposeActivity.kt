@@ -1,3 +1,4 @@
+import com.apix.app.util.DisplayRefreshRateHelper
 package com.apix.app
 
 import android.content.pm.ActivityInfo
@@ -83,11 +84,17 @@ private fun tryLaunchIntent(context: android.content.Context, channel: Channel):
 }
 
 class ComposeActivity : ComponentActivity() {
+    override fun onResume() {
+        super.onResume()
+        DisplayRefreshRateHelper.unlockMaxRefreshRate(this)
+    }
+
 
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DisplayRefreshRateHelper.unlockMaxRefreshRate(this)
 
         SupabaseRepository.init(application)
         WindowCompat.setDecorFitsSystemWindows(window, true)

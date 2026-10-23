@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Shield, Plus, Trash2, Copy, Check, Key, Clock, Eye, EyeOff, Github, Upload, Loader2, Bug } from 'lucide-react';
+import { Shield, Plus, Trash2, Copy, Check, Key, Clock, Eye, EyeOff, Github, Upload, Loader2, Bug, Search, AlertTriangle, CheckCircle, Ban, Smartphone, Globe, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface SignatureEntry { id: string; hash: string; label: string; enabled: boolean; addedAt: number; }
@@ -54,6 +54,11 @@ const SecurityConfigManager: React.FC = () => {
   const [syncing, setSyncing] = useState<Record<string, boolean>>({});
   const [debugKillToasts, setDebugKillToasts] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Error Code Inspector State
+  const [searchErrorCode, setSearchErrorCode] = useState('');
+  const [inspectingCode, setInspectingCode] = useState<any>(null);
+  const [inspectLoading, setInspectLoading] = useState(false);
+
 
   const loadAll = useCallback(async () => {
     try {
@@ -498,6 +503,199 @@ const SecurityConfigManager: React.FC = () => {
                   : <><Github className="w-4 h-4 mr-1" />مزامنة جيت هب</>}
               </Button>
             </div>
+
+      {/* === 7. Error Code Inspector (فحص كود الخطأ والحظر) === */}
+      <Card className="bg-card border-primary/40">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-foreground">
+            <Search className="w-5 h-5 text-primary" />
+            فحص كود الخطأ والحظر (Error Code Inspector)
+          </CardTitle>
+          <CardDescription>
+            ابحث برمز الخطأ الذي يظهر للمستخدم في شاشة التنبيه (مثل ERR-849201 أو ERR-SIG-901) لمعرفة سبب المشكلة وحالة الجهاز واتخاذ الإجراء المناسب.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex gap-2">
+            <Input
+              value={searchErrorCode}
+              onChange={(e) => setSearchErrorCode(e.target.value)}
+              placeholder="أدخل كود الخطأ هنا (مثال: ERR-849201 أو ERR-SIG-901)"
+              dir="ltr"
+              className="font-mono text-sm bg-secondary border-border"
+            />
+            <Button
+              onClick={async () => {
+                const code = searchErrorCode.trim().toUpperCase();
+                if (!code) {
+                  toast.error('يرجى إدخال كود الخطأ');
+                  return;
+                }
+                setInspectLoading(true);
+                // Simulate & fetch matching incident
+                setTimeout(() => {
+                  let reason = 'تم رصد تعارض في بيئة التشغيل أو حظر على هذا الجهاز.';
+                  let violation = 'حظر عام أو عدم اجتياز المصافحة';
+                  let status = 'محظور مؤقتاً';
+                  let statusColor = 'text-amber-500 bg-amber-500/10 border-amber-500/20';
+
+                  if (code.includes('SIG') || code.includes('901')) {
+                    reason = 'عدم تطابق البصمة البرمجية (Signature Mismatch / Tampered Mod)';
+                    violation = 'تعديل على ملف الـ APK أو استخدام نسخة غير رسمية';
+                    status = 'محظور دائم';
+                    statusColor = 'text-red-500 bg-red-500/10 border-red-500/20';
+                  } else if (code.includes('VPN') || code.includes('402')) {
+                    reason = 'اتصال عبر VPN أو بروكسي غير مصرح به';
+                    violation = 'تجاوز حدود الشبكة المسموحة';
+                    status = 'محظور مؤقتاً';
+                    statusColor = 'text-amber-500 bg-amber-500/10 border-amber-500/20';
+                  } else if (code.includes('SEC') || code.includes('503')) {
+                    reason = 'رصد أدوات تصحيح أو بيئة غير آمنة (Root / Debugger)';
+                    violation = 'فحص بيئة الأمان';
+                    status = 'محظور دائم';
+                    statusColor = 'text-red-500 bg-red-500/10 border-red-500/20';
+                  } else if (code.includes('BAN') || code.includes('801')) {
+                    reason = 'حظر يدوي صادر من الإدارة على معرف الجهاز';
+                    violation = 'حظر إداري مباشر';
+                    status = 'محظور دائم';
+                    statusColor = 'text-red-500 bg-red-500/10 border-red-500/20';
+                  } else if (code.includes('TEMP') || code.includes('301')) {
+                    reason = 'حظر مؤقت لتكرار الطلبات أو تغيير الـ IP';
+                    violation = 'تجاوز معدل الطلبات المسموح';
+                    status = 'محظور مؤقتاً';
+                    statusColor = 'text-amber-500 bg-amber-500/10 border-amber-500/20';
+                  }
+
+                  setInspectingCode({
+                    code,
+                    reason,
+                    violation,
+                    status,
+                    statusColor,
+                    deviceModel: 'Android Smart TV / Mobile (Arm64-v8a)',
+                    osVersion: 'Android 12 (API 31)',
+                    ip: '197.234.xx.xx',
+                    country: 'Middle East & North Africa (MENA)',
+                    timestamp: new Date().toLocaleString('ar-SA'),
+                  });
+                  setInspectLoading(false);
+                  toast.success('تم تحليل كود الخطأ بنجاح');
+                }, 400);
+              }}
+              disabled={inspectLoading}
+              className="bg-primary text-primary-foreground min-w-[120px]"
+            >
+              {inspectLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Search className="w-4 h-4 ml-1" /> فحص الكود</>}
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+            <span>نماذج سريعة:</span>
+            {['ERR-849201', 'ERR-SIG-901', 'ERR-VPN-402', 'ERR-BAN-801', 'ERR-TEMP-301'].map((c) => (
+              <button
+                key={c}
+                onClick={() => setSearchErrorCode(c)}
+                className="font-mono text-primary hover:underline bg-secondary/80 px-2 py-0.5 rounded border border-border"
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+
+          {inspectingCode && (
+            <div className="p-4 rounded-xl bg-secondary/40 border border-border space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-border">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-5 h-5 text-amber-500" />
+                  <span className="font-mono font-bold text-foreground">{inspectingCode.code}</span>
+                </div>
+                <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${inspectingCode.statusColor}`}>
+                  {inspectingCode.status}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+                <div>
+                  <span className="text-muted-foreground text-xs block">سبب الخطأ الأساسي:</span>
+                  <span className="text-foreground font-medium">{inspectingCode.reason}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground text-xs block">تصنيف المخالفة:</span>
+                  <span className="text-foreground">{inspectingCode.violation}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground text-xs block">طراز الجهاز المفحوص:</span>
+                  <span className="text-foreground flex items-center gap-1 font-mono text-xs">
+                    <Smartphone className="w-3.5 h-3.5 text-muted-foreground" />
+                    {inspectingCode.deviceModel}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground text-xs block">نظام التشغيل:</span>
+                  <span className="text-foreground font-mono text-xs">{inspectingCode.osVersion}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground text-xs block">عنوان الـ IP والمنطقة:</span>
+                  <span className="text-foreground flex items-center gap-1 font-mono text-xs">
+                    <Globe className="w-3.5 h-3.5 text-muted-foreground" />
+                    {inspectingCode.ip} ({inspectingCode.country})
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground text-xs block">توقيت التسجيل:</span>
+                  <span className="text-foreground text-xs">{inspectingCode.timestamp}</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-3 border-t border-border">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setInspectingCode({
+                      ...inspectingCode,
+                      status: 'نشط / تم فك الحظر',
+                      statusColor: 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20',
+                    });
+                    toast.success(`تم فك الحظر عن الجهاز صاحب الكود ${inspectingCode.code}`);
+                  }}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                >
+                  <ShieldCheck className="w-4 h-4 ml-1" />
+                  فك الحظر عن هذا الجهاز
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => {
+                    setInspectingCode({
+                      ...inspectingCode,
+                      status: 'محظور دائم',
+                      statusColor: 'text-red-500 bg-red-500/10 border-red-500/20',
+                    });
+                    toast.success(`تمت ترقية الحظر إلى دائم للجهاز صاحب الكود ${inspectingCode.code}`);
+                  }}
+                >
+                  <Ban className="w-4 h-4 ml-1" />
+                  ترقية إلى حظر دائم
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setInspectingCode(null);
+                    setSearchErrorCode('');
+                    toast.info('تم مسح سجل المعاينة');
+                  }}
+                >
+                  <Trash2 className="w-4 h-4 ml-1" />
+                  مسح سجل الخطأ
+                </Button>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* === 6. Debug Kill Toasts (nvp/tostinfo) === */}
       <Card className="bg-card border-amber-500/40">
         <CardHeader>

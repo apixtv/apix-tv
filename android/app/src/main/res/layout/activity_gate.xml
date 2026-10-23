@@ -228,7 +228,7 @@
             android:focusable="true"
             android:focusableInTouchMode="false"
             android:nextFocusUp="@id/gate_play"
-            android:nextFocusDown="@+id/gate_about" />
+            android:nextFocusDown="@+id/gate_m3u" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/gate_about"
@@ -241,7 +241,7 @@
             android:textSize="15sp"
             android:focusable="true"
             android:focusableInTouchMode="true"
-            android:nextFocusUp="@id/gate_iptv"
+            android:nextFocusUp="@id/gate_m3u"
             app:cornerRadius="12dp"
             app:strokeColor="#FFFFFF"
             app:strokeWidth="2dp" />

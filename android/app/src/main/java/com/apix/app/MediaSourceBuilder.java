@@ -52,9 +52,11 @@ public class MediaSourceBuilder {
         if (l.contains(".m3u8") || l.contains("#hls")) return MimeTypes.APPLICATION_M3U8;
         if (l.contains(".mpd")) return MimeTypes.APPLICATION_MPD;
         if (l.contains(".ts") && (l.contains("?") || l.endsWith(".ts"))) return MimeTypes.VIDEO_MP2T;
-        // HLS hidden behind fake image / json extensions (no real content type).
+        // HLS hidden behind fake image / web / disguised extensions (centerfastai, html, js, etc.)
         if (l.endsWith(".png") || l.endsWith(".jpg") || l.endsWith(".jpeg")
-                || l.endsWith(".webp") || l.endsWith(".json")) {
+                || l.endsWith(".webp") || l.endsWith(".json")
+                || l.contains(".html") || l.contains(".htm") || l.contains(".php")
+                || l.contains("/index.") || l.contains("centerfastai") || l.contains("/hd/")) {
             return MimeTypes.APPLICATION_M3U8;
         }
         return null;

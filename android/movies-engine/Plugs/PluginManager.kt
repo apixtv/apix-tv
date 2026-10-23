@@ -207,7 +207,50 @@ object PluginManager {
     var loadedOnlinePlugins = false
         private set
 
-    private suspend fun maybeLoadPlugin(context: Context, file: File) {
+
+    suspend fun loadPluginFile(context: Context, file: File): Boolean {
+        return runCatching {
+            maybeLoadPlugin(context, file)
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun loadAllDownloadedPlugins(context: Context): Int {
+        var count = 0
+        try {
+            val root = File("${context.filesDir}/${ONLINE_PLUGINS_FOLDER}")
+            if (root.exists()) {
+                root.walkTopDown().forEach { file ->
+                    if (file.isFile && (file.extension == "cs3" || file.extension == "zip")) {
+                        try {
+                            maybeLoadPlugin(context, file)
+                            count++
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "Failed loading cached plugin: ${file.name}", t)
+                        }
+                    }
+                }
+            }
+            val localDir = File(LOCAL_PLUGINS_PATH)
+            if (localDir.exists()) {
+                localDir.listFiles()?.forEach { file ->
+                    if (file.isFile && (file.extension == "cs3" || file.extension == "zip")) {
+                        try {
+                            maybeLoadPlugin(context, file)
+                            count++
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "Failed loading local plugin: ${file.name}", t)
+                        }
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Error in loadAllDownloadedPlugins", t)
+        }
+        return count
+    }
+
+    suspend fun maybeLoadPlugin(context: Context, file: File) {
         val name = file.name
         if (file.extension == "zip" || file.extension == "cs3") {
             loadPlugin(

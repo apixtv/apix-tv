@@ -64,6 +64,7 @@ class ApixLauncherActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try { com.apix.app.util.DisplayRefreshRateHelper.unlockMaxRefreshRate(this) } catch (_: Throwable) {}
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         val openMovies = intent.getBooleanExtra("open_movies", false)
         setContent { APiXTheme { ApixShell(vm, if (openMovies) "movies" else "home") } }
@@ -118,6 +119,14 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
 
         val links = Collections.synchronizedList(mutableListOf<ExtractorLink>())
         val subs = Collections.synchronizedList(mutableListOf<SubtitleData>())
+        var launched = false
+
+        val label = buildString {
+            append(item.title)
+            if (season != null && episode != null) append(" • S${season}E${episode}")
+            else if (episode != null) append(" • E${episode}")
+        }
+        val progressKey = "${item.id}_s${season ?: 0}_e${episode ?: 0}"
 
         scope.launch {
             runCatching<Unit> {
@@ -130,7 +139,21 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                 resolveLabel = "جاري البحث في الإضافات…"
                 vm.resolvePlaybackStreaming(
                     item, season, episode,
-                    onLink = { link -> links.add(link) },
+                    onLink = { link ->
+                        links.add(link)
+                        if (!launched && links.isNotEmpty()) {
+                            launched = true
+                            resolving = false
+                            resolveLabel = ""
+                            ApixUnifiedPlayback.launch(
+                                context = context,
+                                title = label,
+                                links = links.toList(),
+                                subtitles = subs.toList(),
+                                progressKey = progressKey,
+                            )
+                        }
+                    },
                     onSub = { sub -> subs.add(sub) },
                     onProgress = { progress -> resolveLabel = progress },
                 )
@@ -138,26 +161,23 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
             resolving = false
             resolveLabel = ""
 
-            val label = buildString {
-                append(item.title)
-                if (season != null && episode != null) append(" • S${season}E${episode}")
-                else if (episode != null) append(" • E${episode}")
-            }
-            val progressKey = "${item.id}_s${season ?: 0}_e${episode ?: 0}"
-            val started = ApixUnifiedPlayback.launch(
-                context = context,
-                title = label,
-                links = links.toList(),
-                subtitles = subs.toList(),
-                progressKey = progressKey,
-            )
-            if (!started) {
-                val message = if (vm.state.value.providerCount == 0) {
-                    "لم يتم تحميل أي إضافة/مصدر. تحقق من روابط المستودعات والاتصال ثم أعد المزامنة."
+            if (!launched) {
+                if (links.isNotEmpty()) {
+                    ApixUnifiedPlayback.launch(
+                        context = context,
+                        title = label,
+                        links = links.toList(),
+                        subtitles = subs.toList(),
+                        progressKey = progressKey,
+                    )
                 } else {
-                    "لم تُرجع الإضافات مصدراً لهذا العنوان. تحقق من الاسم أو جرّب عنواناً آخر."
+                    val message = if (vm.state.value.providerCount == 0) {
+                        "لم يتم تحميل أي إضافة/مصدر. تحقق من روابط المستودعات والاتصال ثم أعد المزامنة."
+                    } else {
+                        "لم تُرجع الإضافات مصدراً لهذا العنوان. تحقق من الاسم أو جرّب عنواناً آخر."
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                 }
-                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
         }
     }

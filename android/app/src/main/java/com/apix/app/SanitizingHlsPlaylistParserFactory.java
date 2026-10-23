@@ -33,21 +33,35 @@ public class SanitizingHlsPlaylistParserFactory implements HlsPlaylistParserFact
     }
 
     public static String sanitizeManifest(String manifest) {
-        if (manifest == null || !manifest.contains("#EXT-X-START")) {
+        if (manifest == null) return null;
+        String m = manifest.trim();
+        if (!m.contains("#EXTM3U") && !m.contains("#EXTINF")) {
             return manifest;
         }
-        String[] lines = manifest.split("\\r?\\n", -1);
-        StringBuilder sb = new StringBuilder(manifest.length() + 64);
+        // Normalize single-line or space-separated manifests
+        if (!m.contains("
+") && m.contains("#EXT")) {
+            m = m.replaceAll("(?<!
+)(#EXT)", "
+").trim();
+            if (!m.startsWith("#EXTM3U")) {
+                m = "#EXTM3U
+" + m;
+            }
+        }
+        String[] lines = m.split("?
+", -1);
+        StringBuilder sb = new StringBuilder(m.length() + 64);
         for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            // EXT-X-START is only a playback hint. Drop it to tolerate malformed
-            // TIME-OFFSET/PRECISE attributes across Media3 parser versions.
+            String line = lines[i].trim();
+            // Drop EXT-X-START to tolerate malformed attributes
             if (line.regionMatches(true, 0, "#EXT-X-START", 0, 12)) {
                 continue;
             }
             sb.append(line);
             if (i < lines.length - 1) {
-                sb.append('\n');
+                sb.append('
+');
             }
         }
         return sb.toString();

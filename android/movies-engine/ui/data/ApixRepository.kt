@@ -632,6 +632,7 @@ class ApixRepository(private val context: Context) {
         }
         // Always load what is already on disk (cheap, no network).
         runCatching { PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(activity) }
+        runCatching { PluginManager.loadAllDownloadedPlugins(activity) }
         loadedProviderCount()
     }
 
@@ -833,6 +834,34 @@ class ApixRepository(private val context: Context) {
         ApixKind.ANIME -> setOf(TvType.Anime, TvType.OVA, TvType.AnimeMovie)
     }
 
+
+    object TitleMatcher {
+        private val NOISE_REGEX = Regex(
+            """(?i)\\b(فيلم|مسلسل|انمي|أنمي|مترجم|مدبلج|كامل|اون\\s*لاين|أون\\s*لاين|جودة|عالية|نسخة|أصلية|web-?dl|bluray|blu-?ray|hdrip|1080p|720p|480p|4k|2160p|hd|fhd|sd)\\b|[^\\p{L}\\p{Nd}\\s]"""
+        )
+        private val TASHKEEL_REGEX = Regex("""[\\u064B-\\u065F\\u0670]""")
+
+        fun normalize(raw: String): String {
+            return raw.lowercase(Locale.ROOT)
+                .replace(TASHKEEL_REGEX, "")
+                .replace(Regex("""[أإآ]"""), "ا")
+                .replace('ة', 'ه')
+                .replace('ى', 'ي')
+                .replace(NOISE_REGEX, " ")
+                .replace(Regex("""\\s+"""), " ")
+                .trim()
+        }
+
+        fun score(candidate: String, target: String): Double {
+            val c = normalize(candidate)
+            val t = normalize(target)
+            if (c.isBlank() || t.isBlank()) return 0.0
+            if (c == t) return 1.0
+            if (c.contains(t) || t.contains(c)) return 0.85
+            return c.similarTo(t)
+        }
+    }
+
     private suspend fun collectFromProvider(
         api: MainAPI,
         queries: List<String>,
@@ -848,19 +877,18 @@ class ApixRepository(private val context: Context) {
             if (found != null) raw.addAll(found)
         }
         val distinctResults = raw.distinctBy { it.url }
-        val known = (listOf(item.title) + item.altTitles)
-            .map { it.lowercase(Locale.ROOT).trim() }
-            .filter { it.isNotBlank() }
-        val matchingResults = distinctResults.filter { response ->
-            val name = response.name.lowercase(Locale.ROOT).trim()
-            known.any { title ->
-                name.contains(title) || title.contains(name) || name.similarTo(title) > 0.6
+        val targetTitles = (listOf(item.title) + item.altTitles + queries).distinct()
+        val matchingResults = distinctResults
+            .map { res ->
+                val maxScore = targetTitles.maxOfOrNull { TitleMatcher.score(res.name, it) } ?: 0.0
+                res to maxScore
             }
-        }
-        // Some providers return localized/transliterated titles that do not compare well.
-        // Searches are already issued with the work's known titles, so retain a small top-result
-        // fallback when strict title matching would otherwise hide every result from that provider.
-        val results = (matchingResults.ifEmpty { distinctResults.take(2) }).take(4)
+            .filter { it.second >= 0.25 }
+            .sortedByDescending { it.second }
+            .map { it.first }
+
+        // Take best matching results, or fallback to top candidate results if fuzzy matching was borderline
+        val results = (matchingResults.ifEmpty { distinctResults.take(3) }).take(6)
 
         for (result in results) {
             val loaded = runCatching { withTimeoutOrNull(LOAD_TIMEOUT) { api.load(result.url) } }
