@@ -10,7 +10,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
-import java.util.regex.Pattern
 
 data class M3uItem(
     val name: String,
@@ -30,15 +29,23 @@ object M3uPlaylistEngine {
     var playlistTitle: String = "قائمتي"
         private set
 
+    private val DIGITS_SHORTCUT_REGEX = Regex("""^\d{4,8}$""")
+    private val EXTINF_REGEX = Regex("""#EXTINF:[-0-9\.]*(?:\s+([^,]+))?,(.*)""")
+    private val TVG_ID_REGEX = Regex("""tvg-id="([^"]*)"""")
+    private val TVG_NAME_REGEX = Regex("""tvg-name="([^"]*)"""")
+    private val TVG_LOGO_REGEX = Regex("""tvg-logo="([^"]*)"""")
+    private val GROUP_TITLE_REGEX = Regex("""group-title="([^"]*)"""")
+    private val CHANNEL_NAME_REGEX = Regex(""",(.+)$""")
+
     /** Normalizes user input (code or URL) into a fetchable URL */
     fun normalizeUrl(input: String): String {
         val trimmed = input.trim()
         // If pure digits, treat as fgcode.org shortcut
-        if (trimmed.matches(Regex("^\d{4,8}$"))) {
-            return "http://fgcode.org/"
+        if (trimmed.matches(DIGITS_SHORTCUT_REGEX)) {
+            return "http://fgcode.org/" + trimmed
         }
         if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
-            return "http://"
+            return "http://" + trimmed
         }
         return trimmed
     }
@@ -90,27 +97,28 @@ object M3uPlaylistEngine {
         var currentLogo: String? = null
         var currentId: String? = null
 
-        val namePattern = Pattern.compile(",(.+)$")
-        val groupPattern = Pattern.compile("group-title=\"([^\"]+)\"")
-        val logoPattern = Pattern.compile("tvg-logo=\"([^\"]+)\"")
-        val idPattern = Pattern.compile("tvg-id=\"([^\"]+)\"")
-
         for (line in lines) {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) continue
 
             if (trimmed.startsWith("#EXTINF", ignoreCase = true)) {
-                val groupMatcher = groupPattern.matcher(trimmed)
-                currentGroup = if (groupMatcher.find()) groupMatcher.group(1) ?: "عام" else "عام"
+                val groupMatch = GROUP_TITLE_REGEX.find(trimmed)
+                currentGroup = groupMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "عام"
 
-                val logoMatcher = logoPattern.matcher(trimmed)
-                currentLogo = if (logoMatcher.find()) logoMatcher.group(1) else null
+                val logoMatch = TVG_LOGO_REGEX.find(trimmed)
+                currentLogo = logoMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
 
-                val idMatcher = idPattern.matcher(trimmed)
-                currentId = if (idMatcher.find()) idMatcher.group(1) else null
+                val idMatch = TVG_ID_REGEX.find(trimmed)
+                currentId = idMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
 
-                val nameMatcher = namePattern.matcher(trimmed)
-                currentName = if (nameMatcher.find()) nameMatcher.group(1)?.trim() ?: "قناة" else "قناة"
+                val nameMatch = CHANNEL_NAME_REGEX.find(trimmed)
+                val rawName = nameMatch?.groupValues?.getOrNull(1)?.trim()
+                if (!rawName.isNullOrEmpty()) {
+                    currentName = rawName
+                } else {
+                    val tvgNameMatch = TVG_NAME_REGEX.find(trimmed)
+                    currentName = tvgNameMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() } ?: "قناة"
+                }
             } else if (!trimmed.startsWith("#")) {
                 if (currentName.isNotEmpty()) {
                     result.add(

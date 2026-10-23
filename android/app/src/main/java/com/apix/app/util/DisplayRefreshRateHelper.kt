@@ -2,7 +2,6 @@ package com.apix.app.util
 
 import android.app.Activity
 import android.os.Build
-import android.view.Surface
 
 object DisplayRefreshRateHelper {
     /**
@@ -33,13 +32,8 @@ object DisplayRefreshRateHelper {
                     }
                     val params = window.attributes
                     params.preferredDisplayModeId = bestMode.modeId
+                    params.preferredRefreshRate = maxRate
                     window.attributes = params
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        try {
-                            window.setFrameRate(maxRate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
-                        } catch (_: Throwable) {}
-                    }
                 }
             }
         } catch (_: Throwable) {}
