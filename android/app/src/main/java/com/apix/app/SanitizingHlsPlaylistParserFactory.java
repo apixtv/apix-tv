@@ -2,109 +2,105 @@ package com.apix.app;
 
 import android.net.Uri;
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.hls.playlist.DefaultHlsPlaylistParserFactory;
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist;
 import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist;
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylist;
-import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser;
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParserFactory;
 import androidx.media3.exoplayer.upstream.ParsingLoadable;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-@UnstableApi
+@OptIn(markerClass = UnstableApi.class)
 public class SanitizingHlsPlaylistParserFactory implements HlsPlaylistParserFactory {
 
-    private static final Pattern INLINE_EXTINF_PATTERN =
-            Pattern.compile("^(\s*#EXTINF:[^,]+,)\s*(\S+\.(?:js|ts|m4s|mp4|html|bin|aac|m4a|m3u8)(?:\?\S*)?)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SEGMENT_LINE_PATTERN =
+            Pattern.compile("^(\\s*#EXTINF:[^,]+,)\\s*(\\S+\\.(?:js|ts|m4s|mp4|html|bin|aac|m4a|m3u8)(?:\\?\\S*)?)$", Pattern.CASE_INSENSITIVE);
+
+    private final DefaultHlsPlaylistParserFactory defaultFactory = new DefaultHlsPlaylistParserFactory();
 
     @Override
     public ParsingLoadable.Parser<HlsPlaylist> createPlaylistParser() {
-        return new SanitizingParser(new HlsPlaylistParser());
+        return new SanitizingPlaylistParser(defaultFactory.createPlaylistParser());
     }
 
     @Override
     public ParsingLoadable.Parser<HlsPlaylist> createPlaylistParser(
             HlsMultivariantPlaylist multivariantPlaylist,
             @Nullable HlsMediaPlaylist previousMediaPlaylist) {
-        return new SanitizingParser(new HlsPlaylistParser(multivariantPlaylist, previousMediaPlaylist));
+        return new SanitizingPlaylistParser(
+                defaultFactory.createPlaylistParser(multivariantPlaylist, previousMediaPlaylist));
     }
 
-    public static String sanitizeManifest(String manifest) {
-        if (manifest == null) return null;
-        String m = manifest.trim();
-        if (!m.contains("#EXTM3U") && !m.contains("#EXTINF") && !m.contains("#EXT")) {
+    public static String sanitize(String manifest) {
+        if (manifest == null || manifest.isEmpty()) {
             return manifest;
         }
 
-        // Normalize single-line or space-separated manifests (disguised HLS streams)
-        if (!m.contains("
-") && m.contains("#EXT")) {
-            m = m.replaceAll("\s*(#EXT)", "
-").trim();
+        String m = manifest;
+        // Fix playlists that come as a single flat string without line breaks
+        if (!m.contains("\n") && m.contains("#EXT")) {
+            m = m.replaceAll("\\s*(#EXT)", "\n$1").trim();
             if (!m.startsWith("#EXTM3U")) {
-                m = "#EXTM3U
-" + m;
+                m = "#EXTM3U\n" + m;
             }
         }
 
-        String[] lines = m.split("\r?\n", -1);
-        StringBuilder sb = new StringBuilder(m.length() + 128);
+        String[] lines = m.split("\\r?\\n");
+        StringBuilder sb = new StringBuilder(m.length() + 256);
+
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i].trim();
             if (line.isEmpty()) {
                 continue;
             }
-            // Drop malformed EXT-X-START tags to tolerate broken attributes across Media3 parser versions
-            if (line.regionMatches(true, 0, "#EXT-X-START", 0, 12)) {
-                continue;
-            }
 
-            // Split inline segment URI into its own line if placed right after #EXTINF
-            Matcher matcher = INLINE_EXTINF_PATTERN.matcher(line);
-            if (matcher.matches()) {
-                sb.append(matcher.group(1)).append('
-');
-                sb.append(matcher.group(2));
+            Matcher matcher = SEGMENT_LINE_PATTERN.matcher(line);
+            if (matcher.find()) {
+                sb.append(matcher.group(1)).append('\n');
+                sb.append(matcher.group(2)).append('\n');
             } else {
-                sb.append(line);
-            }
-
-            if (i < lines.length - 1) {
-                sb.append('
-');
+                sb.append(line).append('\n');
             }
         }
         return sb.toString();
     }
 
-    private static class SanitizingParser implements ParsingLoadable.Parser<HlsPlaylist> {
+    private static final class SanitizingPlaylistParser implements ParsingLoadable.Parser<HlsPlaylist> {
         private final ParsingLoadable.Parser<HlsPlaylist> delegate;
 
-        SanitizingParser(ParsingLoadable.Parser<HlsPlaylist> delegate) {
+        public SanitizingPlaylistParser(ParsingLoadable.Parser<HlsPlaylist> delegate) {
             this.delegate = delegate;
         }
 
         @Override
         public HlsPlaylist parse(Uri uri, InputStream inputStream) throws IOException {
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    sb.append(line).append('
-');
+            try {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int bytesRead;
+                while ((bytesRead = inputStream.read(buffer)) != -1) {
+                    baos.write(buffer, 0, bytesRead);
                 }
+
+                String rawManifest = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                String cleanManifest = sanitize(rawManifest);
+
+                ByteArrayInputStream sanitizedInput =
+                        new ByteArrayInputStream(cleanManifest.getBytes(StandardCharsets.UTF_8));
+
+                return delegate.parse(uri, sanitizedInput);
+            } catch (Exception e) {
+                return delegate.parse(uri, inputStream);
             }
-            String sanitized = sanitizeManifest(sb.toString());
-            ByteArrayInputStream bais = new ByteArrayInputStream(sanitized.getBytes(StandardCharsets.UTF_8));
-            return delegate.parse(uri, bais);
         }
     }
 }
