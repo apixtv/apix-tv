@@ -91,9 +91,9 @@ object M3uPlaylistEngine {
         var currentId: String? = null
 
         val namePattern = Pattern.compile(",(.+)$")
-        val groupPattern = Pattern.compile("group-title="([^"]+)"")
-        val logoPattern = Pattern.compile("tvg-logo="([^"]+)"")
-        val idPattern = Pattern.compile("tvg-id="([^"]+)"")
+        val groupPattern = Pattern.compile("group-title=\"([^\"]+)\"")
+        val logoPattern = Pattern.compile("tvg-logo=\"([^\"]+)\"")
+        val idPattern = Pattern.compile("tvg-id=\"([^\"]+)\"")
 
         for (line in lines) {
             val trimmed = line.trim()
