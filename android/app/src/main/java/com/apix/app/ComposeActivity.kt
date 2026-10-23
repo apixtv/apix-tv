@@ -1,9 +1,9 @@
-import com.apix.app.util.DisplayRefreshRateHelper
 package com.apix.app
 
 import android.content.pm.ActivityInfo
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -86,7 +86,23 @@ private fun tryLaunchIntent(context: android.content.Context, channel: Channel):
 class ComposeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
-        DisplayRefreshRateHelper.unlockMaxRefreshRate(this)
+        // Native Max Refresh Rate Lock
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    display
+                } else {
+                    @Suppress("DEPRECATION")
+                    windowManager.defaultDisplay
+                }
+                val maxMode = currentDisplay?.supportedModes?.maxByOrNull { it.refreshRate }
+                if (maxMode != null) {
+                    val params = window.attributes
+                    params.preferredDisplayModeId = maxMode.modeId
+                    window.attributes = params
+                }
+            } catch (_: Exception) {}
+        }
     }
 
 
@@ -94,7 +110,23 @@ class ComposeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        DisplayRefreshRateHelper.unlockMaxRefreshRate(this)
+        // Native Max Refresh Rate Lock
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    display
+                } else {
+                    @Suppress("DEPRECATION")
+                    windowManager.defaultDisplay
+                }
+                val maxMode = currentDisplay?.supportedModes?.maxByOrNull { it.refreshRate }
+                if (maxMode != null) {
+                    val params = window.attributes
+                    params.preferredDisplayModeId = maxMode.modeId
+                    window.attributes = params
+                }
+            } catch (_: Exception) {}
+        }
 
         SupabaseRepository.init(application)
         WindowCompat.setDecorFitsSystemWindows(window, true)
