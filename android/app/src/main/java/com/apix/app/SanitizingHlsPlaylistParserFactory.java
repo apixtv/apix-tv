@@ -16,9 +16,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @UnstableApi
 public class SanitizingHlsPlaylistParserFactory implements HlsPlaylistParserFactory {
+
+    private static final Pattern INLINE_EXTINF_PATTERN =
+            Pattern.compile("^(\s*#EXTINF:[^,]+,)\s*(\S+\.(?:js|ts|m4s|mp4|html|bin|aac|m4a|m3u8)(?:\?\S*)?)$", Pattern.CASE_INSENSITIVE);
 
     @Override
     public ParsingLoadable.Parser<HlsPlaylist> createPlaylistParser() {
@@ -35,30 +40,43 @@ public class SanitizingHlsPlaylistParserFactory implements HlsPlaylistParserFact
     public static String sanitizeManifest(String manifest) {
         if (manifest == null) return null;
         String m = manifest.trim();
-        if (!m.contains("#EXTM3U") && !m.contains("#EXTINF")) {
+        if (!m.contains("#EXTM3U") && !m.contains("#EXTINF") && !m.contains("#EXT")) {
             return manifest;
         }
-        // Normalize single-line or space-separated manifests
+
+        // Normalize single-line or space-separated manifests (disguised HLS streams)
         if (!m.contains("
 ") && m.contains("#EXT")) {
-            m = m.replaceAll("(?<!
-)(#EXT)", "
+            m = m.replaceAll("\s*(#EXT)", "
 ").trim();
             if (!m.startsWith("#EXTM3U")) {
                 m = "#EXTM3U
 " + m;
             }
         }
-        String[] lines = m.split("?
-", -1);
-        StringBuilder sb = new StringBuilder(m.length() + 64);
+
+        String[] lines = m.split("\r?\n", -1);
+        StringBuilder sb = new StringBuilder(m.length() + 128);
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i].trim();
-            // Drop EXT-X-START to tolerate malformed attributes
+            if (line.isEmpty()) {
+                continue;
+            }
+            // Drop malformed EXT-X-START tags to tolerate broken attributes across Media3 parser versions
             if (line.regionMatches(true, 0, "#EXT-X-START", 0, 12)) {
                 continue;
             }
-            sb.append(line);
+
+            // Split inline segment URI into its own line if placed right after #EXTINF
+            Matcher matcher = INLINE_EXTINF_PATTERN.matcher(line);
+            if (matcher.matches()) {
+                sb.append(matcher.group(1)).append('
+');
+                sb.append(matcher.group(2));
+            } else {
+                sb.append(line);
+            }
+
             if (i < lines.length - 1) {
                 sb.append('
 ');
@@ -80,7 +98,8 @@ public class SanitizingHlsPlaylistParserFactory implements HlsPlaylistParserFact
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    sb.append(line).append('\n');
+                    sb.append(line).append('
+');
                 }
             }
             String sanitized = sanitizeManifest(sb.toString());
