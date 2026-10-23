@@ -9,13 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 data class M3uItem(
     val name: String,
@@ -39,30 +34,17 @@ object M3uPlaylistEngine {
     fun normalizeUrl(input: String): String {
         val trimmed = input.trim()
         // If pure digits, treat as fgcode.org shortcut
-        if (trimmed.matches(Regex("^\\d{4,8}$"))) {
-            return "http://fgcode.org/$trimmed"
+        if (trimmed.matches(Regex("^\d{4,8}$"))) {
+            return "http://fgcode.org/"
         }
         if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
-            return "http://$trimmed"
+            return "http://"
         }
         return trimmed
     }
 
-    /** Creates a tolerant OkHttpClient supporting self-signed and legacy SSL */
-    private fun createTolerantClient(): OkHttpClient {
-        val trustAll = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-        }
-
-        val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, arrayOf<TrustManager>(trustAll), SecureRandom())
-        }
-
+    private fun createClient(): OkHttpClient {
         return OkHttpClient.Builder()
-            .sslSocketFactory(sslContext.socketFactory, trustAll)
-            .hostnameVerifier { _, _ -> true }
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -75,7 +57,7 @@ object M3uPlaylistEngine {
         withContext(Dispatchers.IO) {
             runCatching {
                 val url = normalizeUrl(inputUrlOrCode)
-                val client = createTolerantClient()
+                val client = createClient()
                 val request = Request.Builder()
                     .url(url)
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) APiX/2026")
@@ -109,9 +91,9 @@ object M3uPlaylistEngine {
         var currentId: String? = null
 
         val namePattern = Pattern.compile(",(.+)$")
-        val groupPattern = Pattern.compile("group-title=\"([^\"]+)\"")
-        val logoPattern = Pattern.compile("tvg-logo=\"([^\"]+)\"")
-        val idPattern = Pattern.compile("tvg-id=\"([^\"]+)\"")
+        val groupPattern = Pattern.compile("group-title="([^"]+)"")
+        val logoPattern = Pattern.compile("tvg-logo="([^"]+)"")
+        val idPattern = Pattern.compile("tvg-id="([^"]+)"")
 
         for (line in lines) {
             val trimmed = line.trim()
@@ -150,14 +132,12 @@ object M3uPlaylistEngine {
         return result
     }
 
-    /** Launch stream directly in ComposeActivity */
-    
     /** Synchronous helper for Java callers */
     @JvmStatic
     fun loadPlaylistBlocking(context: Context, title: String, inputUrlOrCode: String): Boolean {
         return try {
             val url = normalizeUrl(inputUrlOrCode)
-            val client = createTolerantClient()
+            val client = createClient()
             val request = Request.Builder()
                 .url(url)
                 .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) APiX/2026")
