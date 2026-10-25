@@ -83,7 +83,7 @@ object RepositoryManager {
             RepositoryData(name = "Abodabodd Arabic Repo", url = "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json"),
             RepositoryData(name = "Abodabodd Arabic Builds", url = "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/builds/plugins.json"),
             RepositoryData(name = "doGior Extensions", url = "https://raw.githubusercontent.com/doGior/doGiorsHadEnough/refs/heads/builds/repo.json"),
-            RepositoryData(name = "CloudStream Repos DB", url = "https://github.com/recloudstream/cs-repos/blob/master/repos-db.json"),
+            RepositoryData(name = "CloudStream Repos DB", url = "https://raw.githubusercontent.com/recloudstream/cs-repos/master/repos-db.json"),
         )
         val configured = getKey<Array<RepositoryData>>("PREBUILT_REPOSITORIES") ?: emptyArray()
         (builtIns + configured).distinctBy { convertRawGitUrl(it.url).trimEnd('/') }.toTypedArray()
