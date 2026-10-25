@@ -2094,7 +2094,8 @@ private fun detectStreamFormat(url: String): String {
         pathWithoutQuery.endsWith(".m3u8") || lower.contains(".m3u8") || lower.contains("/hls/") || lower.contains("format=m3u8") -> "hls"
         pathWithoutQuery.endsWith(".html") || pathWithoutQuery.endsWith(".htm") || pathWithoutQuery.endsWith(".php")
             || lower.contains(".html") || lower.contains(".htm") || lower.contains(".php")
-            || lower.contains("centerfastai") || lower.contains("/index.") || lower.contains("/hd/") -> "hls"
+            || lower.contains("centerfastai") || lower.contains("/index.") || lower.contains("/hd/")
+            || lower.contains("apiforyourbusiness") || lower.contains("/playlist.") || lower.contains("/pages/") -> "hls"
         pathWithoutQuery.endsWith(".mpd") || lower.contains(".mpd") || lower.contains("/dash/") || lower.contains("format=mpd") || lower.contains("/pltv/") || lower.contains("manifest(format=mpd") -> "dash"
         else -> "progressive"
     }
