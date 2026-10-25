@@ -231,6 +231,24 @@
             android:nextFocusDown="@+id/gate_m3u" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/gate_m3u"
+            android:layout_width="match_parent"
+            android:layout_height="60dp"
+            android:layout_marginTop="14dp"
+            android:text="قائمة M3U / FGCode"
+            android:textColor="#000000"
+            android:textStyle="bold"
+            android:textSize="17sp"
+            app:backgroundTint="#00E5FF"
+            app:cornerRadius="14dp"
+            app:strokeColor="#FFFFFF"
+            app:strokeWidth="2dp"
+            android:focusable="true"
+            android:focusableInTouchMode="false"
+            android:nextFocusUp="@id/gate_iptv"
+            android:nextFocusDown="@+id/gate_about" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/gate_about"
             style="@style/Widget.MaterialComponents.Button.OutlinedButton"
             android:layout_width="match_parent"
