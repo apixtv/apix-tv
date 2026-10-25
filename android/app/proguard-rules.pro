@@ -123,3 +123,17 @@
 -dontwarn javax.script.**
 -dontwarn org.mozilla.javascript.**
 -keep class org.mozilla.javascript.** { *; }
+
+
+# 15. CLOUDSTREAM & EXTENSION PLUGIN ENGINE (Reflection & Dynamic Loading)
+-keep class com.lagradost.cloudstream3.** { *; }
+-keep interface com.lagradost.cloudstream3.** { *; }
+-keep class com.lagradost.api.** { *; }
+-keep interface com.lagradost.api.** { *; }
+-dontwarn com.lagradost.cloudstream3.**
+-dontwarn com.lagradost.api.**
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keepclassmembers class * {
+    @com.fasterxml.jackson.annotation.JsonProperty <fields>;
+    @com.fasterxml.jackson.annotation.JsonProperty <methods>;
+}
