@@ -65,7 +65,7 @@ public final class LocalStreamServer extends NanoHTTPD {
 
     private static final ConcurrentHashMap<String, CacheEntry> urlMap = new ConcurrentHashMap<>();
     private static ScheduledExecutorService cleanupExecutor;
-    private static final long CACHE_TTL_MS = TimeUnit.MINUTES.toMillis(15);
+    private static final long CACHE_TTL_MS = TimeUnit.HOURS.toMillis(6);
 
     private static final Interceptor retryInterceptor = chain -> {
         Request request = chain.request();
