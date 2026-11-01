@@ -86,11 +86,17 @@ private fun tryLaunchIntent(context: android.content.Context, channel: Channel):
 class ComposeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
+        com.apix.app.security.VpnMonitor.start(this)
         com.apix.app.util.DisplayRefreshRateHelper.resetToSystemDefault(this)
     }
 
 
 
+
+    override fun onPause() {
+        com.apix.app.security.VpnMonitor.stop()
+        super.onPause()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

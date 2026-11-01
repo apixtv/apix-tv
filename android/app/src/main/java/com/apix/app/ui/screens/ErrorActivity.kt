@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -139,7 +140,7 @@ fun ErrorScreen(
             Spacer(Modifier.height(6.dp))
             Box(
                 Modifier
-                    .width48()
+                    .width(48.dp)
                     .height(3.dp)
                     .background(Gold, RoundedCornerShape(2.dp))
             )
@@ -196,8 +197,6 @@ fun ErrorScreen(
         }
     }
 }
-
-private fun Modifier.width48(): Modifier = this.then(Modifier.widthIn(min = 48.dp, max = 48.dp))
 
 @Composable
 private fun FocusButton(
