@@ -265,6 +265,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         }
     }
 
+  Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(ApixBackground)) {
         AnimatedVisibility(visible = state.booting || state.loading || resolving) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
@@ -298,6 +299,26 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
             }
         }
     }
+    // Player-style screen shown the instant playback is requested; sources keep resolving behind it.
+    if (resolving) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black).clickable(enabled = false) {},
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.material3.CircularProgressIndicator(color = ApixGold, strokeWidth = 3.dp)
+                Spacer(Modifier.height(18.dp))
+                if (resolveTitle.isNotBlank()) {
+                    Text(resolveTitle, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(resolveLabel.ifBlank { "جاري جلب المصادر…" }, color = ApixGold, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                Text("اضغط رجوع للإلغاء", color = Color(0xFF8A8A8A), fontSize = 11.sp)
+            }
+        }
+    }
+  }
 }
 
 private fun routeKey(route: ApixRoute): String = when (route) {
