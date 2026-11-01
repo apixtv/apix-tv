@@ -106,6 +106,8 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     val scope = rememberCoroutineScope()
     var resolving by remember { mutableStateOf(false) }
     var resolveLabel by remember { mutableStateOf("") }
+    var resolveTitle by remember { mutableStateOf("") }
+    var resolveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     fun push(next: ApixRoute) {
         val key = routeKey(next)
@@ -126,7 +128,8 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     fun startPlayback(item: ApixItem, season: Int?, episode: Int?) {
         if (resolving) return
         resolving = true
-        resolveLabel = "جاري البحث في الإضافات…"
+        resolveLabel = "جاري جلب المصادر…"
+        resolveTitle = item.title
 
         val links = Collections.synchronizedList(mutableListOf<ExtractorLink>())
         val subs = Collections.synchronizedList(mutableListOf<SubtitleData>())
@@ -139,11 +142,13 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         }
         val progressKey = "${item.id}_s${season ?: 0}_e${episode ?: 0}"
 
-        scope.launch {
+        resolveJob = scope.launch {
             runCatching<Unit> {
                 val activity = context as? Activity
-                if (activity != null) {
-                    resolveLabel = "التحقق من جاهزية الإضافات…"
+                // Only block on the extension sync when nothing is loaded yet; otherwise searching
+                // starts immediately with the providers already in memory.
+                if (activity != null && vm.state.value.providerCount == 0) {
+                    resolveLabel = "تجهيز المصادر…"
                     runCatching { vm.ensureExtensionsLoaded(activity) }
                         .onFailure { Log.w("ApixPlayback", "Extension sync failed; trying loaded providers", it) }
                 }
@@ -201,6 +206,12 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     fun openPlayEpisode(item: ApixItem, episode: ApixEpisode) = startPlayback(item, episode.season, episode.number)
 
     BackHandler(enabled = true) {
+        if (resolving) {
+            resolveJob?.cancel()
+            resolving = false
+            resolveLabel = ""
+            return@BackHandler
+        }
         if (!popOne()) {
             (context as? Activity)?.finish()
         }
