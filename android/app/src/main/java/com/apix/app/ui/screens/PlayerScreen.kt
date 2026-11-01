@@ -859,7 +859,21 @@ fun PlayerScreen(
             }
             override fun onPlayerError(error: PlaybackException) {
                 latestPlaybackError = error.message ?: error.errorCodeName
-                errorMessage = "خطأ تقني: ${error.errorCodeName}\n${error.cause?.message ?: error.message.orEmpty()}"
+                var httpCause: Throwable? = error
+                var httpStatus = 0
+                while (httpCause != null) {
+                    if (httpCause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                        httpStatus = httpCause.responseCode
+                        break
+                    }
+                    httpCause = httpCause.cause
+                }
+                errorMessage = when (httpStatus) {
+                    404 -> "خطأ تقني: ${error.errorCodeName}\nالخادم أعاد 404: الرابط أو أحد مقاطع البث غير موجود. جاري الانتقال لسيرفر بديل."
+                    403 -> "خطأ تقني: ${error.errorCodeName}\nالخادم رفض الطلب (403): انتهت صلاحية التوكن أو الترويسات غير مطابقة."
+                    0 -> "خطأ تقني: ${error.errorCodeName}\n${error.cause?.message ?: error.message.orEmpty()}"
+                    else -> "خطأ تقني: ${error.errorCodeName}\nرمز HTTP: $httpStatus"
+                }
                 isBuffering = true
                 Log.w("PlayerScreen", "Playback failed; retrying current source in background", error)
                 if (!retryScheduled) {
