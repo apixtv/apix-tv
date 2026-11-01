@@ -26,6 +26,7 @@ import com.lagradost.cloudstream3.plugins.support.RepositoryData
 import com.lagradost.cloudstream3.apix.player.ApixLinkPolicy
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -669,10 +670,25 @@ class ApixRepository(private val context: Context) {
         val seenLinks = Collections.synchronizedSet(mutableSetOf<String>())
         val seenSubs = Collections.synchronizedSet(mutableSetOf<String>())
 
+        kotlinx.coroutines.coroutineScope {
+        // Built-in VixSrc server (TMDB id) runs alongside every extension from the first moment.
+        val tmdb = item.tmdbId.takeIf { it > 0 } ?: item.id.substringAfterLast('_').toIntOrNull() ?: 0
+        if (tmdb > 0) {
+            launch {
+                runCatching {
+                    VixSrcResolver.resolve(
+                        context, tmdb, item.kind == ApixKind.MOVIE, season, episode,
+                        onLink = { link -> if (seenLinks.add(link.url)) onLink(link) },
+                        onSub = { sub -> if (seenSubs.add(sub.url)) onSub(sub) },
+                    )
+                }.onFailure { Log.d(TAG, "VixSrc failed: ${it.message}") }
+            }
+        }
+
         val all = APIHolder.allProviders.distinctBy { it.name + it.mainUrl }
         val matching = all.filter { api -> api.supportedTypes.any { it in item.targetTypes() } }
         val providers = matching.ifEmpty { all }
-        if (providers.isEmpty()) return
+        if (providers.isEmpty()) return@coroutineScope
 
         val ranked = providers.sortedByDescending { ApixLinkPolicy.providerScore(context, it.name) }
         val searchItem = buildSearchItem(item)
@@ -709,10 +725,11 @@ class ApixRepository(private val context: Context) {
             onProgress("${done.incrementAndGet()}/$total مصدر — ${found.get()} سيرفر")
         }
 
-        // phase 1 — best known providers, playback starts from these
-        ranked.take(FAST_LANE).amap { run(it) }
-        // phase 2 — everything else, in the background while the video is already playing
-        ranked.drop(FAST_LANE).amap { run(it) }
+        // Every provider is searched concurrently; the best-ranked ones simply start first.
+        val fast = launch { ranked.take(FAST_LANE).amap { run(it) } }
+        val rest = launch { ranked.drop(FAST_LANE).amap { run(it) } }
+        fast.join(); rest.join()
+        }
     }
 
     private suspend fun resolveFromIptv(
