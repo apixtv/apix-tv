@@ -137,3 +137,90 @@
     @com.fasterxml.jackson.annotation.JsonProperty <fields>;
     @com.fasterxml.jackson.annotation.JsonProperty <methods>;
 }
+
+
+# 16. RELEASE EXTENSION LOADING (dex plugins are compiled against ORIGINAL names)
+# Downloaded plugins call straight into the host app by class/member name and rely on
+# reflection + serialization. Anything they can touch must keep its name and members,
+# otherwise they work in unobfuscated debug runs and fail only in release.
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault,KotlinMetadata
+
+# Plugin entry points, discovery and manifests
+-keep class * extends com.lagradost.cloudstream3.plugins.Plugin { *; }
+-keep class * extends com.lagradost.cloudstream3.MainAPI { *; }
+-keep class * extends com.lagradost.cloudstream3.utils.ExtractorApi { *; }
+-keep @com.lagradost.cloudstream3.plugins.CloudstreamPlugin class * { *; }
+-keep class com.lagradost.cloudstream3.plugins.** { *; }
+-keep class com.lagradost.cloudstream3.apix.** { *; }
+-keep class com.lagradost.cloudstream3.utils.** { *; }
+-keep class com.lagradost.nicehttp.** { *; }
+-dontwarn com.lagradost.nicehttp.**
+
+# Kotlin runtime used by plugins (names, reflection, coroutines, serialization)
+-keep class kotlin.** { *; }
+-keep interface kotlin.** { *; }
+-keep class kotlinx.coroutines.** { *; }
+-keep class kotlinx.serialization.** { *; }
+-keepclassmembers class **$$serializer { *; }
+-keepclassmembers @kotlinx.serialization.Serializable class ** {
+    *** Companion;
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class kotlin.reflect.** { *; }
+-dontwarn kotlin.reflect.**
+-dontwarn kotlinx.serialization.**
+
+# Jackson (CloudStream parsing: parsedSafe / tryParseJson / data classes)
+-keep class com.fasterxml.jackson.** { *; }
+-keep interface com.fasterxml.jackson.** { *; }
+-dontwarn com.fasterxml.jackson.**
+-keepclassmembers class * {
+    @com.fasterxml.jackson.annotation.JsonCreator <init>(...);
+    @com.fasterxml.jackson.annotation.JsonProperty *;
+    @com.fasterxml.jackson.annotation.JsonAlias *;
+    @com.fasterxml.jackson.annotation.JsonIgnore *;
+}
+
+# Gson + Moshi (reflection-based models)
+-keep class com.google.gson.** { *; }
+-keepclassmembers,allowobfuscation class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+-keepclassmembers class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+    @com.google.gson.annotations.Expose <fields>;
+}
+-keep class com.squareup.moshi.** { *; }
+-keep @com.squareup.moshi.JsonClass class * { *; }
+-keepclassmembers class * {
+    @com.squareup.moshi.Json <fields>;
+    @com.squareup.moshi.FromJson *;
+    @com.squareup.moshi.ToJson *;
+}
+-dontwarn com.squareup.moshi.**
+
+# Networking and parsing libraries that plugins link against
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
+-keep class okio.** { *; }
+-keep class org.jsoup.** { *; }
+-keep class org.mozilla.javascript.** { *; }
+-keep class com.fasterxml.jackson.module.kotlin.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.jsoup.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+
+# Fuzzy matching / NewPipe extractors used by plugins
+-keep class me.xdrop.fuzzywuzzy.** { *; }
+-keep class org.schabi.newpipe.extractor.** { *; }
+-dontwarn org.schabi.newpipe.extractor.**
+
+# Enums & Parcelables used reflectively
+-keepclassmembers enum * { public static **[] values(); public static ** valueOf(java.lang.String); }
+-keepclassmembers class * implements android.os.Parcelable { public static final ** CREATOR; }
+
+# Do not let R8 inline/merge away members that plugins call through the host API
+-keep,allowshrinking class com.lagradost.** { <init>(...); }
