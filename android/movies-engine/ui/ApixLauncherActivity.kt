@@ -67,24 +67,14 @@ class ApixLauncherActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
-        // Max refresh rate lock using native Android APIs only
+        // Keep the system default display mode (no forced 90/120Hz)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             try {
-                val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    display
-                } else {
-                    @Suppress("DEPRECATION")
-                    windowManager.defaultDisplay
-                }
-                val maxMode = currentDisplay?.supportedModes?.maxByOrNull { it.refreshRate }
-                if (maxMode != null) {
-                    val params = window.attributes
-                    params.preferredDisplayModeId = maxMode.modeId
-                    window.attributes = params
-                }
-            } catch (_: Throwable) {
-                // Fallback gracefully on devices without display mode switching
-            }
+                val params = window.attributes
+                params.preferredDisplayModeId = 0
+                params.preferredRefreshRate = 0f
+                window.attributes = params
+            } catch (_: Throwable) {}
         }
 
         val openMovies = intent.getBooleanExtra("open_movies", false)

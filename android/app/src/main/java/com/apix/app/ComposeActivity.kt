@@ -86,23 +86,7 @@ private fun tryLaunchIntent(context: android.content.Context, channel: Channel):
 class ComposeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
-        // Native Max Refresh Rate Lock
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    display
-                } else {
-                    @Suppress("DEPRECATION")
-                    windowManager.defaultDisplay
-                }
-                val maxMode = currentDisplay?.supportedModes?.maxByOrNull { it.refreshRate }
-                if (maxMode != null) {
-                    val params = window.attributes
-                    params.preferredDisplayModeId = maxMode.modeId
-                    window.attributes = params
-                }
-            } catch (_: Exception) {}
-        }
+        com.apix.app.util.DisplayRefreshRateHelper.resetToSystemDefault(this)
     }
 
 
@@ -110,23 +94,7 @@ class ComposeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Native Max Refresh Rate Lock
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    display
-                } else {
-                    @Suppress("DEPRECATION")
-                    windowManager.defaultDisplay
-                }
-                val maxMode = currentDisplay?.supportedModes?.maxByOrNull { it.refreshRate }
-                if (maxMode != null) {
-                    val params = window.attributes
-                    params.preferredDisplayModeId = maxMode.modeId
-                    window.attributes = params
-                }
-            } catch (_: Exception) {}
-        }
+        com.apix.app.util.DisplayRefreshRateHelper.resetToSystemDefault(this)
 
         SupabaseRepository.init(application)
         WindowCompat.setDecorFitsSystemWindows(window, true)
