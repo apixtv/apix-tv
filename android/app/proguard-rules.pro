@@ -143,7 +143,7 @@
 # Downloaded plugins call straight into the host app by class/member name and rely on
 # reflection + serialization. Anything they can touch must keep its name and members,
 # otherwise they work in unobfuscated debug runs and fail only in release.
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault,KotlinMetadata
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,Exceptions,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault
 
 # Plugin entry points, discovery and manifests
 -keep class * extends com.lagradost.cloudstream3.plugins.Plugin { *; }
@@ -221,6 +221,3 @@
 # Enums & Parcelables used reflectively
 -keepclassmembers enum * { public static **[] values(); public static ** valueOf(java.lang.String); }
 -keepclassmembers class * implements android.os.Parcelable { public static final ** CREATOR; }
-
-# Do not let R8 inline/merge away members that plugins call through the host API
--keep,allowshrinking class com.lagradost.** { <init>(...); }
