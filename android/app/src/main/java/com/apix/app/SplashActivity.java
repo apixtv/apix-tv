@@ -393,7 +393,7 @@ public class SplashActivity extends AppCompatActivity {
                 // The app-open ad must never be able to hold the screen black.
                 watchdog.postDelayed(go, 6_000);
                 try {
-                    AdManager.maybeRunAppOpenGate(SplashActivity.this, go);
+                    AdManager.maybeRunAppOpenGate(SplashActivity.this, go::run);
                 } catch (Throwable t) {
                     go.run();
                 }
