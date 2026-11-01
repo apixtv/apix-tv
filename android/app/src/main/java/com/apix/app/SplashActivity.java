@@ -40,6 +40,9 @@ public class SplashActivity extends AppCompatActivity {
     private Button updateInstallButton;
     private Button updateSkipButton;
     private boolean bootStarted = false;
+    private volatile boolean mainStarted = false;
+    private volatile boolean updatePanelShown = false;
+    private final Handler watchdog = new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -112,6 +115,11 @@ public class SplashActivity extends AppCompatActivity {
             com.apix.app.Net.nvpSetTvMode(isTv);
         } catch (Throwable ignored) {}
 
+        // Never leave the user on a blank/black splash: if update check or network work stalls,
+        // continue into the app after a bounded wait (ban state is re-checked live on every launch).
+        watchdog.postDelayed(() -> {
+            if (!mainStarted && !updatePanelShown) proceedToMain();
+        }, 10_000);
         new Handler(Looper.getMainLooper()).post(this::checkForUpdate);
     }
 
@@ -224,6 +232,7 @@ public class SplashActivity extends AppCompatActivity {
     }
 
     private void showInternalUpdatePage(String message, String downloadUrl, String versionName, boolean force) {
+        updatePanelShown = true;
         progressBar.setVisibility(View.GONE);
         statusText.setVisibility(View.GONE);
         errorText.setVisibility(View.GONE);
@@ -234,7 +243,7 @@ public class SplashActivity extends AppCompatActivity {
         updateStatus.setText("جاهز لتنزيل التحديث داخل التطبيق");
         updateProgress.setProgress(0);
         updateSkipButton.setVisibility(force ? View.GONE : View.VISIBLE);
-        updateSkipButton.setOnClickListener(v -> proceedToMain());
+        updateSkipButton.setOnClickListener(v -> { updatePanelShown = false; proceedToMain(); });
         updateInstallButton.setOnClickListener(v -> {
             updateInstallButton.setEnabled(false);
             updateSkipButton.setEnabled(false);
@@ -265,6 +274,9 @@ public class SplashActivity extends AppCompatActivity {
     }
 
     private void proceedToMain() {
+        if (mainStarted) return;
+        mainStarted = true;
+        try { com.apix.app.security.Enforcement.purgeLegacyBanState(this); } catch (Throwable ignored) {}
         new Thread(() -> {
             // Server-authoritative anti-tamper / ban handshake
             String verdictStatus = "ERROR";
@@ -307,15 +319,6 @@ public class SplashActivity extends AppCompatActivity {
                     Log.w(TAG, "Ignoring unrecognized/non-active handshake status: " + normalizedVerdict);
                 }
             } catch (Throwable ignored) {}
-
-            // A previously cached server ban remains authoritative when the
-            // gateway is unavailable or its encrypted response is invalid.
-            if (!"ACTIVE".equals(verdictStatus)
-                    && com.apix.app.security.Enforcement.isBannedCached(SplashActivity.this)) {
-                com.apix.app.security.Enforcement.wipeChannelCache(SplashActivity.this);
-                com.apix.app.security.Enforcement.silentExit(SplashActivity.this);
-                return;
-            }
 
             // Run guards only after handshake settings (including the Debug
             // diagnostic toggle) have been propagated into native atomics.
@@ -374,7 +377,9 @@ public class SplashActivity extends AppCompatActivity {
             Class<?> target = (gateEnabled && !bypassed && !iptvActive)
                     ? GateActivity.class
                     : (directCompose ? ComposeActivity.class : modeTarget);
-            runOnUiThread(() -> AdManager.maybeRunAppOpenGate(SplashActivity.this, () -> {
+            final java.util.concurrent.atomic.AtomicBoolean navigated = new java.util.concurrent.atomic.AtomicBoolean(false);
+            final Runnable go = () -> {
+                if (!navigated.compareAndSet(false, true)) return;
                 Intent intent = new Intent(SplashActivity.this, target);
                 String actionJson = getIntent().getStringExtra("notification_action");
                 if (actionJson != null && !actionJson.isEmpty()) intent.putExtra("notification_action", actionJson);
@@ -382,7 +387,16 @@ public class SplashActivity extends AppCompatActivity {
                 finish();
                 overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
                 AppVerifier.getInstance(SplashActivity.this).startMonitor();
-            }));
+            };
+            runOnUiThread(() -> {
+                // The app-open ad must never be able to hold the screen black.
+                watchdog.postDelayed(go, 6_000);
+                try {
+                    AdManager.maybeRunAppOpenGate(SplashActivity.this, go);
+                } catch (Throwable t) {
+                    go.run();
+                }
+            });
         }).start();
     }
 
