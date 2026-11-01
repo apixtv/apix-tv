@@ -298,7 +298,8 @@ public class SplashActivity extends AppCompatActivity {
                 boolean explicitBan = "BANNED".equals(normalizedVerdict)
                         || "PERMA_BAN".equals(normalizedVerdict)
                         || "TAMPERED_MOD".equals(normalizedVerdict)
-                        || "ENVIRONMENT_DANGER".equals(normalizedVerdict);
+                        || "ENVIRONMENT_DANGER".equals(normalizedVerdict)
+                        || "VPN_BLOCK".equals(normalizedVerdict);
                 if ("TEMP_BAN".equals(normalizedVerdict)) {
                     try {
                         String until = v.banUntil;
