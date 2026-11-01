@@ -859,7 +859,21 @@ fun PlayerScreen(
             }
             override fun onPlayerError(error: PlaybackException) {
                 latestPlaybackError = error.message ?: error.errorCodeName
-                errorMessage = "خطأ تقني: ${error.errorCodeName}\n${error.cause?.message ?: error.message.orEmpty()}"
+                var httpCause: Throwable? = error
+                var httpStatus = 0
+                while (httpCause != null) {
+                    if (httpCause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                        httpStatus = httpCause.responseCode
+                        break
+                    }
+                    httpCause = httpCause.cause
+                }
+                errorMessage = when (httpStatus) {
+                    404 -> "خطأ تقني: ${error.errorCodeName}\nالخادم أعاد 404: الرابط أو أحد مقاطع البث غير موجود. جاري الانتقال لسيرفر بديل."
+                    403 -> "خطأ تقني: ${error.errorCodeName}\nالخادم رفض الطلب (403): انتهت صلاحية التوكن أو الترويسات غير مطابقة."
+                    0 -> "خطأ تقني: ${error.errorCodeName}\n${error.cause?.message ?: error.message.orEmpty()}"
+                    else -> "خطأ تقني: ${error.errorCodeName}\nرمز HTTP: $httpStatus"
+                }
                 isBuffering = true
                 Log.w("PlayerScreen", "Playback failed; retrying current source in background", error)
                 if (!retryScheduled) {
@@ -1026,31 +1040,6 @@ fun PlayerScreen(
                 )
             }
 
-            // Subtle 'i' button and Dialog on error
-            if (errorMessage != null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 16.dp, end = 16.dp)
-                ) {
-                    IconButton(
-                        onClick = { showErrorDialog = true },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .focusable()
-                            .background(Color.Black.copy(alpha = 0.65f), CircleShape)
-                            .border(1.dp, Color(0xFFFFD54F).copy(alpha = 0.5f), CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = "معلومات الخطأ",
-                            tint = Color(0xFFFFD54F),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-
             if (showErrorDialog && errorMessage != null) {
                 val dismissFocus = remember { FocusRequester() }
                 LaunchedEffect(Unit) {
@@ -1154,6 +1143,11 @@ fun PlayerScreen(
                             }
 
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                // Error details: small white control, only while a playback error exists;
+                                // shown and hidden together with the rest of the controls.
+                                if (errorMessage != null) {
+                                    PlayerControlButton(icon = Icons.Default.Info, contentDescription = "معلومات الخطأ", size = 28) { showErrorDialog = true }
+                                }
                                 if (!resolvedConfig.audioSources.isNullOrEmpty()) {
                                     PlayerControlButton(icon = Icons.Default.Audiotrack, contentDescription = "Audio", size = 32) { showAudioSourceDialog = true }
                                 }

@@ -161,16 +161,8 @@ public final class DeviceIntegrity {
                     }
                 }
             }
-            // Fallback: scan network interfaces for tun/ppp/ipsec tunnels.
-            java.util.Enumeration<java.net.NetworkInterface> nis = java.net.NetworkInterface.getNetworkInterfaces();
-            while (nis != null && nis.hasMoreElements()) {
-                java.net.NetworkInterface ni = nis.nextElement();
-                if (!ni.isUp()) continue;
-                String n = ni.getName() == null ? "" : ni.getName().toLowerCase();
-                if (n.startsWith("tun") || n.startsWith("ppp") || n.startsWith("ipsec") || n.startsWith("tap")) {
-                    return true;
-                }
-            }
+            // Only the OS VPN transport is trusted. Kernel interfaces such as tun/tunl0/sit0
+            // exist on many TV boxes without any VPN and caused false lockouts.
         } catch (Throwable ignored) {}
         return false;
     }

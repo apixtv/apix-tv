@@ -1,2 +1,5 @@
 -keep class com.lagradost.cloudstream3.** { *; }
 -keep class com.lagradost.api.** { *; }
+-keep class com.lagradost.nicehttp.** { *; }
+-keep class com.fasterxml.jackson.** { *; }
+-dontwarn com.fasterxml.jackson.**

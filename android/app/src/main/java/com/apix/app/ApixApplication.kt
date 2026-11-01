@@ -43,20 +43,11 @@ class ApixApplication : Application(), ImageLoaderFactory {
     }
 
     /**
-     * If a ban verdict was cached previously, wipe local data and close
-     * silently before any UI is shown. No visible kill screen.
+     * Ban state is no longer persisted: every launch asks the server live (see SplashActivity).
+     * Only clear leftovers written by older builds so a lifted ban opens the app at once.
      */
     private fun checkCachedBanEarly() {
-        // Debug builds defer cached-ban termination until the handshake/guard
-        // pipeline has propagated the control-panel diagnostic toggle.
-        // Release remains fail-closed and terminates immediately.
-        if (BuildConfig.DEBUG) return
-        try {
-            if (Enforcement.isBannedCached(applicationContext)) {
-                Enforcement.wipeChannelCache(applicationContext)
-                Enforcement.silentExit(applicationContext)
-            }
-        } catch (_: Throwable) {}
+        try { Enforcement.purgeLegacyBanState(applicationContext) } catch (_: Throwable) {}
     }
 
     /**

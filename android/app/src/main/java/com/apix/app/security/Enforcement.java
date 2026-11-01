@@ -20,49 +20,45 @@ public final class Enforcement {
     private static final String CACHE_PREFS = "supabase_cache";
     private static final String BAN_PREFS   = "ban_cache";
 
-    /** true when the cached verdict marks this device as actively banned. */
+    // Numeric-only incident codes shown on the lockout screen.
+    public static final String CODE_GENERIC   = "27000";
+    public static final String CODE_VPN       = "27288";
+    public static final String CODE_SIGNATURE = "27301";
+    public static final String CODE_ENV       = "27415";
+    public static final String CODE_PERMA_BAN = "27520";
+    public static final String CODE_TEMP_BAN  = "27633";
+
+    /**
+     * Ban state is NEVER stored locally. Every launch asks the server again, so lifting a ban on
+     * the server opens the app immediately without clearing app data. Kept for source
+     * compatibility; always false.
+     */
     public static boolean isBannedCached(Context ctx) {
-        try {
-            SharedPreferences sp = ctx.getSharedPreferences(BAN_PREFS, Context.MODE_PRIVATE);
-            long lastCheck = sp.getLong("last_check", 0L);
-            if (lastCheck == 0L) return false;
-            String status = sp.getString("last_status", "ACTIVE");
-            if (status == null) return false;
-            switch (status) {
-                case "BANNED":
-                case "PERMA_BAN":
-                case "TAMPERED_MOD":
-                case "ENVIRONMENT_DANGER":
-                    return true;
-                case "TEMP_BAN": {
-                    String until = sp.getString("ban_until", null);
-                    if (until != null && !until.isEmpty()) {
-                        try {
-                            long u = java.time.Instant.parse(until).toEpochMilli();
-                            return System.currentTimeMillis() < u;
-                        } catch (Throwable ignored) {}
-                    }
-                    return System.currentTimeMillis() - lastCheck < 24 * 60 * 60 * 1000L;
-                }
-                default:
-                    return false;
-            }
-        } catch (Throwable t) {
-            return false;
-        }
+        return false;
     }
 
-    /** Persist the verdict so future cold-starts enforce without a round-trip. */
+    /** Remove any ban verdict persisted by older builds; only the support link is kept. */
+    public static void purgeLegacyBanState(Context ctx) {
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(BAN_PREFS, Context.MODE_PRIVATE);
+            String tg = sp.getString("telegram_url", null);
+            sp.edit().clear().apply();
+            if (tg != null) sp.edit().putString("telegram_url", tg).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * Only the Telegram support link (panel configuration, not a ban) is remembered so the
+     * lockout screen can offer it even when the server is unreachable.
+     */
     public static void cacheVerdict(Context ctx, HandshakeClient.Verdict v) {
         if (v == null) return;
         try {
-            ctx.getSharedPreferences(BAN_PREFS, Context.MODE_PRIVATE).edit()
-                .putString("last_status", v.status)
-                .putString("ban_until", v.banUntil)
-                .putString("ban_reason", v.reason)
-                .putString("telegram_url", v.telegramUrl)
-                .putLong("last_check", System.currentTimeMillis())
-                .apply();
+            if (v.telegramUrl != null && !v.telegramUrl.trim().isEmpty()) {
+                ctx.getSharedPreferences(BAN_PREFS, Context.MODE_PRIVATE).edit()
+                    .putString("telegram_url", v.telegramUrl.trim())
+                    .apply();
+            }
         } catch (Throwable ignored) {}
     }
 
@@ -110,26 +106,26 @@ public final class Enforcement {
         cacheVerdict(ctx, v);
         wipeChannelCache(ctx);
 
-        String code = "ERR-849201";
+        String code = CODE_GENERIC;
         String reason = "تم رصد تعارض في بيئة التشغيل أو حظر على هذا الجهاز.";
         String tgUrl = (v != null && v.telegramUrl != null && !v.telegramUrl.isEmpty())
                 ? v.telegramUrl : "https://t.me/apix_tv";
 
         if (v != null) {
             if ("TAMPERED_MOD".equals(v.status)) {
-                code = "ERR-SIG-901";
+                code = CODE_SIGNATURE;
                 reason = "تم رصد عدم تطابق في توقيع التطبيق البرمجي (Signature Mismatch).";
             } else if ("VPN_BLOCK".equals(v.status)) {
-                code = "ERR-VPN-402";
+                code = CODE_VPN;
                 reason = "تم رصد اتصال عبر VPN أو بروكسي غير مصرح به.";
             } else if ("ENVIRONMENT_DANGER".equals(v.status)) {
-                code = "ERR-SEC-503";
+                code = CODE_ENV;
                 reason = "تم رصد أدوات تصحيح أو بيئة غير آمنة.";
             } else if ("PERMA_BAN".equals(v.status) || "BANNED".equals(v.status)) {
-                code = "ERR-BAN-801";
+                code = CODE_PERMA_BAN;
                 reason = "تم تطبيق حظر دائم على هذا الجهاز من قبل الإدارة.";
             } else if ("TEMP_BAN".equals(v.status)) {
-                code = "ERR-TEMP-301";
+                code = CODE_TEMP_BAN;
                 reason = "تم تطبيق حظر مؤقت على هذا الجهاز. يرجى المحاولة لاحقاً.";
             }
             if (v.reason != null && !v.reason.trim().isEmpty()) {
@@ -144,7 +140,7 @@ public final class Enforcement {
     public static void showErrorScreen(Context ctx, String code, String reason, String tgUrl) {
         try {
             Intent intent = new Intent(ctx, ErrorActivity.class);
-            intent.putExtra("error_code", code != null ? code : "ERR-849201");
+            intent.putExtra("error_code", code != null ? code : CODE_GENERIC);
             intent.putExtra("error_reason", reason != null ? reason : "تم رصد تعارض في بيئة التشغيل.");
             intent.putExtra("telegram_url", tgUrl != null ? tgUrl : "https://t.me/apix_tv");
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
@@ -154,12 +150,21 @@ public final class Enforcement {
         }
     }
 
-    /** Replaces silentExit with safe cache wipe and diagnostic redirection. */
+    /** Visible lockout for an unauthorized VPN detected while the app is already running. */
+    public static void vpnLockout(Context ctx, HandshakeClient.Verdict v) {
+        wipeChannelCache(ctx);
+        String tg = v != null && v.telegramUrl != null && !v.telegramUrl.isEmpty()
+                ? v.telegramUrl
+                : ctx.getSharedPreferences(BAN_PREFS, Context.MODE_PRIVATE)
+                    .getString("telegram_url", "https://t.me/apix_tv");
+        showErrorScreen(ctx, CODE_VPN, "تم رصد اتصال VPN غير مصرح به أثناء التشغيل. تم إيقاف البث ومسح الجلسة.", tg);
+    }
+
+    /** Safe cache wipe and lockout screen (no process kill, no stored ban). */
     public static void silentExit(Context ctx) {
         wipeChannelCache(ctx);
         SharedPreferences sp = ctx.getSharedPreferences(BAN_PREFS, Context.MODE_PRIVATE);
-        String reason = sp.getString("ban_reason", "تم رصد تعارض في بيئة التشغيل أو حظر على هذا الجهاز.");
         String tg = sp.getString("telegram_url", "https://t.me/apix_tv");
-        showErrorScreen(ctx, "ERR-849201", reason, tg);
+        showErrorScreen(ctx, CODE_GENERIC, "تم رصد تعارض في بيئة التشغيل أو حظر على هذا الجهاز.", tg);
     }
 }

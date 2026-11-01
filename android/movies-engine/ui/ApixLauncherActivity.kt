@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -67,24 +68,14 @@ class ApixLauncherActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
-        // Max refresh rate lock using native Android APIs only
+        // Keep the system default display mode (no forced 90/120Hz)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             try {
-                val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    display
-                } else {
-                    @Suppress("DEPRECATION")
-                    windowManager.defaultDisplay
-                }
-                val maxMode = currentDisplay?.supportedModes?.maxByOrNull { it.refreshRate }
-                if (maxMode != null) {
-                    val params = window.attributes
-                    params.preferredDisplayModeId = maxMode.modeId
-                    window.attributes = params
-                }
-            } catch (_: Throwable) {
-                // Fallback gracefully on devices without display mode switching
-            }
+                val params = window.attributes
+                params.preferredDisplayModeId = 0
+                params.preferredRefreshRate = 0f
+                window.attributes = params
+            } catch (_: Throwable) {}
         }
 
         val openMovies = intent.getBooleanExtra("open_movies", false)
@@ -116,6 +107,8 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     val scope = rememberCoroutineScope()
     var resolving by remember { mutableStateOf(false) }
     var resolveLabel by remember { mutableStateOf("") }
+    var resolveTitle by remember { mutableStateOf("") }
+    var resolveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     fun push(next: ApixRoute) {
         val key = routeKey(next)
@@ -136,7 +129,8 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     fun startPlayback(item: ApixItem, season: Int?, episode: Int?) {
         if (resolving) return
         resolving = true
-        resolveLabel = "جاري البحث في الإضافات…"
+        resolveLabel = "جاري جلب المصادر…"
+        resolveTitle = item.title
 
         val links = Collections.synchronizedList(mutableListOf<ExtractorLink>())
         val subs = Collections.synchronizedList(mutableListOf<SubtitleData>())
@@ -149,11 +143,13 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         }
         val progressKey = "${item.id}_s${season ?: 0}_e${episode ?: 0}"
 
-        scope.launch {
+        resolveJob = scope.launch {
             runCatching<Unit> {
                 val activity = context as? Activity
-                if (activity != null) {
-                    resolveLabel = "التحقق من جاهزية الإضافات…"
+                // Only block on the extension sync when nothing is loaded yet; otherwise searching
+                // starts immediately with the providers already in memory.
+                if (activity != null && vm.state.value.providerCount == 0) {
+                    resolveLabel = "تجهيز المصادر…"
                     runCatching { vm.ensureExtensionsLoaded(activity) }
                         .onFailure { Log.w("ApixPlayback", "Extension sync failed; trying loaded providers", it) }
                 }
@@ -211,6 +207,12 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     fun openPlayEpisode(item: ApixItem, episode: ApixEpisode) = startPlayback(item, episode.season, episode.number)
 
     BackHandler(enabled = true) {
+        if (resolving) {
+            resolveJob?.cancel()
+            resolving = false
+            resolveLabel = ""
+            return@BackHandler
+        }
         if (!popOne()) {
             (context as? Activity)?.finish()
         }
@@ -264,6 +266,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         }
     }
 
+  Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(ApixBackground)) {
         AnimatedVisibility(visible = state.booting || state.loading || resolving) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
@@ -297,6 +300,26 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
             }
         }
     }
+    // Player-style screen shown the instant playback is requested; sources keep resolving behind it.
+    if (resolving) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black).clickable(enabled = false) {},
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.material3.CircularProgressIndicator(color = ApixGold, strokeWidth = 3.dp)
+                Spacer(Modifier.height(18.dp))
+                if (resolveTitle.isNotBlank()) {
+                    Text(resolveTitle, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(resolveLabel.ifBlank { "جاري جلب المصادر…" }, color = ApixGold, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                Text("اضغط رجوع للإلغاء", color = Color(0xFF8A8A8A), fontSize = 11.sp)
+            }
+        }
+    }
+  }
 }
 
 private fun routeKey(route: ApixRoute): String = when (route) {

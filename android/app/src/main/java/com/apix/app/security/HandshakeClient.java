@@ -24,9 +24,34 @@ public final class HandshakeClient {
         public String message;
         public boolean wipe;                    // server orders local channel-cache wipe
         public String mode = "OK";              // OK / SILENT / MESSAGE — how to enforce the ban
+        public String clientIp = "";            // IP observed by the server
+        public boolean vpnBlockEnabled;         // control-panel VPN block switch
+        public String vpnAllowedCsv = "";       // admin + code allowlist (comma separated)
+    }
+
+    /** True when {@code ip} matches an allowlist entry (exact or simple prefix like 10.0.). */
+    public static boolean isIpAllowed(String ip, String csv) {
+        if (ip == null || ip.isEmpty() || csv == null || csv.isEmpty()) return false;
+        for (String e : csv.split(",")) {
+            String t = e.trim();
+            if (t.isEmpty()) continue;
+            if (t.equals(ip)) return true;
+            if (t.endsWith("*") && ip.startsWith(t.substring(0, t.length() - 1))) return true;
+        }
+        return false;
     }
 
     public static Verdict handshake(Context ctx, String supabaseUrl, String anonKey, String appVersion) {
+        return handshake(ctx, supabaseUrl, anonKey, appVersion, true);
+    }
+
+    /**
+     * @param nativeVpnGate when false the native VPN gate in nvp.cpp is NOT invoked; the caller
+     *                      reads {@link Verdict#clientIp}/{@link Verdict#vpnAllowedCsv} and decides
+     *                      itself (used by the continuous monitor to show the lockout screen).
+     */
+    public static Verdict handshake(Context ctx, String supabaseUrl, String anonKey, String appVersion,
+                                    boolean nativeVpnGate) {
         Verdict v = new Verdict();
 
         try {
@@ -144,6 +169,19 @@ public final class HandshakeClient {
                 if (!single.isEmpty()) allowedIps = single;
             }
 
+            v.vpnBlockEnabled = vpnBlockEnabled;
+            if (allowedIps != null) {
+                v.vpnAllowedCsv = allowedIps.replace("[", "").replace("]", "")
+                        .replace("\"", "").replace(" ", "");
+            }
+            String observedIp = jo.optString("client_ip", "");
+            if (observedIp.isEmpty()) observedIp = jo.optString("clientIp", "");
+            if (observedIp.isEmpty() && settings != null) {
+                observedIp = settings.optString("client_ip", "");
+                if (observedIp.isEmpty()) observedIp = settings.optString("clientIp", "");
+            }
+            v.clientIp = observedIp;
+
             try {
                 android.content.SharedPreferences.Editor vpnEdit =
                         ctx.getSharedPreferences("vpn_cache", Context.MODE_PRIVATE).edit();
@@ -174,8 +212,8 @@ public final class HandshakeClient {
             // Native VPN gate — enforced in nvp.cpp after the server supplies
             // the observed IP and allow-list.
             try {
-                boolean vpnUp =
-                        DeviceIntegrity.isVpnActive(ctx);
+                boolean vpnUp = nativeVpnGate
+                        && DeviceIntegrity.isVpnActive(ctx);
 
                 if (vpnUp) {
                     android.content.SharedPreferences sp =
@@ -222,15 +260,6 @@ public final class HandshakeClient {
                         "VPN enforcement failed",
                         t
                 );
-                try {
-                    if (DeviceIntegrity.isVpnActive(ctx)
-                            && ctx.getSharedPreferences("vpn_cache", Context.MODE_PRIVATE)
-                                .getBoolean("vpn_block_enabled", false)) {
-                        com.apix.app.Net.nvpTerminate("vpn_enforcement_error");
-                    }
-                } catch (Throwable ignored) {
-                    android.os.Process.killProcess(android.os.Process.myPid());
-                }
             }
 
             Log.i(
