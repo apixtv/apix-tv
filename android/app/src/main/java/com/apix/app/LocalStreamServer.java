@@ -238,6 +238,23 @@ public final class LocalStreamServer extends NanoHTTPD {
                 return servePassthrough(targetUrl, session, method);
             }
 
+            if (uri.startsWith("/exact/")) {
+                String remainder = uri.substring(7);
+                int slashIdx = remainder.indexOf('/');
+                String id = slashIdx >= 0 ? remainder.substring(0, slashIdx) : remainder;
+                CacheEntry entry = urlMap.get(id);
+                if (entry == null) return newFixedLengthResponse(fi.iki.elonen.NanoHTTPD.Response.Status.NOT_FOUND, "text/plain", "expired session");
+                String target = entry.url;
+                String low = target.toLowerCase();
+                int qq = low.indexOf('?');
+                String p = qq >= 0 ? low.substring(0, qq) : low;
+                // Nested playlists (variants / audio / subtitles) must be rewritten as well.
+                if (p.endsWith(".m3u8") || p.endsWith(".m3u")) {
+                    return serveManifest(target, session, method);
+                }
+                return servePassthrough(target, session, method);
+            }
+
             if (uri.startsWith("/master/")) {
                 String idWithExt = uri.substring(8);
                 int dotIndex = idWithExt.indexOf('.');
@@ -307,13 +324,24 @@ public final class LocalStreamServer extends NanoHTTPD {
         }
     }
 
+    /**
+     * HLS children are mapped to their EXACT absolute URL. The local path only carries a
+     * harmless file-name hint; the upstream request always uses the stored string verbatim,
+     * so tokens and characters such as '+', '~', '---' or '%xx' are never decoded, re-encoded
+     * or re-resolved (NanoHTTPD decodes request paths, which turned '+ph' into ' ph' → 404).
+     */
     private String encryptUrlAndCreateProxyPath(String absoluteUrl) {
-        int lastSlash = absoluteUrl.lastIndexOf('/');
-        String base = lastSlash >= 0 ? absoluteUrl.substring(0, lastSlash + 1) : absoluteUrl + "/";
-        String path = lastSlash >= 0 ? absoluteUrl.substring(lastSlash + 1) : "";
-        
-        String id = storeUrl(base);
-        return "http://" + HOST + ":" + PORT + "/proxy/" + id + "/" + path;
+        String noQuery = absoluteUrl;
+        int q = noQuery.indexOf('?');
+        if (q >= 0) noQuery = noQuery.substring(0, q);
+        int hash = noQuery.indexOf('#');
+        if (hash >= 0) noQuery = noQuery.substring(0, hash);
+        int lastSlash = noQuery.lastIndexOf('/');
+        String name = lastSlash >= 0 ? noQuery.substring(lastSlash + 1) : "";
+        String hint = name.replaceAll("[^A-Za-z0-9._-]", "");
+        if (hint.isEmpty()) hint = "seg";
+        String id = storeUrl(absoluteUrl);
+        return "http://" + HOST + ":" + PORT + "/exact/" + id + "/" + hint;
     }
 
     private String rewriteDash(String xmlBody, String manifestUrl) {
@@ -511,13 +539,57 @@ public final class LocalStreamServer extends NanoHTTPD {
         if (low.startsWith("http://") || low.startsWith("https://")) {
             abs = ref;
         } else {
-            try {
-                abs = URI.create(base).resolve(ref).toString();
-            } catch (Exception e) {
-                return ref;
-            }
+            abs = resolveRaw(base, ref);
         }
         return inheritQuery(base, abs);
+    }
+
+    /**
+     * RFC 3986 style resolution performed on the raw strings. java.net.URI rejects characters
+     * that real CDNs use in paths ('|', '{', spaces...), which previously left the reference
+     * relative and produced 404s. Nothing is decoded or re-encoded here.
+     */
+    static String resolveRaw(String base, String ref) {
+        if (ref == null || ref.isEmpty()) return base;
+        String low = ref.toLowerCase();
+        if (low.startsWith("http://") || low.startsWith("https://")) return ref;
+        int schemeEnd = base.indexOf("://");
+        if (schemeEnd < 0) return ref;
+        if (ref.startsWith("//")) return base.substring(0, schemeEnd + 1) + ref;
+        int pathStart = base.indexOf('/', schemeEnd + 3);
+        String origin = pathStart >= 0 ? base.substring(0, pathStart) : base;
+        if (ref.startsWith("/")) return origin + ref;
+        String basePath = pathStart >= 0 ? base.substring(pathStart) : "/";
+        int cut = basePath.length();
+        int qi = basePath.indexOf('?');
+        if (qi >= 0) cut = qi;
+        int hi = basePath.indexOf('#');
+        if (hi >= 0 && hi < cut) cut = hi;
+        basePath = basePath.substring(0, cut);
+        if (ref.startsWith("?")) return origin + basePath + ref;
+        String dir = basePath.substring(0, basePath.lastIndexOf('/') + 1);
+        String refPath = ref;
+        String refTail = "";
+        int rq = -1;
+        for (int i = 0; i < ref.length(); i++) {
+            char ch = ref.charAt(i);
+            if (ch == '?' || ch == '#') { rq = i; break; }
+        }
+        if (rq >= 0) { refPath = ref.substring(0, rq); refTail = ref.substring(rq); }
+        java.util.ArrayDeque<String> out = new java.util.ArrayDeque<>();
+        String[] parts = (dir + refPath).split("/", -1);
+        for (int i = 0; i < parts.length; i++) {
+            String seg = parts[i];
+            boolean last = i == parts.length - 1;
+            if (seg.equals(".")) { if (last) out.addLast(""); continue; }
+            if (seg.equals("..")) {
+                if (out.size() > 1) out.removeLast();
+                if (last) out.addLast("");
+                continue;
+            }
+            out.addLast(seg);
+        }
+        return origin + String.join("/", out) + refTail;
     }
 
     /**
