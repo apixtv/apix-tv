@@ -1,0 +1,4 @@
+# Architecture rules
+- Treat plugin loading as a transaction: publish loaded state only after initialization succeeds, and roll back partial registrations on failure, because file presence is not provider readiness.
+- Keep extension synchronization serialized and provider searches bounded and lifecycle-cancellable, because dynamically loaded providers share host registries and can exhaust device resources.
+- Adapt imported playlists into the existing live channel models and navigation; encrypt persisted playlists with the existing Keystore mechanism, because imported URLs can contain credentials.
