@@ -91,42 +91,8 @@ public class GateActivity extends AppCompatActivity {
 
 
     private void showM3uDialog() {
-        android.widget.LinearLayout dialogLayout = new android.widget.LinearLayout(this);
-        dialogLayout.setOrientation(android.widget.LinearLayout.VERTICAL);
-        dialogLayout.setPadding(40, 20, 40, 20);
-
-        final EditText nameInput = new EditText(this);
-        nameInput.setHint("اسم القائمة (اختياري)");
-        dialogLayout.addView(nameInput);
-
-        final EditText urlInput = new EditText(this);
-        urlInput.setHint("رابط M3U أو كود FGCode (مثال: 232425)");
-        dialogLayout.addView(urlInput);
-
-        new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("تشغيل قائمة M3U / FGCode")
-                .setView(dialogLayout)
-                .setPositiveButton("تحميل وتشغيل", (d, w) -> {
-                    String urlOrCode = urlInput.getText().toString().trim();
-                    String title = nameInput.getText().toString().trim();
-                    if (urlOrCode.isEmpty()) {
-                        android.widget.Toast.makeText(this, "يرجى إدخال الرابط أو الكود", android.widget.Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    android.widget.Toast.makeText(this, "جارٍ جلب القائمة...", android.widget.Toast.LENGTH_SHORT).show();
-                    new Thread(() -> {
-                        boolean ok = com.apix.app.iptv.M3uPlaylistEngine.loadPlaylistBlocking(this, title, urlOrCode);
-                        runOnUiThread(() -> {
-                            if (ok) {
-                                startActivity(new Intent(GateActivity.this, com.apix.app.iptv.M3uChannelsActivity.class));
-                            } else {
-                                android.widget.Toast.makeText(this, "فشل جلب القائمة، تحقق من الرابط أو الكود", android.widget.Toast.LENGTH_LONG).show();
-                            }
-                        });
-                    }).start();
-                })
-                .setNegativeButton("إلغاء", null)
-                .show();
+        // The original live page owns import progress, groups, search and playback.
+        startActivity(new Intent(this, ComposeActivity.class).putExtra("import_m3u", true));
     }
 
     private void handlePlay() {

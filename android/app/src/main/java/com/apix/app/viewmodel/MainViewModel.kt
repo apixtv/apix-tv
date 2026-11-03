@@ -11,6 +11,11 @@ import androidx.lifecycle.viewModelScope
 import com.apix.app.data.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.apix.app.iptv.M3uPlaylist
+import com.apix.app.iptv.M3uPlaylistEngine
+import com.apix.app.iptv.M3uLiveSource
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -19,6 +24,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (intent?.action == "com.apix.app.CACHE_UPDATED") refresh()
         }
     }
+
+    private var originalCategories: List<Category> = emptyList()
+    private var playlists: List<M3uPlaylist> = emptyList()
+    private var importJob: kotlinx.coroutines.Job? = null
+
+    private fun applyLiveSource(selectFirst: Boolean = false) {
+        val state = _uiState.value
+        val cats = playlists.firstOrNull { it.key == state.liveSourceId }?.let { M3uLiveSource.categories(it) }
+            ?: originalCategories
+        val selected = if (selectFirst) cats.firstOrNull()
+            else cats.firstOrNull { it.id == state.selectedCategory?.id } ?: cats.firstOrNull()
+        _uiState.update { it.copy(categories = cats, selectedCategory = selected,
+            liveSources = listOf("app" to "APiX TV") + playlists.map { p -> p.key to p.title },
+            isLoading = if (state.liveSourceId != "app") false else it.isLoading,
+            error = if (state.liveSourceId != "app") null else it.error) }
+    }
+
+    fun selectLiveSource(id: String) {
+        _uiState.update { it.copy(liveSourceId = id) }
+        applyLiveSource(true)
+    }
+
+    fun importPlaylist(title: String, input: String) {
+        if (importJob?.isActive == true) return
+        importJob = viewModelScope.launch {
+            _uiState.update { it.copy(importingPlaylist = true, playlistMessage = "جارٍ تحميل القائمة…") }
+            try {
+                val result = M3uPlaylistEngine.loadPlaylist(getApplication(), title, input)
+                if (result.isSuccess) {
+                    playlists = withContext(Dispatchers.IO) { M3uPlaylistEngine.readPlaylists(getApplication()) }
+                    selectLiveSource(M3uLiveSource.identity(M3uPlaylistEngine.normalizeUrl(input)))
+                    _uiState.update { it.copy(playlistMessage = "تم استيراد ${result.getOrNull()?.size ?: 0} قناة") }
+                } else {
+                    _uiState.update { it.copy(playlistMessage = result.exceptionOrNull()?.message ?: "فشل تحميل القائمة") }
+                }
+            } finally { _uiState.update { it.copy(importingPlaylist = false) } }
+        }
+    }
+
+    fun cancelPlaylistImport() { importJob?.cancel() }
 
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
@@ -36,6 +81,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             IntentFilter("com.apix.app.CACHE_UPDATED"),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        viewModelScope.launch {
+            playlists = withContext(Dispatchers.IO) { M3uPlaylistEngine.readPlaylists(getApplication()) }
+            applyLiveSource()
+        }
         loadData()
     }
 
@@ -57,16 +106,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // Observe categories
             launch {
                 SupabaseRepository.observeCategories().collect { cats ->
-                    _uiState.update { state ->
-                        val selected = cats.firstOrNull { it.id == state.selectedCategory?.id }
-                            ?: cats.firstOrNull()
-                        state.copy(
-                            categories = cats,
-                            selectedCategory = selected,
-                            isLoading = false,
-                            error = null
-                        )
-                    }
+                    originalCategories = cats
+                    _uiState.update { it.copy(isLoading = false, error = null) }
+                    applyLiveSource()
                     preloadImages(cats.flatMap { c -> c.channels?.values?.map { it.imageUrl } ?: emptyList() })
                 }
             }
@@ -99,11 +141,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val cats = SupabaseRepository.observeCategories().firstOrNull()
                 if (cats != null) {
-                    _uiState.update { state ->
-                        val selected = cats.firstOrNull { it.id == state.selectedCategory?.id }
-                            ?: cats.firstOrNull() ?: state.selectedCategory
-                        state.copy(categories = cats, selectedCategory = selected, error = null)
-                    }
+                    originalCategories = cats
+                    _uiState.update { it.copy(error = null) }
+                    applyLiveSource()
                 }
                 val menus = SupabaseRepository.observeSideMenus().firstOrNull()
                 if (menus != null) {
@@ -289,5 +329,9 @@ data class UiState(
     val selectedCategory: Category? = null,
     val isLoading: Boolean = true,
     val error: String? = null,
-    val showSettingsSection: Boolean = true
+    val showSettingsSection: Boolean = true,
+    val liveSourceId: String = "app",
+    val liveSources: List<Pair<String, String>> = listOf("app" to "APiX TV"),
+    val importingPlaylist: Boolean = false,
+    val playlistMessage: String = "",
 )
