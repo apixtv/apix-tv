@@ -17,6 +17,9 @@ import com.lagradost.cloudstream3.plugins.PluginManager.unloadPlugin
 import com.lagradost.cloudstream3.plugins.support.REPOSITORIES_KEY
 import com.lagradost.cloudstream3.plugins.support.RepositoryData
 import com.lagradost.cloudstream3.utils.AppUtils.tryParseJson
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
@@ -170,98 +173,105 @@ object RepositoryManager {
         return "$parent/$clean"
     }
 
-    suspend fun getRepoPlugins(repositoryUrl: String): List<Pair<String, SitePlugin>>? {
-        val fixedUrl = repositoryUrl.trim()
-        if (fixedUrl.isBlank()) return null
-        val rawUrl = convertRawGitUrl(fixedUrl)
+    data class RepoIndex(val plugins: List<Pair<String, SitePlugin>>, val complete: Boolean)
 
+    suspend fun getRepoPlugins(repositoryUrl: String): List<Pair<String, SitePlugin>>? =
+        getRepoIndex(repositoryUrl).let { if (it.complete || it.plugins.isNotEmpty()) it.plugins else null }
+
+    suspend fun getRepoIndex(repositoryUrl: String): RepoIndex = readIndex(repositoryUrl, mutableSetOf(), 0)
+
+    private suspend fun readIndex(url: String, visited: MutableSet<String>, depth: Int): RepoIndex {
+        currentCoroutineContext().ensureActive()
+        val raw = convertRawGitUrl(url.trim())
+        if (raw.isBlank() || depth > 10) return RepoIndex(emptyList(), false)
+        if (!visited.add(raw)) return RepoIndex(emptyList(), true)
         return try {
-            val response = app.get(rawUrl)
+            val response = app.get(raw)
+            check(response.okhttpResponse.isSuccessful) { "Repository HTTP failure" }
             val text = response.text
-
-            // Shape 1: standard repo.json with pluginLists (supports relative URLs).
             val repo = tryParseJson<Repository>(text)
-            if (repo != null && repo.pluginLists.isNotEmpty()) {
-                return repo.pluginLists.amap { url ->
-                    val resolvedUrl = resolveRepoRelativeUrl(rawUrl, url)
-                    parsePlugins(resolvedUrl).map { rawUrl to it }
-                }.flatten()
-            }
-
-            // Shape 2: direct plugins.json containing Array<SitePlugin>.
-            val direct = tryParseJson<Array<SitePlugin>>(text)?.toList()
-            if (!direct.isNullOrEmpty()) {
-                return direct.map { rawUrl to it }
-            }
-
-            // Shape 3: repos-db.json containing repo objects or URL strings.
-            val repoDbItems = tryParseJson<Array<com.fasterxml.jackson.databind.JsonNode>>(text)
-            if (repoDbItems != null && repoDbItems.isNotEmpty()) {
+            if (repo != null) {
                 val combined = mutableListOf<Pair<String, SitePlugin>>()
-                for (node in repoDbItems) {
-                    val subUrl = if (node.isTextual) node.asText() else node.get("url")?.asText()
-                        ?: node.get("repositoryUrl")?.asText()
-                    if (!subUrl.isNullOrBlank()) {
-                        val subList = getRepoPlugins(convertRawGitUrl(subUrl))
-                        if (!subList.isNullOrEmpty()) combined.addAll(subList)
-                    }
+                var complete = true
+                for (listUrl in repo.pluginLists) {
+                    currentCoroutineContext().ensureActive()
+                    val child = readIndex(resolveRepoRelativeUrl(raw, listUrl), visited, depth + 1)
+                    combined.addAll(child.plugins.map { raw to it.second })
+                    complete = complete && child.complete
                 }
-                if (combined.isNotEmpty()) return combined
+                RepoIndex(combined, complete)
+            } else {
+                val direct = tryParseJson<Array<SitePlugin>>(text)
+                if (direct != null) RepoIndex(direct.map { raw to it }, true)
+                else {
+                    val db = tryParseJson<Array<com.fasterxml.jackson.databind.JsonNode>>(text)
+                        ?: throw IllegalArgumentException("Invalid repository index")
+                    val combined = mutableListOf<Pair<String, SitePlugin>>()
+                    var complete = true
+                    for (node in db) {
+                        val childUrl = if (node.isTextual) node.asText()
+                            else node.get("url")?.asText() ?: node.get("repositoryUrl")?.asText()
+                        if (childUrl.isNullOrBlank()) { complete = false; continue }
+                        val child = readIndex(resolveRepoRelativeUrl(raw, childUrl), visited, depth + 1)
+                        combined.addAll(child.plugins)
+                        complete = complete && child.complete
+                    }
+                    RepoIndex(combined, complete)
+                }
             }
-            null
-        } catch (t: Throwable) {
-            logError(t)
-            null
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) {
+            ExtensionDiagnostics.failure("repository index", raw, e)
+            RepoIndex(emptyList(), false)
         }
     }
+
+    fun validPluginFile(file: File, expectedSize: Long?, expectedHash: String?): Boolean = try {
+        file.isFile && file.length() > 0 &&
+            (expectedSize == null || expectedSize <= 0 || file.length() == expectedSize) &&
+            (expectedHash.isNullOrBlank() || sha256(file).equals(expectedHash, ignoreCase = true)) &&
+            java.util.zip.ZipFile(file).use { it.getEntry("manifest.json") != null && it.getEntry("classes.dex") != null }
+    } catch (_: Exception) { false }
 
     suspend fun downloadPluginToFile(
         context: Context,
         pluginUrl: String,
         file: File,
-        expectedFileHash: String?
+        expectedFileHash: String?,
+        expectedFileSize: Long? = null,
     ): File? {
-        return safeAsync {
-            val parentDir = file.parentFile ?: return@safeAsync null
-            parentDir.mkdirs()
-
-            // Prevent corrupting the plugin file if the operation fails
-            val tempFile = File.createTempFile(file.name, ".tmp", context.cacheDir)
-
-            val body = app.get(convertRawGitUrl(pluginUrl)).okhttpResponse.body
-
-            body.byteStream().use { body ->
-                tempFile.outputStream().use { fileSteam ->
-                    body.copyTo(fileSteam)
+        currentCoroutineContext().ensureActive()
+        val parent = file.parentFile ?: return null
+        parent.mkdirs()
+        // Same filesystem for atomic replacement; leave the previous valid archive intact on failure.
+        val temp = File.createTempFile(file.name, ".tmp", parent)
+        try {
+            val response = app.get(convertRawGitUrl(pluginUrl)).okhttpResponse
+            response.use {
+                check(it.isSuccessful) { "Plugin HTTP failure" }
+                val body = it.body ?: throw IllegalStateException("Empty plugin response")
+                body.byteStream().use { input ->
+                    temp.outputStream().use { output ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                        }
+                    }
                 }
             }
-
-            if (expectedFileHash != null) {
-                val downloadHash = sha256(tempFile)
-                if (expectedFileHash != downloadHash) {
-                    tempFile.delete()
-                    throw IllegalStateException("Extension hash mismatch when validating '${file.name}'! Expected: '$expectedFileHash', got: '$downloadHash'.")
-                }
-            }
-
-            // We prefer the operation to be atomic
+            check(validPluginFile(temp, expectedFileSize, expectedFileHash)) { "Invalid plugin archive" }
+            check(temp.setReadOnly()) { "Cannot protect downloaded dex" }
+            currentCoroutineContext().ensureActive()
             try {
-                Files.move(
-                    tempFile.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE
-                )
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
             } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(
-                    tempFile.toPath(),
-                    file.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING
-                )
+                Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
-
-            file
-        }
+            return file
+        } finally { temp.delete() }
     }
 
     fun getRepositories(): Array<RepositoryData> {
