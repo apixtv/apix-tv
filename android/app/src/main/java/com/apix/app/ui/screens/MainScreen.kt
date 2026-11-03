@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -60,7 +61,11 @@ fun MainScreen(
     isSettings: Boolean = false,
     isDarkMode: Boolean = true,
     onToggleDarkMode: (Boolean) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSourceSelected: (String) -> Unit = {},
+    onImportPlaylist: (String, String) -> Unit = { _, _ -> },
+    onCancelImport: () -> Unit = {},
+    initialImportDialog: Boolean = false,
 ) {
     val displayCategories = remember(uiState.categories, uiState.showSettingsSection) {
         buildList {
@@ -74,10 +79,42 @@ fun MainScreen(
     val bg = MaterialTheme.colorScheme.background
     val onBg = MaterialTheme.colorScheme.onBackground
 
+    var showImport by remember { mutableStateOf(initialImportDialog) }
+    var playlistName by remember { mutableStateOf("") }
+    var playlistInput by remember { mutableStateOf("") }
+    var sourceMenu by remember { mutableStateOf(false) }
+    if (showImport) {
+        AlertDialog(onDismissRequest = { if (!uiState.importingPlaylist) showImport = false },
+            title = { Text("استيراد M3U / FGCode") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = playlistName, onValueChange = { playlistName = it }, label = { Text("اسم القائمة") }, enabled = !uiState.importingPlaylist)
+                    OutlinedTextField(value = playlistInput, onValueChange = { playlistInput = it }, label = { Text("الرابط أو الكود") }, enabled = !uiState.importingPlaylist)
+                    if (uiState.importingPlaylist) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    if (uiState.playlistMessage.isNotBlank()) Text(uiState.playlistMessage)
+                }
+            },
+            confirmButton = { TextButton(enabled = !uiState.importingPlaylist && playlistInput.isNotBlank(), onClick = { onImportPlaylist(playlistName, playlistInput) }) { Text("استيراد") } },
+            dismissButton = { TextButton(onClick = { if (uiState.importingPlaylist) onCancelImport() else showImport = false }) { Text(if (uiState.importingPlaylist) "إلغاء التحميل" else "إغلاق") } })
+    }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+      Column(modifier.fillMaxSize()) {
+        if (!isSettings) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    TextButton(onClick = { sourceMenu = true }) { Text(uiState.liveSources.firstOrNull { it.first == uiState.liveSourceId }?.second ?: "APiX TV") }
+                    DropdownMenu(expanded = sourceMenu, onDismissRequest = { sourceMenu = false }) {
+                        uiState.liveSources.forEach { source -> DropdownMenuItem(text = { Text(source.second) }, onClick = { onSourceSelected(source.first); sourceMenu = false }) }
+                    }
+                }
+                IconButton(onClick = { showImport = true }) { Icon(Icons.Default.PlaylistAdd, contentDescription = "استيراد M3U / FGCode") }
+            }
+        }
+        Box(Modifier.weight(1f)) {
         if (uiState.isLoading) {
             FullScreenLoader()
-            return@CompositionLocalProvider
+            return@Box
         }
 
         if (uiState.error != null) {
@@ -87,7 +124,7 @@ fun MainScreen(
             ) {
                 Text(uiState.error, color = Color.Red, fontSize = 18.sp)
             }
-            return@CompositionLocalProvider
+            return@Box
         }
 
         val configuration = LocalConfiguration.current
@@ -124,6 +161,8 @@ fun MainScreen(
                 onBg = onBg
             )
         }
+        }
+      }
     }
 }
 

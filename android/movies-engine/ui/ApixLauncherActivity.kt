@@ -47,6 +47,9 @@ import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import java.util.Collections
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 sealed class ApixRoute {
     data object Home : ApixRoute()
@@ -100,8 +103,8 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     var route by remember(initialRoute) { mutableStateOf(parseRoute(initialRoute)) }
 
     LaunchedEffect(routeStack.lastOrNull()) { route = parseRoute(routeStack.lastOrNull()) }
-    LaunchedEffect(state.catalog.updatedAt, state.catalog.extensions.size) {
-        if (activity != null) vm.syncExtensions(activity)
+    LaunchedEffect(state.loading, state.catalog.updatedAt, state.catalog.extensions.size) {
+        if (activity != null && !state.loading) vm.syncExtensions(activity)
     }
 
     val scope = rememberCoroutineScope()
@@ -109,6 +112,10 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     var resolveLabel by remember { mutableStateOf("") }
     var resolveTitle by remember { mutableStateOf("") }
     var resolveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val notifications = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { /* In-app progress is independent of notification permission. */ }
+    DisposableEffect(Unit) { onDispose { resolveJob?.cancel() } }
 
     fun push(next: ApixRoute) {
         val key = routeKey(next)
@@ -127,7 +134,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     }
 
     fun startPlayback(item: ApixItem, season: Int?, episode: Int?) {
-        if (resolving) return
+        if (resolveJob?.isActive == true) resolveJob?.cancel()
         resolving = true
         resolveLabel = "جاري جلب المصادر…"
         resolveTitle = item.title
@@ -144,20 +151,20 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         val progressKey = "${item.id}_s${season ?: 0}_e${episode ?: 0}"
 
         resolveJob = scope.launch {
-            runCatching<Unit> {
+            try {
                 val activity = context as? Activity
                 // Only block on the extension sync when nothing is loaded yet; otherwise searching
                 // starts immediately with the providers already in memory.
                 if (activity != null && vm.state.value.providerCount == 0) {
                     resolveLabel = "تجهيز المصادر…"
-                    runCatching { vm.ensureExtensionsLoaded(activity) }
-                        .onFailure { Log.w("ApixPlayback", "Extension sync failed; trying loaded providers", it) }
+                    vm.ensureExtensionsLoaded(activity)
                 }
                 resolveLabel = "جاري البحث في الإضافات…"
                 vm.resolvePlaybackStreaming(
                     item, season, episode,
                     onLink = { link ->
                         links.add(link)
+                        scope.launch(Dispatchers.Main) {
                         if (!launched && links.isNotEmpty()) {
                             launched = true
                             resolving = false
@@ -165,15 +172,19 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                             ApixUnifiedPlayback.launch(
                                 context = context,
                                 title = label,
-                                links = links.toList(),
-                                subtitles = subs.toList(),
+                                links = synchronized(links) { links.toList() },
+                                subtitles = synchronized(subs) { subs.toList() },
                                 progressKey = progressKey,
                             )
                         }
+                        }
                     },
                     onSub = { sub -> subs.add(sub) },
-                    onProgress = { progress -> resolveLabel = progress },
+                    onProgress = { progress -> scope.launch(Dispatchers.Main) { resolveLabel = progress } },
                 )
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                com.lagradost.cloudstream3.plugins.ExtensionDiagnostics.failure("playback", item.title, e)
             }
             resolving = false
             resolveLabel = ""
@@ -234,6 +245,8 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         else -> ApixTab.HOME
     }
     val onTab: (ApixTab) -> Unit = { tab ->
+        resolveJob?.cancel()
+        resolving = false
         replaceRoot(
             when (tab) {
                 ApixTab.HOME -> ApixRoute.Home
@@ -254,7 +267,15 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                     ApixRoute.Movies -> SectionScreen("الأفلام", ApixKind.MOVIE, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) })
                     ApixRoute.Series -> SectionScreen("المسلسلات", ApixKind.SERIES, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) })
                     ApixRoute.Anime -> SectionScreen("الأنمي", ApixKind.ANIME, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) })
-                    ApixRoute.Settings -> SettingsScreen(state, onBack = { popOne() }, onToggleLanguage = vm::setLanguage, onToggleDownloads = vm::setDownloadsEnabled, onToggleBypass = vm::setBypassIsp, onReload = { vm.reload(true) }, onSyncExtensions = { if (activity != null) vm.syncExtensions(activity, force = true) })
+                    ApixRoute.Settings -> SettingsScreen(state, onBack = { popOne() }, onToggleLanguage = vm::setLanguage, onToggleDownloads = vm::setDownloadsEnabled, onToggleBypass = vm::setBypassIsp, onReload = { vm.reload(true) }, onSyncExtensions = {
+                        if (activity != null) {
+                            if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context,
+                                    android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            vm.syncExtensions(activity, force = true)
+                        }
+                    }, onCancelSync = vm::cancelExtensionSync)
                     ApixRoute.Search -> SearchScreen(state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = vm::search, onLoadMore = vm::searchMore)
                     is ApixRoute.Browse -> {
                         val section = state.catalog.sectionById(current.sectionId)

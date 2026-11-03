@@ -27,6 +27,12 @@ import com.lagradost.cloudstream3.apix.player.ApixLinkPolicy
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -584,57 +590,69 @@ class ApixRepository(private val context: Context) {
 
     /** Number of providers (sources) currently registered by loaded extensions. */
     fun loadedProviderCount(): Int =
-        runCatching { APIHolder.allProviders.distinctBy { it.name + it.mainUrl }.size }.getOrDefault(0)
+        APIHolder.allProviders.withLock { APIHolder.allProviders.filter { it.sourcePlugin != null }.distinctBy { it.name + it.mainUrl }.size }
 
-    /** True when the extension list already matches what we downloaded before AND files exist. */
+    /** A signature alone never proves that the complete expected set is installed. */
     fun extensionsUpToDate(catalog: ApixCatalog): Boolean {
         val sig = catalog.extensions.filter { it.enabled }.joinToString("|") { it.url }.hashCode().toString()
-        val savedSig = prefs.getString(KEY_EXT_SIG, null)
-        val savedAt = prefs.getLong(KEY_EXT_AT, 0L)
-        val cachedOk = sig == savedSig && System.currentTimeMillis() - savedAt < EXT_TTL_MS
-        // If nothing is actually installed we must download again, no matter the signature.
-        return cachedOk && installedExtensionCount() > 0
+        if (prefs.getString(KEY_EXT_SIG, null) != sig ||
+            System.currentTimeMillis() - prefs.getLong(KEY_EXT_AT, 0L) >= EXT_TTL_MS) return false
+        val expected = prefs.getString("ext_expected_files", null) ?: return false
+        val paths = JSONArray(expected)
+        return paths.length() > 0 && (0 until paths.length()).all {
+            val file = java.io.File(paths.optString(it))
+            RepositoryManager.validPluginFile(file, null, null) && PluginManager.isLoaded(file)
+        }
     }
 
-    /**
-     * Registers every repo from the worker, downloads missing plugins and loads them.
-     * @return the number of providers available after the sync.
-     */
-    @OptIn(InternalAPI::class)
-    suspend fun syncExtensions(activity: Activity, catalog: ApixCatalog, force: Boolean = false): Int =
-        extensionSyncMutex.withLock {
-        // Cheap: register whatever is already on disk first so we can tell if anything is loaded.
-        runCatching { PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(activity) }
-        // Cache is only trusted when it actually produced providers.
-        val skipDownload = !force && extensionsUpToDate(catalog) && loadedProviderCount() > 0
-        if (!skipDownload) {
-
-            catalog.extensions
-                .filter { it.enabled && it.url.isNotBlank() }
-                .forEach { extension ->
-                    runCatching {
-                        val parsedUrl = RepositoryManager.parseRepoUrl(extension.url) ?: extension.url
-                        RepositoryManager.addRepository(
-                            RepositoryData(name = extension.name.ifBlank { parsedUrl }, url = parsedUrl)
-                        )
-                    }.onFailure { Log.d(TAG, "repo ${extension.url} failed: ${it.message}") }
-                }
-            runCatching {
-                PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_downloadNotExistingPluginsAndLoad(
-                    activity, AutoDownloadMode.All,
-                )
-            }.onFailure { Log.d(TAG, "download plugins failed: ${it.message}") }
-            val sig = catalog.extensions.filter { it.enabled }
-                .joinToString("|") { it.url }.hashCode().toString()
-            prefs.edit()
-                .putString(KEY_EXT_SIG, sig)
-                .putLong(KEY_EXT_AT, System.currentTimeMillis())
-                .apply()
+    suspend fun syncExtensions(
+        activity: Activity, catalog: ApixCatalog, force: Boolean = false,
+        onProgress: suspend (com.lagradost.cloudstream3.plugins.ExtensionSyncReport, String) -> Unit = { _, _ -> },
+    ): com.lagradost.cloudstream3.plugins.ExtensionSyncReport = extensionSyncMutex.withLock {
+        for (extension in catalog.extensions.filter { it.enabled && it.url.isNotBlank() }) {
+            currentCoroutineContext().ensureActive()
+            val url = RepositoryManager.parseRepoUrl(extension.url) ?: extension.url
+            RepositoryManager.addRepository(RepositoryData(name = extension.name, url = url))
         }
-        // Always load what is already on disk (cheap, no network).
-        runCatching { PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(activity) }
-        runCatching { PluginManager.loadAllDownloadedPlugins(activity) }
-        loadedProviderCount()
+        // Re-read indexes to retry failures and check versions, but retain every verified good file.
+        val report = PluginManager.syncConfiguredPlugins(activity, onProgress)
+        if (report.complete) {
+            val sig = catalog.extensions.filter { it.enabled }.joinToString("|") { it.url }.hashCode().toString()
+            val paths = PluginManager.getPluginsOnline().map { it.filePath }
+                .filter { PluginManager.isLoaded(java.io.File(it)) }
+            prefs.edit().putString(KEY_EXT_SIG, sig).putLong(KEY_EXT_AT, System.currentTimeMillis())
+                .putString("ext_expected_files", JSONArray(paths).toString()).apply()
+        } else {
+            prefs.edit().remove(KEY_EXT_SIG).remove(KEY_EXT_AT).remove("ext_expected_files").apply()
+        }
+        report
+    }
+
+    private suspend fun <T> diagnosticAttempt(name: String, block: suspend () -> T): Result<T> = try {
+        currentCoroutineContext().ensureActive()
+        Result.success(block())
+    } catch (e: CancellationException) { throw e
+    } catch (e: Exception) {
+        com.lagradost.cloudstream3.plugins.ExtensionDiagnostics.failure("movie search", name, e)
+        Result.failure(e)
+    } catch (e: LinkageError) {
+        com.lagradost.cloudstream3.plugins.ExtensionDiagnostics.failure("movie provider linkage", name, e)
+        Result.failure(e)
+    }
+
+    /** Fixed worker pool, not one coroutine for every installed provider. */
+    private suspend fun searchProviders(providers: List<MainAPI>, block: suspend (MainAPI) -> Unit) = coroutineScope {
+        val next = java.util.concurrent.atomic.AtomicInteger(0)
+        List(minOf(3, providers.size)) {
+            async {
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val index = next.getAndIncrement()
+                    if (index >= providers.size) break
+                    block(providers[index])
+                }
+            }
+        }.awaitAll()
     }
 
     // ------------------------------------------------------------- playback
@@ -675,7 +693,7 @@ class ApixRepository(private val context: Context) {
         val tmdb = item.tmdbId.takeIf { it > 0 } ?: item.id.substringAfterLast('_').toIntOrNull() ?: 0
         if (tmdb > 0) {
             launch {
-                runCatching {
+                diagnosticAttempt("VixSrc") {
                     VixSrcResolver.resolve(
                         context, tmdb, item.kind == ApixKind.MOVIE, season, episode,
                         onLink = { link -> if (seenLinks.add(link.url)) onLink(link) },
@@ -685,7 +703,7 @@ class ApixRepository(private val context: Context) {
             }
         }
 
-        val all = APIHolder.allProviders.distinctBy { it.name + it.mainUrl }
+        val all = APIHolder.allProviders.withLock { APIHolder.allProviders.distinctBy { it.name + it.mainUrl }.toList() }
         val matching = all.filter { api -> api.supportedTypes.any { it in item.targetTypes() } }
         val providers = matching.ifEmpty { all }
         if (providers.isEmpty()) return@coroutineScope
@@ -702,7 +720,7 @@ class ApixRepository(private val context: Context) {
             // buffer per provider so we can emit best-quality-first instead of arrival order
             val buffer = Collections.synchronizedList(mutableListOf<ExtractorLink>())
             val subBuffer = Collections.synchronizedList(mutableListOf<SubtitleData>())
-            runCatching {
+            diagnosticAttempt(api.name) {
                 collectFromProvider(api, queries, searchItem, season, episode,
                     onLink = { link ->
                         if (link.url.isNotBlank() &&
@@ -725,10 +743,9 @@ class ApixRepository(private val context: Context) {
             onProgress("${done.incrementAndGet()}/$total مصدر — ${found.get()} سيرفر")
         }
 
-        // Every provider is searched concurrently; the best-ranked ones simply start first.
-        val fast = launch { ranked.take(FAST_LANE).amap { run(it) } }
-        val rest = launch { ranked.drop(FAST_LANE).amap { run(it) } }
-        fast.join(); rest.join()
+        searchProviders(ranked) { api ->
+            diagnosticAttempt(api.name) { withTimeoutOrNull(60_000L) { run(api) } }
+        }
         }
     }
 
@@ -780,7 +797,7 @@ class ApixRepository(private val context: Context) {
         val seenLinks = Collections.synchronizedSet(mutableSetOf<String>())
         val seenSubs = Collections.synchronizedSet(mutableSetOf<String>())
 
-        val all = APIHolder.allProviders.distinctBy { it.name + it.mainUrl }
+        val all = APIHolder.allProviders.withLock { APIHolder.allProviders.distinctBy { it.name + it.mainUrl }.toList() }
         val matching = all.filter { api -> api.supportedTypes.any { it in item.targetTypes() } }
         // Some providers declare no/odd types — fall back to every provider instead of failing.
         val providers = matching.ifEmpty { all }
@@ -803,8 +820,8 @@ class ApixRepository(private val context: Context) {
 
         val done = java.util.concurrent.atomic.AtomicInteger(0)
         val total = providers.size
-        providers.amap { api ->
-            runCatching {
+        searchProviders(providers) { api ->
+            diagnosticAttempt(api.name) {
                 collectFromProvider(api, queries, searchItem, season, episode,
                     onLink = { link ->
                         if (link.url.isNotBlank() && seenLinks.add(link.url)) {
@@ -890,7 +907,7 @@ class ApixRepository(private val context: Context) {
     ) {
         val raw = ArrayList<SearchResponse>()
         for (q in queries) {
-            val found = runCatching { withTimeoutOrNull(SEARCH_TIMEOUT) { api.search(q) } }.getOrNull()
+            val found = diagnosticAttempt(api.name) { withTimeoutOrNull(SEARCH_TIMEOUT) { api.search(q) } }.getOrNull()
             if (found != null) raw.addAll(found)
         }
         val distinctResults = raw.distinctBy { it.url }
@@ -908,12 +925,12 @@ class ApixRepository(private val context: Context) {
         val results = (matchingResults.ifEmpty { distinctResults.take(3) }).take(6)
 
         for (result in results) {
-            val loaded = runCatching { withTimeoutOrNull(LOAD_TIMEOUT) { api.load(result.url) } }
+            val loaded = diagnosticAttempt(api.name) { withTimeoutOrNull(LOAD_TIMEOUT) { api.load(result.url) } }
                 .getOrNull() ?: continue
             val candidates = playbackDataCandidates(loaded, season, episode).take(2)
             for (data in candidates) {
                 if (data.isBlank()) continue
-                runCatching {
+                diagnosticAttempt(api.name) {
                     withTimeoutOrNull(LINK_TIMEOUT) {
                         api.loadLinks(
                             data, false,

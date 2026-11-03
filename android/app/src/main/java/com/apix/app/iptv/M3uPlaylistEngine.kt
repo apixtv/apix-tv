@@ -3,166 +3,103 @@ package com.apix.app.iptv
 import android.content.Context
 import android.content.Intent
 import com.apix.app.ComposeActivity
+import com.apix.app.IptvCredStore
 import com.apix.app.StreamConfig
 import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.TimeUnit
-
-data class M3uItem(
-    val name: String,
-    val url: String,
-    val group: String = "عام",
-    val logo: String? = null,
-    val id: String? = null
-)
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 object M3uPlaylistEngine {
-
-    @Volatile
-    var items: List<M3uItem> = emptyList()
+    private val client = OkHttpClient.Builder().followRedirects(true).followSslRedirects(true)
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
+        .callTimeout(40, TimeUnit.SECONDS).build()
+    private val storeLock = Any()
+    private val gson = Gson()
+    @Volatile var items: List<M3uItem> = emptyList()
+        private set
+    @Volatile var playlistTitle: String = "قائمتي"
         private set
 
-    @Volatile
-    var playlistTitle: String = "قائمتي"
-        private set
-
-    private val DIGITS_SHORTCUT_REGEX = Regex("""^\d{4,8}$""")
-    private val EXTINF_REGEX = Regex("""#EXTINF:[-0-9\.]*(?:\s+([^,]+))?,(.*)""")
-    private val TVG_ID_REGEX = Regex("""tvg-id="([^"]*)"""")
-    private val TVG_NAME_REGEX = Regex("""tvg-name="([^"]*)"""")
-    private val TVG_LOGO_REGEX = Regex("""tvg-logo="([^"]*)"""")
-    private val GROUP_TITLE_REGEX = Regex("""group-title="([^"]*)"""")
-    private val CHANNEL_NAME_REGEX = Regex(""",(.+)$""")
-
-    /** Normalizes user input (code or URL) into a fetchable URL */
     fun normalizeUrl(input: String): String {
-        val trimmed = input.trim()
-        // If pure digits, treat as fgcode.org shortcut
-        if (trimmed.matches(DIGITS_SHORTCUT_REGEX)) {
-            return "http://fgcode.org/" + trimmed
-        }
-        if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
-            return "http://" + trimmed
-        }
-        return trimmed
+        val value = input.trim()
+        require(value.isNotBlank()) { "أدخل الرابط أو الكود" }
+        if (value.matches(Regex("^\\d{4,8}$"))) return "http://fgcode.org/$value"
+        return if (value.startsWith("http://", true) || value.startsWith("https://", true)) value else "http://$value"
     }
 
-    private fun createClient(): OkHttpClient {
-        return OkHttpClient.Builder()
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .build()
+    fun parseM3u(content: String): List<M3uItem> = M3uParser.parse(content)
+
+    private suspend fun fetch(url: String): String = suspendCancellableCoroutine { continuation ->
+        val call = client.newCall(Request.Builder().url(url)
+            .header("User-Agent", "APiX/2026").build())
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (continuation.isActive) continuation.resumeWithException(IOException("تعذر الاتصال بمزود القائمة"))
+            }
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
+                    try {
+                        check(it.isSuccessful) { "HTTP ${it.code}: تعذر جلب القائمة" }
+                        val text = it.body?.string() ?: throw IOException("محتوى القائمة فارغ")
+                        if (continuation.isActive) continuation.resume(text)
+                    } catch (e: Exception) {
+                        if (continuation.isActive) continuation.resumeWithException(e)
+                    }
+                }
+            }
+        })
     }
 
-    /** Fetches and parses playlist asynchronously */
     suspend fun loadPlaylist(context: Context, title: String, inputUrlOrCode: String): Result<List<M3uItem>> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val url = normalizeUrl(inputUrlOrCode)
-                val client = createClient()
-                val request = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) APiX/2026")
-                    .build()
-
-                val response = client.newCall(request).execute()
-                if (!response.isSuccessful) {
-                    throw Exception("HTTP " + response.code + ": تعذر الاتصال بمزود القائمة")
+                val parsed = parseM3u(fetch(url))
+                require(parsed.isNotEmpty()) { "لم يتم العثور على قنوات صالحة في القائمة" }
+                val playlist = M3uPlaylist(M3uLiveSource.identity(url), title.trim().ifBlank { "قائمة M3U" }, parsed)
+                synchronized(storeLock) {
+                    val saved = readPlaylists(context).filterNot { it.key == playlist.key } + playlist
+                    val encrypted = IptvCredStore.encrypt(gson.toJson(saved))
+                    // The legacy helper falls back to plaintext; refuse that fallback for playlists.
+                    check(encrypted.startsWith("v1:")) { "تعذر حفظ القائمة بأمان" }
+                    check(context.getSharedPreferences("m3u_prefs", Context.MODE_PRIVATE).edit()
+                        .putString("playlists", encrypted).commit()) { "تعذر حفظ القائمة" }
+                    items = parsed
+                    playlistTitle = playlist.title
                 }
-
-                val body = response.body?.string() ?: throw Exception("محتوى القائمة فارغ")
-                val parsed = parseM3u(body)
-                if (parsed.isEmpty()) {
-                    throw Exception("لم يتم العثور على قنوات صالحة في الرابط")
-                }
-
-                items = parsed
-                playlistTitle = if (title.isNotBlank()) title else "قائمة M3U"
-                parsed
+                Result.success(parsed)
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                Result.failure(IllegalStateException(when {
+                    e.message?.startsWith("HTTP ") == true -> e.message
+                    e.message in listOf("لم يتم العثور على قنوات صالحة في القائمة", "تعذر حفظ القائمة بأمان", "تعذر حفظ القائمة") -> e.message
+                    else -> "تعذر تحميل القائمة؛ تحقق من الرابط أو الكود والاتصال"
+                }))
             }
         }
 
-    /** Parses M3U / EXTINF text into M3uItem models */
-    fun parseM3u(content: String): List<M3uItem> {
-        val result = mutableListOf<M3uItem>()
-        val lines = content.lines()
-
-        var currentName = ""
-        var currentGroup = "عام"
-        var currentLogo: String? = null
-        var currentId: String? = null
-
-        for (line in lines) {
-            val trimmed = line.trim()
-            if (trimmed.isEmpty()) continue
-
-            if (trimmed.startsWith("#EXTINF", ignoreCase = true)) {
-                val groupMatch = GROUP_TITLE_REGEX.find(trimmed)
-                currentGroup = groupMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "عام"
-
-                val logoMatch = TVG_LOGO_REGEX.find(trimmed)
-                currentLogo = logoMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
-
-                val idMatch = TVG_ID_REGEX.find(trimmed)
-                currentId = idMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
-
-                val nameMatch = CHANNEL_NAME_REGEX.find(trimmed)
-                val rawName = nameMatch?.groupValues?.getOrNull(1)?.trim()
-                if (!rawName.isNullOrEmpty()) {
-                    currentName = rawName
-                } else {
-                    val tvgNameMatch = TVG_NAME_REGEX.find(trimmed)
-                    currentName = tvgNameMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() } ?: "قناة"
-                }
-            } else if (!trimmed.startsWith("#")) {
-                if (currentName.isNotEmpty()) {
-                    result.add(
-                        M3uItem(
-                            name = currentName,
-                            url = trimmed,
-                            group = currentGroup,
-                            logo = currentLogo,
-                            id = currentId
-                        )
-                    )
-                    currentName = ""
-                    currentGroup = "عام"
-                    currentLogo = null
-                    currentId = null
-                }
-            }
-        }
-        return result
-    }
-
-    /** Synchronous helper for Java callers */
-    @JvmStatic
-    fun loadPlaylistBlocking(context: Context, title: String, inputUrlOrCode: String): Boolean {
-        return try {
-            val url = normalizeUrl(inputUrlOrCode)
-            val client = createClient()
-            val request = Request.Builder()
-                .url(url)
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) APiX/2026")
-                .build()
-
-            val response = client.newCall(request).execute()
-            if (!response.isSuccessful) return false
-            val body = response.body?.string() ?: return false
-            val parsed = parseM3u(body)
-            if (parsed.isEmpty()) return false
-
-            items = parsed
-            playlistTitle = if (title.isNotBlank()) title else "قائمة M3U"
-            true
-        } catch (_: Throwable) {
-            false
-        }
+    fun readPlaylists(context: Context): List<M3uPlaylist> = synchronized(storeLock) {
+        val encrypted = context.getSharedPreferences("m3u_prefs", Context.MODE_PRIVATE).getString("playlists", null)
+            ?: return@synchronized emptyList()
+        if (!encrypted.startsWith("v1:")) return@synchronized emptyList()
+        try {
+            val text = IptvCredStore.decrypt(encrypted)
+            val type = object : TypeToken<List<M3uPlaylist>>() {}.type
+            gson.fromJson<List<M3uPlaylist>>(text, type) ?: emptyList()
+        } catch (_: Exception) { emptyList() }
     }
 
     fun playItem(context: Context, item: M3uItem) {
@@ -170,12 +107,9 @@ object M3uPlaylistEngine {
             url = item.url
             title = item.name
             actionType = "native"
+            customHeaders = item.headers
         }
-        val json = Gson().toJson(config)
-        val intent = Intent(context, ComposeActivity::class.java).apply {
-            putExtra("streamConfig", json)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
+        context.startActivity(Intent(context, ComposeActivity::class.java)
+            .putExtra("streamConfig", gson.toJson(config)))
     }
 }
