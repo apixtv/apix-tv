@@ -629,7 +629,11 @@ fun AppNavigation(
                     channels = channels,
                     isSettings = isSettings,
                     isDarkMode = isDarkMode,
-                    onToggleDarkMode = onToggleDarkMode
+                    onToggleDarkMode = onToggleDarkMode,
+                    onSourceSelected = viewModel::selectLiveSource,
+                    onImportPlaylist = viewModel::importPlaylist,
+                    onCancelImport = viewModel::cancelPlaylistImport,
+                    initialImportDialog = activity?.intent?.getBooleanExtra("import_m3u", false) == true,
                 )
             }
             is Screen.SubChannels -> {
