@@ -142,6 +142,8 @@ data class ApixUiState(
     val detailLoading: Boolean = false,
     /** How many providers were registered by the downloaded extensions. */
     val providerCount: Int = 0,
+    val extensionsSyncing: Boolean = false,
+    val extensionReport: com.lagradost.cloudstream3.plugins.ExtensionSyncReport = com.lagradost.cloudstream3.plugins.ExtensionSyncReport(),
     /** Dedicated search screen state. */
     val searchQuery: String = "",
     val searchResults: List<ApixItem> = emptyList(),

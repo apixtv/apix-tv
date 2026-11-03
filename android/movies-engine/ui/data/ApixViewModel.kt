@@ -53,54 +53,49 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Ensures extension providers are registered before playback searches them. */
-    suspend fun ensureExtensionsLoaded(activity: Activity): Int {
-        val catalog = state.value.catalog
-        val count = withContext(Dispatchers.IO) { repo.syncExtensions(activity, catalog) }
-        state.value = state.value.copy(
-            providerCount = count,
-            workerStatus = "تم تحميل $count مصدر من الإضافات",
-            bootLabel = if (count > 0) "الإضافات جاهزة" else "لم يتم تحميل مصادر من الإضافات",
-            bootProgress = 1f,
-            booting = false,
-        )
-        return count
+    private var extensionJob: kotlinx.coroutines.Job? = null
+
+    private suspend fun performSync(activity: Activity, force: Boolean): Int {
+        state.value = state.value.copy(extensionsSyncing = true, booting = true, bootLabel = "فحص الإضافات")
+        try {
+            val report = withContext(Dispatchers.IO) {
+                repo.syncExtensions(activity, state.value.catalog, force) { progress, label ->
+                    withContext(Dispatchers.Main) {
+                        state.value = state.value.copy(extensionReport = progress, bootLabel = label,
+                            bootProgress = if (progress.expectedPlugins > 0)
+                                (progress.outcomes.size.toFloat() / progress.expectedPlugins).coerceIn(0f, 1f) else 0f)
+                    }
+                }
+            }
+            state.value = state.value.copy(extensionReport = report, providerCount = report.providerCount,
+                workerStatus = "إضافات جاهزة: ${report.loadedCount} • مصادر بحث: ${report.providerCount}",
+                bootLabel = if (report.complete) "اكتملت المزامنة" else "مزامنة جزئية؛ راجع نتائج الإضافات",
+                bootProgress = 1f)
+            return report.providerCount
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            state.value = state.value.copy(bootLabel = "أُلغيت المزامنة؛ حُفظت الإضافات المكتملة")
+            throw e
+        } catch (e: Exception) {
+            com.lagradost.cloudstream3.plugins.ExtensionDiagnostics.failure("sync", "configured repositories", e)
+            state.value = state.value.copy(bootLabel = "تعذر إكمال المزامنة؛ أعد المحاولة")
+            return repo.loadedProviderCount()
+        } finally {
+            state.value = state.value.copy(extensionsSyncing = false, booting = false)
+        }
     }
 
-    /**
-     * Loads extensions. When the same extension list was already downloaded recently this only
-     * re-registers the plugins already on disk — no re-download on every app open.
-     */
-    fun syncExtensions(activity: Activity, force: Boolean = false) {
-        val catalog = state.value.catalog
-        if (catalog.extensions.none { it.enabled }) {
-            state.value = state.value.copy(booting = false, bootProgress = 1f, bootLabel = "لا توجد إضافات")
-            return
-        }
-        val cached = repo.extensionsUpToDate(catalog) && !force
-        viewModelScope.launch {
-            state.value = state.value.copy(
-                booting = true,
-                bootLabel = if (cached) "تحميل الاضافات المخزنة" else "تنزيل الاضافات (${catalog.extensions.size})",
-                bootProgress = 0.95f,
-            )
-            runCatching {
-                withContext(Dispatchers.IO) { repo.syncExtensions(activity, catalog, force) }
-            }.onSuccess { count ->
-                state.value = state.value.copy(
-                    providerCount = count,
-                    workerStatus = "تم تحميل $count مصدر من الإضافات",
-                    bootLabel = "تم تحميل $count إضافة/مصدر",
-                    bootProgress = 1f, booting = false,
-                )
-            }.onFailure { err ->
-                state.value = state.value.copy(
-                    workerStatus = "الإضافات: ${err.message}",
-                    bootLabel = "فشل تحميل الاضافات", bootProgress = 1f, booting = false,
-                )
-            }
-        }
+    suspend fun ensureExtensionsLoaded(activity: Activity): Int {
+        extensionJob?.takeIf { it.isActive }?.join()
+        if (repo.loadedProviderCount() > 0) return repo.loadedProviderCount()
+        return performSync(activity, false)
     }
+
+    fun syncExtensions(activity: Activity, force: Boolean = false) {
+        if (extensionJob?.isActive == true) return
+        extensionJob = viewModelScope.launch { performSync(activity, force) }
+    }
+
+    fun cancelExtensionSync() { extensionJob?.cancel() }
 
     // ------------------------------------------------------------------ search
 
