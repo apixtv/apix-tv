@@ -18,15 +18,12 @@
 -classobfuscationdictionary dictionary.txt
 -packageobfuscationdictionary dictionary.txt
 
-# 2. SILENT KILLER: REMOVE ALL LOGS
+# 2. Strip verbose logs, retain warnings/errors and stack traces for diagnosis
 -assumenosideeffects class android.util.Log {
     public static boolean isLoggable(java.lang.String, int);
     public static int v(...);
     public static int i(...);
-    public static int w(...);
     public static int d(...);
-    public static int e(...);
-    public static java.lang.String getStackTraceString(java.lang.Throwable);
 }
 
 # 3. METADATA STRIPPING & EXCEPTIONS (STABILITY)
