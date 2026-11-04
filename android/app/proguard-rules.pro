@@ -218,3 +218,7 @@
 # Enums & Parcelables used reflectively
 -keepclassmembers enum * { public static **[] values(); public static ** valueOf(java.lang.String); }
 -keepclassmembers class * implements android.os.Parcelable { public static final ** CREATOR; }
+
+# Encrypted playlist persistence uses Gson reflection on these two local models.
+-keep,allowoptimization class com.apix.app.iptv.M3uItem { *; }
+-keep,allowoptimization class com.apix.app.iptv.M3uPlaylist { *; }
