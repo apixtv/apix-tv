@@ -82,14 +82,8 @@ data class SitePlugin(
 object RepositoryManager {
     const val ONLINE_PLUGINS_FOLDER = "Extensions"
     val PREBUILT_REPOSITORIES: Array<RepositoryData> by lazy {
-        val builtIns = arrayOf(
-            RepositoryData(name = "Abodabodd Arabic Repo", url = "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json"),
-            RepositoryData(name = "Abodabodd Arabic Builds", url = "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/builds/plugins.json"),
-            RepositoryData(name = "doGior Extensions", url = "https://raw.githubusercontent.com/doGior/doGiorsHadEnough/refs/heads/builds/repo.json"),
-            RepositoryData(name = "CloudStream Repos DB", url = "https://raw.githubusercontent.com/recloudstream/cs-repos/master/repos-db.json"),
-        )
         val configured = getKey<Array<RepositoryData>>("PREBUILT_REPOSITORIES") ?: emptyArray()
-        (builtIns + configured).distinctBy { convertRawGitUrl(it.url).trimEnd('/') }.toTypedArray()
+        configured.distinctBy { convertRawGitUrl(it.url).trimEnd('/') }.toTypedArray()
     }
 
     /** Returns a SHA-256 string of the file content.
@@ -244,7 +238,7 @@ object RepositoryManager {
         val parent = file.parentFile ?: return null
         parent.mkdirs()
         // Same filesystem for atomic replacement; leave the previous valid archive intact on failure.
-        val temp = File.createTempFile(file.name, ".tmp", parent)
+        val temp = File.createTempFile(file.name, ".part", parent)
         try {
             val response = app.get(convertRawGitUrl(pluginUrl)).okhttpResponse
             response.use {

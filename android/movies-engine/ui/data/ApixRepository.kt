@@ -239,22 +239,9 @@ class ApixRepository(private val context: Context) {
             ?: ApixCatalog(workerUrl = workerUrl)
         if (catalog.workerUrl.isBlank()) catalog = catalog.copy(workerUrl = workerUrl)
 
-        // Always retain built-in public repositories alongside user/worker repositories.
-        val builtInExtensions = DEFAULT_PLUGIN_REPOS.mapIndexed { index, url ->
-            ApixExtension(
-                name = when (index) {
-                    0 -> "Abodabodd Arabic Repo"
-                    1 -> "Abodabodd Arabic Builds"
-                    2 -> "doGior Extensions"
-                    else -> "CloudStream Repos DB"
-                },
-                url = url,
-                enabled = true,
-            )
-        }
+        // Only use repositories configured from the control panel.
         catalog = catalog.copy(
-            extensions = (catalog.extensions + builtInExtensions)
-                .distinctBy { it.url.trim().trimEnd('/') }
+            extensions = catalog.extensions.distinctBy { it.url.trim().trimEnd('/') }
         )
 
         val token = tmdbToken(catalog.tmdbToken.ifBlank { STATIC_TMDB_TOKEN })
@@ -643,7 +630,7 @@ class ApixRepository(private val context: Context) {
     /** Fixed worker pool, not one coroutine for every installed provider. */
     private suspend fun searchProviders(providers: List<MainAPI>, block: suspend (MainAPI) -> Unit) = coroutineScope {
         val next = java.util.concurrent.atomic.AtomicInteger(0)
-        List(minOf(3, providers.size)) {
+        List(minOf(2, providers.size)) {
             async {
                 while (true) {
                     currentCoroutineContext().ensureActive()
@@ -708,7 +695,7 @@ class ApixRepository(private val context: Context) {
         val providers = matching.ifEmpty { all }
         if (providers.isEmpty()) return@coroutineScope
 
-        val ranked = providers.sortedByDescending { ApixLinkPolicy.providerScore(context, it.name) }
+        val ranked = providers.sortedByDescending { ApixLinkPolicy.providerScore(context, it.name) }.take(50)
         val searchItem = buildSearchItem(item)
         val queries = buildQueries(item, searchItem)
 

@@ -118,13 +118,14 @@ public final class DeviceIntegrity {
      * Returns "PROXY:host:port", "VPN" or null. Purely local, no native code,
      * so it works even after the app data is restored on a new install.
      */
-    public static String networkDanger(Context ctx) {
+    public static String getProxyInfo(Context ctx) {
+        if (ctx == null) return null;
         try {
             String host = System.getProperty("http.proxyHost");
             String port = System.getProperty("http.proxyPort");
             if (host != null && !host.trim().isEmpty()
                     && port != null && !"-1".equals(port.trim()) && !"0".equals(port.trim())) {
-                return "PROXY:" + host + ":" + port;
+                return host.trim() + ":" + port.trim();
             }
         } catch (Throwable ignored) {}
         try {
@@ -133,13 +134,31 @@ public final class DeviceIntegrity {
             if (cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 android.net.Network active = cm.getActiveNetwork();
                 if (active != null) {
-                    android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(active);
-                    if (caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) {
-                        return "VPN";
+                    android.net.LinkProperties link = cm.getLinkProperties(active);
+                    if (link != null) {
+                        android.net.ProxyInfo proxy = link.getHttpProxy();
+                        if (proxy != null && proxy.getHost() != null && !proxy.getHost().trim().isEmpty() && proxy.getPort() > 0) {
+                            return proxy.getHost().trim() + ":" + proxy.getPort();
+                        }
                     }
                 }
             }
         } catch (Throwable ignored) {}
+        return null;
+    }
+
+    public static boolean isProxyActive(Context ctx) {
+        return getProxyInfo(ctx) != null;
+    }
+
+    public static String networkDanger(Context ctx) {
+        String proxy = getProxyInfo(ctx);
+        if (proxy != null) {
+            return "PROXY:" + proxy;
+        }
+        if (isVpnActive(ctx)) {
+            return "VPN";
+        }
         return null;
     }
 

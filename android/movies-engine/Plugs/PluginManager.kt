@@ -299,9 +299,13 @@ object PluginManager {
             }
             if (download != ExtensionDownloadState.FAILED) {
                 if (!cached && isLoaded(file)) unloadPlugin(file.absolutePath)
-                loaded = loadPlugin(activity, file, PluginData(site.internalName, site.url, true,
-                    file.absolutePath, site.version))
-                if (!loaded) reason = loadFailure(file)
+                val pluginData = PluginData(site.internalName, site.url, true, file.absolutePath, site.version)
+                loaded = loadPlugin(activity, file, pluginData)
+                if (loaded) {
+                    setPluginData(pluginData)
+                } else {
+                    reason = loadFailure(file)
+                }
             }
             outcomes.add(ExtensionOutcome(repoLabel, name, download,
                 if (loaded) ExtensionLoadState.LOADED else if (download == ExtensionDownloadState.FAILED)

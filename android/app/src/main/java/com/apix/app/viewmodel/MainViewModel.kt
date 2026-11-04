@@ -42,8 +42,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectLiveSource(id: String) {
+        val previous = _uiState.value.liveSourceId
         _uiState.update { it.copy(liveSourceId = id) }
+        runCatching {
+            getApplication<Application>().getSharedPreferences("m3u_prefs", Context.MODE_PRIVATE)
+                .edit().putString("active_live_source_id", id).apply()
+        }
         applyLiveSource(true)
+        if (id == "app" && previous != "app" && originalCategories.isEmpty()) {
+            loadData()
+        }
     }
 
     fun importPlaylist(title: String, input: String) {
@@ -83,9 +91,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         viewModelScope.launch {
             playlists = withContext(Dispatchers.IO) { M3uPlaylistEngine.readPlaylists(getApplication()) }
+            val savedSourceId = runCatching {
+                getApplication<Application>().getSharedPreferences("m3u_prefs", Context.MODE_PRIVATE)
+                    .getString("active_live_source_id", "app") ?: "app"
+            }.getOrDefault("app")
+            val validSourceId = if (savedSourceId == "app" || playlists.any { it.key == savedSourceId }) savedSourceId else "app"
+            _uiState.update { it.copy(liveSourceId = validSourceId) }
             applyLiveSource()
+            if (validSourceId == "app") {
+                loadData()
+            } else {
+                _uiState.update { it.copy(isLoading = false, error = null) }
+            }
         }
-        loadData()
     }
 
     override fun onCleared() {

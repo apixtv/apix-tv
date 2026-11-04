@@ -33,7 +33,7 @@ public class GateActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        com.apix.app.util.DisplayRefreshRateHelper.unlockMaxRefreshRate(this);
+        com.apix.app.util.DisplayRefreshRateHelper.resetToSystemDefault(this);
         setContentView(R.layout.activity_gate);
 
         nameField = findViewById(R.id.gate_name);

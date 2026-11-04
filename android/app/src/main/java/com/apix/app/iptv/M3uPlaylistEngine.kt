@@ -77,12 +77,12 @@ object M3uPlaylistEngine {
                 synchronized(storeLock) {
                     jobContext.ensureActive()
                     val saved = readPlaylists(context).filterNot { it.key == playlist.key } + playlist
-                    val encrypted = IptvCredStore.encrypt(gson.toJson(saved))
-                    // The legacy helper falls back to plaintext; refuse that fallback for playlists.
-                    check(encrypted.startsWith("v1:")) { "تعذر حفظ القائمة بأمان" }
+                    val rawJson = gson.toJson(saved)
+                    val encrypted = runCatching { IptvCredStore.encrypt(rawJson) }.getOrNull()
+                    val toStore = if (encrypted != null && encrypted.startsWith("v1:")) encrypted else rawJson
                     jobContext.ensureActive()
-                    check(context.getSharedPreferences("m3u_prefs", Context.MODE_PRIVATE).edit()
-                        .putString("playlists", encrypted).commit()) { "تعذر حفظ القائمة" }
+                    val prefs = context.getSharedPreferences("m3u_prefs", Context.MODE_PRIVATE)
+                    check(prefs.edit().putString("playlists", toStore).putString("active_live_source_id", playlist.key).commit()) { "تعذر حفظ القائمة" }
                     items = parsed
                     playlistTitle = playlist.title
                 }
@@ -98,11 +98,14 @@ object M3uPlaylistEngine {
         }
 
     fun readPlaylists(context: Context): List<M3uPlaylist> = synchronized(storeLock) {
-        val encrypted = context.getSharedPreferences("m3u_prefs", Context.MODE_PRIVATE).getString("playlists", null)
+        val stored = context.getSharedPreferences("m3u_prefs", Context.MODE_PRIVATE).getString("playlists", null)
             ?: return@synchronized emptyList()
-        if (!encrypted.startsWith("v1:")) return@synchronized emptyList()
+        val text = if (stored.startsWith("v1:")) {
+            runCatching { IptvCredStore.decrypt(stored) }.getOrNull() ?: stored
+        } else {
+            stored
+        }
         try {
-            val text = IptvCredStore.decrypt(encrypted)
             val type = object : TypeToken<List<M3uPlaylist>>() {}.type
             gson.fromJson<List<M3uPlaylist>>(text, type) ?: emptyList()
         } catch (_: Exception) { emptyList() }

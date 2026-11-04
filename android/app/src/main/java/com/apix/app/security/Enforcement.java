@@ -81,6 +81,10 @@ public final class Enforcement {
             if (files != null) {
                 for (File f : files.listFiles() != null ? files.listFiles() : new File[0]) {
                     String n = f.getName().toLowerCase();
+                    // Never delete downloaded plugins / extensions directory
+                    if (n.equals("extensions") || n.equals("plugins")) {
+                        continue;
+                    }
                     if (n.endsWith(".json") || n.contains("channel") || n.contains("cache") || n.contains("_sc_")) {
                         deleteRecursive(f);
                     }

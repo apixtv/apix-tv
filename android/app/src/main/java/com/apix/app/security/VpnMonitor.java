@@ -21,11 +21,12 @@ public final class VpnMonitor {
     private static ConnectivityManager.NetworkCallback callback;
     private static Context appCtx;
     private static volatile boolean checking;
+    private static int activeCount = 0;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Runnable POLL = new Runnable() {
         @Override public void run() {
             if (appCtx == null) return;
-            if (DeviceIntegrity.isVpnActive(appCtx)) evaluate();
+            if (DeviceIntegrity.isVpnActive(appCtx) || DeviceIntegrity.isProxyActive(appCtx)) evaluate();
             MAIN.postDelayed(this, 8000);
         }
     };
@@ -33,8 +34,13 @@ public final class VpnMonitor {
     private VpnMonitor() {}
 
     public static synchronized void start(Context ctx) {
-        if (callback != null || ctx == null) return;
+        if (ctx == null) return;
+        activeCount++;
         appCtx = ctx.getApplicationContext();
+        if (callback != null) {
+            if (DeviceIntegrity.isVpnActive(appCtx) || DeviceIntegrity.isProxyActive(appCtx)) evaluate();
+            return;
+        }
         try {
             ConnectivityManager cm = (ConnectivityManager) appCtx.getSystemService(Context.CONNECTIVITY_SERVICE);
             NetworkRequest req = new NetworkRequest.Builder()
@@ -48,10 +54,12 @@ public final class VpnMonitor {
         } catch (Throwable ignored) {}
         MAIN.removeCallbacks(POLL);
         MAIN.postDelayed(POLL, 3000);
-        if (DeviceIntegrity.isVpnActive(appCtx)) evaluate();
+        if (DeviceIntegrity.isVpnActive(appCtx) || DeviceIntegrity.isProxyActive(appCtx)) evaluate();
     }
 
     public static synchronized void stop() {
+        if (activeCount > 0) activeCount--;
+        if (activeCount > 0) return;
         MAIN.removeCallbacks(POLL);
         try {
             if (callback != null && appCtx != null) {
@@ -68,7 +76,9 @@ public final class VpnMonitor {
         checking = true;
         new Thread(() -> {
             try {
-                if (!DeviceIntegrity.isVpnActive(ctx)) return;
+                boolean vpnOn = DeviceIntegrity.isVpnActive(ctx);
+                boolean proxyOn = DeviceIntegrity.isProxyActive(ctx);
+                if (!vpnOn && !proxyOn) return;
                 HandshakeClient.Verdict v = HandshakeClient.handshake(
                         ctx, com.apix.app.Net.base(), com.apix.app.Net.anon(),
                         BuildConfig.VERSION_NAME, false);
