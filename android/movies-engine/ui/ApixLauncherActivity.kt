@@ -111,6 +111,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     var resolving by remember { mutableStateOf(false) }
     var resolveLabel by remember { mutableStateOf("") }
     var resolveTitle by remember { mutableStateOf("") }
+    var requestGeneration by remember { mutableStateOf(0) }
     var resolveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val notifications = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
@@ -134,7 +135,9 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     }
 
     fun startPlayback(item: ApixItem, season: Int?, episode: Int?) {
-        if (resolveJob?.isActive == true) resolveJob?.cancel()
+        requestGeneration++
+        val generation = requestGeneration
+        resolveJob?.cancel()
         resolving = true
         resolveLabel = "جاري جلب المصادر…"
         resolveTitle = item.title
@@ -151,6 +154,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         val progressKey = "${item.id}_s${season ?: 0}_e${episode ?: 0}"
 
         resolveJob = scope.launch {
+            val requestScope = this
             try {
                 val activity = context as? Activity
                 // Only block on the extension sync when nothing is loaded yet; otherwise searching
@@ -164,7 +168,8 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                     item, season, episode,
                     onLink = { link ->
                         links.add(link)
-                        scope.launch(Dispatchers.Main) {
+                        requestScope.launch(Dispatchers.Main) {
+                        if (generation != requestGeneration) return@launch
                         if (!launched && links.isNotEmpty()) {
                             launched = true
                             resolving = false
@@ -180,17 +185,21 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                         }
                     },
                     onSub = { sub -> subs.add(sub) },
-                    onProgress = { progress -> scope.launch(Dispatchers.Main) { resolveLabel = progress } },
+                    onProgress = { progress -> requestScope.launch(Dispatchers.Main) {
+                        if (generation == requestGeneration) resolveLabel = progress
+                    } },
                 )
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
                 com.lagradost.cloudstream3.plugins.ExtensionDiagnostics.failure("playback", item.title, e)
             }
+            if (generation != requestGeneration) return@launch
             resolving = false
             resolveLabel = ""
 
             if (!launched) {
                 if (links.isNotEmpty()) {
+                    launched = true
                     ApixUnifiedPlayback.launch(
                         context = context,
                         title = label,
@@ -219,7 +228,9 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
 
     BackHandler(enabled = true) {
         if (resolving) {
+            requestGeneration++
             resolveJob?.cancel()
+            vm.cancelExtensionSync()
             resolving = false
             resolveLabel = ""
             return@BackHandler
@@ -245,6 +256,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         else -> ApixTab.HOME
     }
     val onTab: (ApixTab) -> Unit = { tab ->
+        requestGeneration++
         resolveJob?.cancel()
         resolving = false
         replaceRoot(

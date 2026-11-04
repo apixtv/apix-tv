@@ -8,6 +8,8 @@ import com.apix.app.StreamConfig
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -68,13 +70,17 @@ object M3uPlaylistEngine {
             try {
                 val url = normalizeUrl(inputUrlOrCode)
                 val parsed = parseM3u(fetch(url))
+                currentCoroutineContext().ensureActive()
                 require(parsed.isNotEmpty()) { "لم يتم العثور على قنوات صالحة في القائمة" }
                 val playlist = M3uPlaylist(M3uLiveSource.identity(url), title.trim().ifBlank { "قائمة M3U" }, parsed)
+                val jobContext = currentCoroutineContext()
                 synchronized(storeLock) {
+                    jobContext.ensureActive()
                     val saved = readPlaylists(context).filterNot { it.key == playlist.key } + playlist
                     val encrypted = IptvCredStore.encrypt(gson.toJson(saved))
                     // The legacy helper falls back to plaintext; refuse that fallback for playlists.
                     check(encrypted.startsWith("v1:")) { "تعذر حفظ القائمة بأمان" }
+                    jobContext.ensureActive()
                     check(context.getSharedPreferences("m3u_prefs", Context.MODE_PRIVATE).edit()
                         .putString("playlists", encrypted).commit()) { "تعذر حفظ القائمة" }
                     items = parsed

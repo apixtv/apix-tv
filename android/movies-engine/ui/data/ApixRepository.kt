@@ -586,7 +586,7 @@ class ApixRepository(private val context: Context) {
 
     /** Number of extensions currently downloaded on disk. */
     fun installedExtensionCount(): Int =
-        runCatching { PluginManager.getPluginsOnline().size }.getOrDefault(0)
+        PluginManager.getPluginsOnline().count { RepositoryManager.validPluginFile(java.io.File(it.filePath), null, null) }
 
     /** Number of providers (sources) currently registered by loaded extensions. */
     fun loadedProviderCount(): Int =
@@ -681,7 +681,7 @@ class ApixRepository(private val context: Context) {
         // IPTV mode: only the IPTV server's VOD library is used — no app/extension servers.
         if (com.lagradost.cloudstream3.apix.iptv.IptvAccount.isActive(context)) {
             onProgress("البحث في مكتبة IPTV…")
-            val n = runCatching { resolveFromIptv(item, season, episode, onLink) }.getOrDefault(0)
+            val n = diagnosticAttempt("IPTV") { resolveFromIptv(item, season, episode, onLink) }.getOrDefault(0)
             onProgress(if (n > 0) "IPTV — $n سيرفر" else "غير متوفر على سيرفر IPTV")
             return
         }
@@ -790,7 +790,7 @@ class ApixRepository(private val context: Context) {
         val links = Collections.synchronizedList(mutableListOf<ExtractorLink>())
         val subs = Collections.synchronizedList(mutableListOf<SubtitleData>())
         if (com.lagradost.cloudstream3.apix.iptv.IptvAccount.isActive(context)) {
-            runCatching { resolveFromIptv(item, season, episode) { links.add(it) } }
+            diagnosticAttempt("IPTV") { resolveFromIptv(item, season, episode) { links.add(it) } }
             onProgress("IPTV — ${links.size} سيرفر")
             return ApixPlayback(links.toList(), emptyList())
         }
