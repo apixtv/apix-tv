@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 
 class ApixViewModel(app: Application) : AndroidViewModel(app) {
@@ -53,7 +54,13 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private var extensionJob: kotlinx.coroutines.Job? = null
+    private var extensionJob: kotlinx.coroutines.Deferred<Int>? = null
+
+    private fun startExtensionSync(activity: Activity, force: Boolean): kotlinx.coroutines.Deferred<Int> {
+        val running = extensionJob
+        if (running != null && running.isActive) return running
+        return viewModelScope.async { performSync(activity, force) }.also { extensionJob = it }
+    }
 
     private suspend fun performSync(activity: Activity, force: Boolean): Int {
         state.value = state.value.copy(extensionsSyncing = true, booting = true, bootLabel = "فحص الإضافات")
@@ -85,14 +92,14 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun ensureExtensionsLoaded(activity: Activity): Int {
-        extensionJob?.takeIf { it.isActive }?.join()
+        val running = extensionJob
+        if (running != null && running.isActive) return running.await()
         if (repo.loadedProviderCount() > 0) return repo.loadedProviderCount()
-        return performSync(activity, false)
+        return startExtensionSync(activity, false).await()
     }
 
     fun syncExtensions(activity: Activity, force: Boolean = false) {
-        if (extensionJob?.isActive == true) return
-        extensionJob = viewModelScope.launch { performSync(activity, force) }
+        startExtensionSync(activity, force)
     }
 
     fun cancelExtensionSync() { extensionJob?.cancel() }
