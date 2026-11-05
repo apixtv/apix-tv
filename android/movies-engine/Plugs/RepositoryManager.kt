@@ -227,7 +227,7 @@ object RepositoryManager {
             val cleanExpected = expectedHash.trim().removePrefix("sha256-").removePrefix("SHA256-")
             val cleanActual = actual.trim().removePrefix("sha256-").removePrefix("SHA256-")
             if (!cleanActual.equals(cleanExpected, ignoreCase = true)) {
-                com.lagradost.api.Log.w(TAG, "Plugin hash mismatch for ${file.name}: expected $cleanExpected, got $cleanActual")
+                com.lagradost.api.Log.w("RepoManager", "Plugin hash mismatch for ${file.name}: expected $cleanExpected, got $cleanActual")
             }
         }
         true
