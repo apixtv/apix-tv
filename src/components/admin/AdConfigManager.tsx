@@ -7,19 +7,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
-import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Trash2, Plus, Gift, Video, Globe, Info } from 'lucide-react';
+import { Trash2, Plus, Video, Globe } from 'lucide-react';
 import { toast } from 'sonner';
-
-interface AdConfig {
-  adProvider?: 'applovin';
-  rewardedAdUnitId?: string;
-  admobRewardedId?: string;
-  adsEnabled?: boolean;
-  gateMode?: 'app_open_once' | 'unlock_channel';
-  forceExternal?: boolean;
-}
 
 interface LocalAdsConfig {
   trigger?: 'off' | 'app_open' | 'on_channel' | 'both';
@@ -60,7 +50,6 @@ const forcedCountSchema = z.coerce.number().int().min(1).max(10);
 
 
 const AdConfigManager: React.FC = () => {
-  const [adConfig, setAdConfig] = useState<AdConfig>({});
   const [saving, setSaving] = useState(false);
   const [customAds, setCustomAds] = useState<CustomAdRow[]>([]);
   const [loadingAds, setLoadingAds] = useState(true);
@@ -76,15 +65,13 @@ const AdConfigManager: React.FC = () => {
 
   useEffect(() => {
     (async () => {
-      const [configRes, countRes, adsRes, localRes, chanRes, webRes] = await Promise.all([
-        supabase.from('system_settings').select('value').eq('key', 'adConfig').maybeSingle(),
+      const [countRes, adsRes, localRes, chanRes, webRes] = await Promise.all([
         supabase.from('system_settings').select('value').eq('key', 'forced_custom_ads_count').maybeSingle(),
         supabase.from('custom_ads').select('*').order('sort_order').order('created_at'),
         supabase.from('system_settings').select('value').eq('key', 'local_ads_config').maybeSingle(),
         supabase.from('channels').select('id,name').order('sort_order'),
         supabase.from('system_settings').select('value').eq('key', 'web_ads_config').maybeSingle(),
       ]);
-      if (configRes.data?.value) setAdConfig(configRes.data.value as AdConfig);
       if (countRes.data?.value != null) setForcedAdsCount(String(countRes.data.value));
       if (localRes.data?.value) setLocalAds(localRes.data.value as LocalAdsConfig);
       if (chanRes.data) setAllChannels(chanRes.data);
@@ -94,16 +81,6 @@ const AdConfigManager: React.FC = () => {
     })();
   }, []);
 
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      await adminDb.upsert('system_settings', { key: 'adConfig', value: adConfig, description: 'Ad Configuration' });
-      toast.success('تم حفظ إعدادات إعلانات المكافأة');
-    } catch {
-      toast.error('فشل حفظ إعدادات الإعلانات');
-    }
-    setSaving(false);
-  };
 
   const saveLocalAdsConfig = async () => {
     setSavingLocal(true);
@@ -262,61 +239,6 @@ const AdConfigManager: React.FC = () => {
         </CardContent>
       </Card>
 
-      {/* CARD 1: Ad Network (Rewarded) */}
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="text-lg font-bold text-foreground flex items-center gap-2">
-            <Gift className="w-5 h-5 text-primary" />شبكة الإعلانات الخارجية
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="rounded-lg border border-primary/30 bg-primary/10 p-3 flex items-start gap-3">
-            <Info className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-            <div className="text-xs space-y-1 text-foreground">
-              <p className="font-semibold">تم إلغاء AdMob بالكامل من التطبيق</p>
-              <p className="text-muted-foreground">
-                لتقليل حجم التطبيق بأكثر من 35MB وضمان استقرار البناء، تم حذف AdMob. يرجى استخدام <strong>نظام إعلانات الويب (CPM)</strong> في الأعلى أو <strong>الإعلانات المحلية المتسلسلة</strong> أدناه لإدارة إعلاناتك بكل مرونة.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center justify-between">
-            <Label>تفعيل شبكة إعلانات خارجية بديلة (AppLovin MAX)</Label>
-            <Switch checked={adConfig.adsEnabled || false} onCheckedChange={(checked) => setAdConfig(prev => ({ ...prev, adsEnabled: checked }))} />
-          </div>
-          <Separator />
-          <div className="space-y-2">
-            <Label>الشبكة المدعومة</Label>
-            <Select value="applovin" disabled>
-              <SelectTrigger className="bg-secondary border-border"><SelectValue placeholder="AppLovin MAX Rewarded" /></SelectTrigger>
-              <SelectContent className="bg-card border-border">
-                <SelectItem value="applovin">AppLovin MAX Rewarded</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>طريقة التشغيل</Label>
-            <Select value={adConfig.gateMode ?? 'app_open_once'} onValueChange={(value: 'app_open_once' | 'unlock_channel') => setAdConfig(prev => ({ ...prev, gateMode: value }))}>
-              <SelectTrigger className="bg-secondary border-border"><SelectValue /></SelectTrigger>
-              <SelectContent className="bg-card border-border">
-                <SelectItem value="app_open_once">مرة واحدة عند فتح التطبيق</SelectItem>
-                <SelectItem value="unlock_channel">عند فتح قناة أو قسم مقفل</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2">
-            <Label>AppLovin Ad Unit ID</Label>
-            <Input value={adConfig.rewardedAdUnitId || ''} onChange={(e) => setAdConfig(prev => ({ ...prev, rewardedAdUnitId: e.target.value.trim() }))} placeholder="MAX_AD_UNIT_ID" className="bg-secondary border-border font-mono text-sm" dir="ltr" />
-          </div>
-          <div className="flex items-center justify-between rounded-lg border border-border bg-secondary/30 p-3">
-            <div>
-              <Label className="cursor-pointer">إجبارية على الروابط الخارجية</Label>
-              <p className="text-xs text-muted-foreground mt-1">يفرض إعلان شبكة قبل تشغيل أي رابط خارجي مشفّر.</p>
-            </div>
-            <Switch checked={adConfig.forceExternal || false} onCheckedChange={(v) => setAdConfig(prev => ({ ...prev, forceExternal: v }))} />
-          </div>
-          <Button onClick={handleSave} disabled={saving} className="w-full bg-primary text-primary-foreground">{saving ? 'جارٍ الحفظ...' : 'حفظ إعدادات الشبكة'}</Button>
-        </CardContent>
-      </Card>
 
 
 
