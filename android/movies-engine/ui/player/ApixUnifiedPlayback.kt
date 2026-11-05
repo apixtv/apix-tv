@@ -174,10 +174,10 @@ object ApixUnifiedPlayback {
 
         // top level headers = the ones of the initially selected source
         JSONObject().apply {
-            first.userAgent?.let { put("User-Agent", it) }
-            first.referer?.let { put("Referer", it) }
-            first.headers["Cookie"]?.let { put("Cookie", it) }
-            first.headers["Origin"]?.let { put("Origin", it) }
+            firstWithVariant.userAgent?.let { put("User-Agent", it) }
+            firstWithVariant.referer?.let { put("Referer", it) }
+            firstWithVariant.headers["Cookie"]?.let { put("Cookie", it) }
+            firstWithVariant.headers["Origin"]?.let { put("Origin", it) }
             if (length() > 0) root.put("headers", this)
         }
         if (firstVariant.headers.isNotEmpty()) {

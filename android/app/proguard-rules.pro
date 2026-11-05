@@ -31,7 +31,6 @@
 -keepattributes Exceptions,Signature,*Annotation*,InnerClasses,EnclosingMethod
 
 # 4. GOOGLE ADS (STRICT MINIMUM)
--keep class com.google.android.gms.ads.MobileAds { *; }
 -dontwarn com.google.android.gms.**
 
 # 5. MEDIA3 / EXOPLAYER (TIGHTENED)

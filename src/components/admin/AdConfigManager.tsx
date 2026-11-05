@@ -9,11 +9,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Trash2, Plus, Gift, Video, KeyRound, Globe } from 'lucide-react';
+import { Trash2, Plus, Gift, Video, Globe, Info } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface AdConfig {
-  adProvider?: 'admob' | 'applovin';
+  adProvider?: 'applovin';
   rewardedAdUnitId?: string;
   admobRewardedId?: string;
   adsEnabled?: boolean;
@@ -57,7 +57,7 @@ const adSchema = z.object({
 });
 
 const forcedCountSchema = z.coerce.number().int().min(1).max(10);
-const appIdSchema = z.string().trim().regex(/^ca-app-pub-\d{16}~\d{10}$/, 'صيغة AdMob App ID غير صحيحة');
+
 
 const AdConfigManager: React.FC = () => {
   const [adConfig, setAdConfig] = useState<AdConfig>({});
@@ -68,36 +68,26 @@ const AdConfigManager: React.FC = () => {
   const [forcedAdsCount, setForcedAdsCount] = useState('1');
   const [savingForced, setSavingForced] = useState(false);
   const [newAd, setNewAd] = useState({ name: '', videoUrl: '' });
-  const [admobAppId, setAdmobAppId] = useState('');
-  const [savingAppId, setSavingAppId] = useState(false);
   const [localAds, setLocalAds] = useState<LocalAdsConfig>({ trigger: 'app_open', channelIds: [] });
   const [savingLocal, setSavingLocal] = useState(false);
   const [allChannels, setAllChannels] = useState<{ id: string; name: string }[]>([]);
-  const [ghToken, setGhToken] = useState('');
-  const [ghRepo, setGhRepo] = useState('');
   const [webAds, setWebAds] = useState<WebAdsConfig>({ enabled: false, externalOnly: true, skipAfter: 5, url: '', sellerContactUrl: '' });
   const [savingWebAds, setSavingWebAds] = useState(false);
 
   useEffect(() => {
     (async () => {
-      const [configRes, countRes, adsRes, appIdRes, localRes, chanRes, secRes, webRes] = await Promise.all([
+      const [configRes, countRes, adsRes, localRes, chanRes, webRes] = await Promise.all([
         supabase.from('system_settings').select('value').eq('key', 'adConfig').maybeSingle(),
         supabase.from('system_settings').select('value').eq('key', 'forced_custom_ads_count').maybeSingle(),
         supabase.from('custom_ads').select('*').order('sort_order').order('created_at'),
-        supabase.from('system_settings').select('value').eq('key', 'admob_app_id_display').maybeSingle(),
         supabase.from('system_settings').select('value').eq('key', 'local_ads_config').maybeSingle(),
         supabase.from('channels').select('id,name').order('sort_order'),
-        supabase.from('system_settings').select('value').eq('key', 'security_config').maybeSingle(),
         supabase.from('system_settings').select('value').eq('key', 'web_ads_config').maybeSingle(),
       ]);
       if (configRes.data?.value) setAdConfig(configRes.data.value as AdConfig);
       if (countRes.data?.value != null) setForcedAdsCount(String(countRes.data.value));
-      if (appIdRes.data?.value) setAdmobAppId(String(appIdRes.data.value));
       if (localRes.data?.value) setLocalAds(localRes.data.value as LocalAdsConfig);
       if (chanRes.data) setAllChannels(chanRes.data);
-      const sec = (secRes.data?.value as any) ?? {};
-      setGhToken(String(sec.githubToken ?? ''));
-      setGhRepo(String(sec.githubRepo ?? ''));
       if (webRes.data?.value) setWebAds({ ...webAds, ...(webRes.data.value as WebAdsConfig) });
       setCustomAds(adsRes.data ?? []);
       setLoadingAds(false);
@@ -113,39 +103,6 @@ const AdConfigManager: React.FC = () => {
       toast.error('فشل حفظ إعدادات الإعلانات');
     }
     setSaving(false);
-  };
-
-  const handleSaveAppId = async () => {
-    const parsed = appIdSchema.safeParse(admobAppId);
-    if (!parsed.success) {
-      toast.error(parsed.error.issues[0]?.message ?? 'صيغة غير صحيحة');
-      return;
-    }
-    if (!ghToken || !ghRepo) {
-      toast.error('أدخل GitHub Token و Repository في قسم الحماية أولاً');
-      return;
-    }
-    setSavingAppId(true);
-    try {
-      // Bake App ID directly into AndroidManifest.xml + build.gradle on GitHub.
-      // No secret is used — the value is written into source so it cannot be lost.
-      const { data, error } = await supabase.functions.invoke('update-android-config', {
-        body: { admobAppId: parsed.data, githubToken: ghToken, githubRepo: ghRepo },
-      });
-      if (error) throw new Error(error.message ?? 'فشل الاتصال بالسيرفر');
-      if (data?.error) throw new Error(data.error);
-      if (!data?.ok) throw new Error('استجابة غير متوقعة من GitHub');
-      await adminDb.upsert('system_settings', {
-        key: 'admob_app_id_display',
-        value: parsed.data,
-        description: 'AdMob App ID (display copy; baked into AndroidManifest.xml in repo)',
-      }, true);
-      toast.success('تم تعديل AndroidManifest.xml و build.gradle مباشرة. سيُستخدم في البناء التالي.');
-    } catch (e: any) {
-      toast.error(`فشل الحفظ: ${e?.message ?? 'خطأ غير معروف'}`);
-    } finally {
-      setSavingAppId(false);
-    }
   };
 
   const saveLocalAdsConfig = async () => {
@@ -305,26 +262,34 @@ const AdConfigManager: React.FC = () => {
         </CardContent>
       </Card>
 
-      {/* CARD 1: Ad Network (Rewarded only) - independent from custom ads */}
+      {/* CARD 1: Ad Network (Rewarded) */}
       <Card className="border-border bg-card">
         <CardHeader>
           <CardTitle className="text-lg font-bold text-foreground flex items-center gap-2">
-            <Gift className="w-5 h-5 text-primary" />شبكة الإعلانات (Rewarded)
+            <Gift className="w-5 h-5 text-primary" />شبكة الإعلانات الخارجية
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="rounded-lg border border-primary/30 bg-primary/10 p-3 flex items-start gap-3">
+            <Info className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+            <div className="text-xs space-y-1 text-foreground">
+              <p className="font-semibold">تم إلغاء AdMob بالكامل من التطبيق</p>
+              <p className="text-muted-foreground">
+                لتقليل حجم التطبيق بأكثر من 35MB وضمان استقرار البناء، تم حذف AdMob. يرجى استخدام <strong>نظام إعلانات الويب (CPM)</strong> في الأعلى أو <strong>الإعلانات المحلية المتسلسلة</strong> أدناه لإدارة إعلاناتك بكل مرونة.
+              </p>
+            </div>
+          </div>
           <div className="flex items-center justify-between">
-            <Label>تفعيل إعلانات الشبكة</Label>
+            <Label>تفعيل شبكة إعلانات خارجية بديلة (AppLovin MAX)</Label>
             <Switch checked={adConfig.adsEnabled || false} onCheckedChange={(checked) => setAdConfig(prev => ({ ...prev, adsEnabled: checked }))} />
           </div>
           <Separator />
           <div className="space-y-2">
-            <Label>شبكة الإعلانات</Label>
-            <Select value={adConfig.adProvider ?? 'admob'} onValueChange={(value: 'admob' | 'applovin') => setAdConfig(prev => ({ ...prev, adProvider: value }))}>
-              <SelectTrigger className="bg-secondary border-border"><SelectValue /></SelectTrigger>
+            <Label>الشبكة المدعومة</Label>
+            <Select value="applovin" disabled>
+              <SelectTrigger className="bg-secondary border-border"><SelectValue placeholder="AppLovin MAX Rewarded" /></SelectTrigger>
               <SelectContent className="bg-card border-border">
-                <SelectItem value="admob">AdMob Rewarded</SelectItem>
-                <SelectItem value="applovin">AppLovin Rewarded</SelectItem>
+                <SelectItem value="applovin">AppLovin MAX Rewarded</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -339,8 +304,8 @@ const AdConfigManager: React.FC = () => {
             </Select>
           </div>
           <div className="space-y-2">
-            <Label>Rewarded Ad Unit ID</Label>
-            <Input value={adConfig.rewardedAdUnitId || adConfig.admobRewardedId || ''} onChange={(e) => setAdConfig(prev => ({ ...prev, rewardedAdUnitId: e.target.value.trim(), admobRewardedId: e.target.value.trim() }))} placeholder="ca-app-pub-xxxxx/xxxxx أو MAX_AD_UNIT_ID" className="bg-secondary border-border font-mono text-sm" dir="ltr" />
+            <Label>AppLovin Ad Unit ID</Label>
+            <Input value={adConfig.rewardedAdUnitId || ''} onChange={(e) => setAdConfig(prev => ({ ...prev, rewardedAdUnitId: e.target.value.trim() }))} placeholder="MAX_AD_UNIT_ID" className="bg-secondary border-border font-mono text-sm" dir="ltr" />
           </div>
           <div className="flex items-center justify-between rounded-lg border border-border bg-secondary/30 p-3">
             <div>
@@ -353,28 +318,7 @@ const AdConfigManager: React.FC = () => {
         </CardContent>
       </Card>
 
-      {/* CARD 2: AdMob Application ID — written DIRECTLY into AndroidManifest.xml + build.gradle */}
-      <Card className="border-border bg-card">
-        <CardHeader>
-          <CardTitle className="text-lg font-bold text-foreground flex items-center gap-2">
-            <KeyRound className="w-5 h-5 text-primary" />AdMob App ID
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-xs text-muted-foreground">
-            عند الضغط على «حفظ وإصدار تحديث» يتم تعديل قيمة <span className="font-mono">APPLICATION_ID</span> داخل
-            <span className="font-mono"> AndroidManifest.xml</span> و <span className="font-mono">build.gradle</span> مباشرة في مستودع GitHub
-            باستخدام التوكن المخزّن. البناء التالي سيستخدم هذا المعرّف تلقائياً — لا أسرار، لا متغيّرات بيئة، لا فرصة للخطأ.
-          </p>
-          <div className="space-y-2">
-            <Label>App ID</Label>
-            <Input value={admobAppId} onChange={(e) => setAdmobAppId(e.target.value)} placeholder="ca-app-pub-XXXXXXXXXXXXXXXX~XXXXXXXXXX" className="bg-secondary border-border font-mono text-sm" dir="ltr" />
-          </div>
-          <Button onClick={handleSaveAppId} disabled={savingAppId} className="w-full bg-primary text-primary-foreground">
-            {savingAppId ? 'جارٍ تعديل الكود في GitHub...' : 'حفظ وإصدار تحديث'}
-          </Button>
-        </CardContent>
-      </Card>
+
 
       {/* CARD 3: Local sequential custom ads — fully independent */}
       <Card className="border-border bg-card">

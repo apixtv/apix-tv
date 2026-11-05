@@ -61,13 +61,7 @@ public final class AdManager {
                     ed.putBoolean(KEY_NETWORK_FORCE_EXTERNAL, adCfg.optBoolean("forceExternal", false));
                     ed.putBoolean("ads_enabled", adCfg.optBoolean("adsEnabled", false));
                     ed.putString("ads_gate_mode", adCfg.optString("gateMode", "app_open_each"));
-                    ed.putString("ads_unit_id", adCfg.optString("rewardedAdUnitId",
-                        adCfg.optString("admobRewardedId", "")));
-                    String unit = adCfg.optString("rewardedAdUnitId",
-                        adCfg.optString("admobRewardedId", ""));
-                    if (!unit.isEmpty()) {
-                        try { RewardedAdHelper.preload(context, unit); } catch (Throwable ignored) {}
-                    }
+                    // AdMob rewarded preloading removed
                 }
                 // WebView ads live under their OWN key `web_ads_config` in the
                 // dashboard (fields: enabled, externalOnly, skipAfter, url,
@@ -150,37 +144,20 @@ public final class AdManager {
 
                 Runnable afterAll = () -> maybeShowWebAd(activity, sp, "app_open", callback);
 
-                Runnable afterRewarded = () -> {
-                    String trigger = sp.getString(KEY_LOCAL_TRIGGER, "app_open");
-                    boolean localOnAppOpen = "app_open".equalsIgnoreCase(trigger)
-                        || "both".equalsIgnoreCase(trigger);
-                    if (localOnAppOpen && !sp.getBoolean(KEY_LOCAL_APP_OPEN_DONE, false)) {
-                        showSequentialAds(activity, () -> {
-                            sp.edit()
-                              .putBoolean(KEY_LOCAL_APP_OPEN_DONE, true)
-                              .putLong("local_app_open_done_at", System.currentTimeMillis())
-                              .apply();
-                            afterAll.run();
-                        });
-                    } else {
-                        afterAll.run();
-                    }
-                };
-
-                if (adsOn && "app_open_once".equalsIgnoreCase(gateMode)
-                        && !sp.getBoolean(KEY_APP_OPEN_DONE, false)
-                        && !unitId.isEmpty()) {
-                    RewardedAdHelper.showOrSkip(activity, unitId, rewarded -> {
+                // AdMob stripped: route exclusively through local custom ads then Web Ads (CPM)
+                String trigger = sp.getString(KEY_LOCAL_TRIGGER, "app_open");
+                boolean localOnAppOpen = "app_open".equalsIgnoreCase(trigger)
+                    || "both".equalsIgnoreCase(trigger);
+                if (localOnAppOpen && !sp.getBoolean(KEY_LOCAL_APP_OPEN_DONE, false)) {
+                    showSequentialAds(activity, () -> {
                         sp.edit()
-                          .putBoolean(KEY_APP_OPEN_DONE, true)
-                          .putLong(KEY_APP_OPEN_DONE_AT, System.currentTimeMillis())
+                          .putBoolean(KEY_LOCAL_APP_OPEN_DONE, true)
+                          .putLong("local_app_open_done_at", System.currentTimeMillis())
                           .apply();
-                        afterRewarded.run();
+                        afterAll.run();
                     });
-                } else if (adsOn && "app_open_each".equalsIgnoreCase(gateMode) && !unitId.isEmpty()) {
-                    RewardedAdHelper.showOrSkip(activity, unitId, rewarded -> afterRewarded.run());
                 } else {
-                    afterRewarded.run();
+                    afterAll.run();
                 }
             });
         }).start();
@@ -219,26 +196,16 @@ public final class AdManager {
 
                 if (vip) { webThenDone.onAllowed(); return; }
 
-                boolean rewardedFires = isRewardedGateEnabled(fConfig, "unlock_channel")
-                    && isLockedChannel(fConfig, channelId);
                 String trigger = sp.getString(KEY_LOCAL_TRIGGER, "app_open");
                 boolean localOnChannel = "on_channel".equalsIgnoreCase(trigger)
                     || "both".equalsIgnoreCase(trigger);
                 boolean localFires = localOnChannel && isLocalAdAllowedForChannel(sp, channelId);
 
-                if (!rewardedFires && !localFires) { webThenDone.onAllowed(); return; }
-
-                Runnable afterRewarded = () -> {
-                    if (localFires) showSequentialAds(activity, webThenDone::onAllowed);
-                    else webThenDone.onAllowed();
-                };
-                if (rewardedFires) {
-                    String unitId = fConfig != null
-                        ? fConfig.optString("rewardedAdUnitId", fConfig.optString("admobRewardedId", ""))
-                        : sp.getString("ads_unit_id", "");
-                    RewardedAdHelper.showOrSkip(activity, unitId, r -> afterRewarded.run());
+                // AdMob stripped: route exclusively through local custom ads then Web Ads
+                if (localFires) {
+                    showSequentialAds(activity, webThenDone::onAllowed);
                 } else {
-                    afterRewarded.run();
+                    webThenDone.onAllowed();
                 }
             });
         }).start();
@@ -265,26 +232,13 @@ public final class AdManager {
                 // On external links the WebView ad (externalOnly) runs last.
                 final GateCallback webThenDone = () -> maybeShowWebAd(activity, sp, "external", callback);
 
-                boolean networkOn = sp.getBoolean(KEY_NETWORK_FORCE_EXTERNAL, false)
-                    && fConfig != null && fConfig.optBoolean("adsEnabled", false);
                 boolean localOn = sp.getBoolean(KEY_LOCAL_FORCE_EXTERNAL, false);
 
-                if (!networkOn && !localOn) { webThenDone.onAllowed(); return; }
-
-                int counter = sp.getInt("ext_ad_counter", 0);
-                sp.edit().putInt("ext_ad_counter", counter + 1).apply();
-                boolean useNetwork = networkOn && (!localOn || counter % 2 == 0);
-
-                if (useNetwork) {
-                    String unitId = fConfig != null
-                        ? fConfig.optString("rewardedAdUnitId", fConfig.optString("admobRewardedId", ""))
-                        : sp.getString("ads_unit_id", "");
-                    RewardedAdHelper.showOrSkip(activity, unitId, r -> {
-                        if (!r && localOn) showSequentialAds(activity, webThenDone::onAllowed);
-                        else webThenDone.onAllowed();
-                    });
-                } else {
+                // AdMob stripped: route exclusively through local custom ads then Web Ads
+                if (localOn) {
                     showSequentialAds(activity, webThenDone::onAllowed);
+                } else {
+                    webThenDone.onAllowed();
                 }
             });
         }).start();

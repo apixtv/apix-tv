@@ -34,7 +34,6 @@ class ApixApplication : Application(), ImageLoaderFactory {
         try { com.apix.app.security.TostInfo.init(applicationContext) } catch (_: Throwable) {}
         try { com.lagradost.cloudstream3.CloudStreamApp.initialize(applicationContext) } catch (_: Throwable) {}
         coil.Coil.setImageLoader(newImageLoader())
-        try { RewardedAdHelper.initIfNeeded(applicationContext, null) } catch (_: Throwable) {}
         try { RealtimeNotificationManager.start(applicationContext) } catch (_: Throwable) {}
         // Instant, network-free enforcement of a previously cached ban.
         checkCachedBanEarly()

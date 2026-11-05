@@ -6,11 +6,9 @@ androidGradlePlugin = "8.7.3"
 animeDb = "1.0.2"
 annotation = "1.7.1"
 appcompat = "1.6.1"
-biometric = "1.1.0"
 buildkonfigGradlePlugin = "0.21.2"
 # Coil 3.1.0 is the last line that keeps Compose 1.7.x (matches BOM 2024.09).
 coil = "3.1.0"
-colorpicker = "6b46b49"
 conscryptAndroid = "2.5.2"
 constraintlayout = "2.1.4"
 coreKtx = "1.13.1"
@@ -41,17 +39,13 @@ media3 = "1.2.1"
 navigationKtx = "2.7.7"
 newpipeextractor = "v0.26.3"
 nicehttp = "0.4.18"
-overlappingpanels = "0.1.5"
 paletteKtx = "1.0.0"
 preferenceKtx = "1.2.1"
-previewseekbarMedia3 = "1.1.1.0"
-qrcodeKotlin = "4.5.0"
 rhino = "1.7.14"
 safefile = "0.0.8"
 shimmer = "0.5.0"
 tmdbJava = "2.13.0"
 tvprovider = "1.1.0"
-video = "1.0.0"
 workRuntimeKtx = "2.9.0"
 # Compose runtime line. Kotlin 2.x supplies its matching compiler through the
 # org.jetbrains.kotlin.plugin.compose plugin instead of a separate version.
@@ -71,11 +65,9 @@ activity-compose = { module = "androidx.activity:activity-compose", version.ref 
 anime-db = { module = "com.github.recloudstream:anime-db", version.ref = "animeDb" }
 annotation = { module = "androidx.annotation:annotation", version.ref = "annotation" }
 appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 coil = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
-colorpicker = { module = "com.github.recloudstream:color-picker-android", version.ref = "colorpicker" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-ui-graphics = { module = "androidx.compose.ui:ui-graphics" }
@@ -127,17 +119,13 @@ navigation-fragment-ktx = { module = "androidx.navigation:navigation-fragment-kt
 navigation-ui-ktx = { module = "androidx.navigation:navigation-ui-ktx", version.ref = "navigationKtx" }
 newpipeextractor = { module = "com.github.teamnewpipe:NewPipeExtractor", version.ref = "newpipeextractor" }
 nicehttp = { module = "com.github.Blatzar:NiceHttp", version.ref = "nicehttp" }
-overlappingpanels = { module = "com.github.discord:OverlappingPanels", version.ref = "overlappingpanels" }
 palette-ktx = { module = "androidx.palette:palette-ktx", version.ref = "paletteKtx" }
 preference-ktx = { module = "androidx.preference:preference-ktx", version.ref = "preferenceKtx" }
-previewseekbar-media3 = { module = "com.github.rubensousa:previewseekbar-media3", version.ref = "previewseekbarMedia3" }
-qrcode-kotlin = { module = "io.github.g0dkar:qrcode-kotlin", version.ref = "qrcodeKotlin" }
 rhino = { module = "org.mozilla:rhino", version.ref = "rhino" }
 safefile = { module = "com.github.LagradOst:SafeFile", version.ref = "safefile" }
 shimmer = { module = "com.facebook.shimmer:shimmer", version.ref = "shimmer" }
 tmdb-java = { module = "com.uwetrottmann.tmdb2:tmdb-java", version.ref = "tmdbJava" }
 tvprovider = { module = "androidx.tvprovider:tvprovider", version.ref = "tvprovider" }
-video = { module = "com.google.android.mediahome:video", version.ref = "video" }
 work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "workRuntimeKtx" }
 # zipline removed: not referenced by any Kotlin source and it forces Kotlin 2.x.
 
