@@ -119,7 +119,6 @@ dependencies {
     // zipline dependency removed — no engine source imports app.cash.zipline
     // and it transitively forces Kotlin 2.x / compileSdk 35 metadata.
     implementation("me.xdrop:fuzzywuzzy:1.4.0")
-    implementation(libs.torrentserver)
     implementation(libs.work.runtime.ktx)
     implementation(libs.nicehttp)
 }

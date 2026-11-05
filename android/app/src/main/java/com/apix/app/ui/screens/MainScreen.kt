@@ -82,7 +82,6 @@ fun MainScreen(
     var showImport by remember { mutableStateOf(initialImportDialog) }
     var playlistName by remember { mutableStateOf("") }
     var playlistInput by remember { mutableStateOf("") }
-    var sourceMenu by remember { mutableStateOf(false) }
     if (showImport) {
         AlertDialog(onDismissRequest = { if (!uiState.importingPlaylist) showImport = false },
             title = { Text("استيراد M3U / FGCode") },
@@ -98,71 +97,57 @@ fun MainScreen(
             dismissButton = { TextButton(onClick = { if (uiState.importingPlaylist) onCancelImport() else showImport = false }) { Text(if (uiState.importingPlaylist) "إلغاء التحميل" else "إغلاق") } })
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-      Column(modifier.fillMaxSize()) {
-        if (!isSettings) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    TextButton(onClick = { sourceMenu = true }) { Text(uiState.liveSources.firstOrNull { it.first == uiState.liveSourceId }?.second ?: "APiX TV") }
-                    DropdownMenu(expanded = sourceMenu, onDismissRequest = { sourceMenu = false }) {
-                        uiState.liveSources.forEach { source -> DropdownMenuItem(text = { Text(source.second) }, onClick = { onSourceSelected(source.first); sourceMenu = false }) }
-                    }
+        Box(modifier = modifier.fillMaxSize()) {
+            if (uiState.isLoading) {
+                FullScreenLoader()
+                return@Box
+            }
+
+            if (uiState.error != null) {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(bg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(uiState.error, color = Color.Red, fontSize = 18.sp)
                 }
-                IconButton(onClick = { showImport = true }) { Icon(Icons.Default.PlaylistAdd, contentDescription = "استيراد M3U / FGCode") }
+                return@Box
+            }
+
+            val configuration = LocalConfiguration.current
+            val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+            if (isLandscape) {
+                LandscapeLayout(
+                    uiState = uiState,
+                    categories = displayCategories,
+                    channels = channels,
+                    onCategorySelected = onCategorySelected,
+                    onChannelClick = onChannelClick,
+                    onSearchClick = onSearchClick,
+                    isSettings = isSettings,
+                    isDarkMode = isDarkMode,
+                    onToggleDarkMode = onToggleDarkMode,
+                    bg = bg,
+                    onBg = onBg
+                )
+            } else {
+                PortraitLayout(
+                    uiState = uiState,
+                    categories = displayCategories,
+                    channels = channels,
+                    onCategorySelected = onCategorySelected,
+                    onChannelClick = onChannelClick,
+                    onSearchClick = onSearchClick,
+                    isRefreshing = isRefreshing,
+                    onRefresh = onRefresh,
+                    isSettings = isSettings,
+                    isDarkMode = isDarkMode,
+                    onToggleDarkMode = onToggleDarkMode,
+                    bg = bg,
+                    onBg = onBg
+                )
             }
         }
-        Box(Modifier.weight(1f)) {
-        if (uiState.isLoading) {
-            FullScreenLoader()
-            return@Box
-        }
-
-        if (uiState.error != null) {
-            Box(
-                modifier = Modifier.fillMaxSize().background(bg),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(uiState.error, color = Color.Red, fontSize = 18.sp)
-            }
-            return@Box
-        }
-
-        val configuration = LocalConfiguration.current
-        val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-
-        if (isLandscape) {
-            LandscapeLayout(
-                uiState = uiState,
-                categories = displayCategories,
-                channels = channels,
-                onCategorySelected = onCategorySelected,
-                onChannelClick = onChannelClick,
-                onSearchClick = onSearchClick,
-                isSettings = isSettings,
-                isDarkMode = isDarkMode,
-                onToggleDarkMode = onToggleDarkMode,
-                bg = bg,
-                onBg = onBg
-            )
-        } else {
-            PortraitLayout(
-                uiState = uiState,
-                categories = displayCategories,
-                channels = channels,
-                onCategorySelected = onCategorySelected,
-                onChannelClick = onChannelClick,
-                onSearchClick = onSearchClick,
-                isRefreshing = isRefreshing,
-                onRefresh = onRefresh,
-                isSettings = isSettings,
-                isDarkMode = isDarkMode,
-                onToggleDarkMode = onToggleDarkMode,
-                bg = bg,
-                onBg = onBg
-            )
-        }
-        }
-      }
     }
 }
 

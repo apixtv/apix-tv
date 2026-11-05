@@ -26,7 +26,7 @@ import java.util.Locale
  */
 object ApixUnifiedPlayback {
 
-    private const val PLAYER_CLASS = "com.apix.app.ComposeActivity"
+    private const val PLAYER_CLASS = "com.apix.app.PlayerActivity"
 
     // ----------------------------------------------------------------- models
 
@@ -160,12 +160,13 @@ object ApixUnifiedPlayback {
         startPositionMs: Long = 0L,
     ): String? {
         if (servers.isEmpty()) return null
-        val first = servers.first()
-        val firstVariant = first.variants.first()
+        val firstWithVariant = servers.firstOrNull { it.variants.isNotEmpty() } ?: servers.first()
+        val firstVariant = firstWithVariant.variants.firstOrNull() ?: return null
 
         val root = JSONObject()
         root.put("title", title)
-        root.put("url", firstVariant.url)
+        val fallbackUrl = servers.firstOrNull { it.variants.isNotEmpty() }?.variants?.firstOrNull()?.url ?: firstVariant.url
+        root.put("url", fallbackUrl)
         root.put("actionType", "native")
         root.put("isVod", true)
         if (!progressKey.isNullOrBlank()) root.put("progressKey", progressKey)

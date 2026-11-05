@@ -58,11 +58,20 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         com.apix.app.util.DisplayRefreshRateHelper.resetToSystemDefault(this);
+
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+
         // Block screen recording / casting from capturing protected streams.
         getWindow().setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE);
         setContentView(R.layout.activity_player);
+        hideSystemUi();
 
         root = findViewById(R.id.player_root);
         playerView = findViewById(R.id.playerView);
@@ -158,14 +167,16 @@ public class PlayerActivity extends AppCompatActivity {
             int count = s.hasVariants() ? s.variants.size() : 1;
             names[i] = count > 1 ? (label + "  •  " + count + " جودات") : label;
         }
-        new AlertDialog.Builder(this)
+        androidx.appcompat.app.AlertDialog serverDlg = new AlertDialog.Builder(this)
                 .setTitle("اختيار السيرفر")
                 .setSingleChoiceItems(names, serverIndex, (d, which) -> {
                     d.dismiss();
                     selectServer(which, 0);
                 })
                 .setNegativeButton("إلغاء", null)
-                .show();
+                .create();
+        serverDlg.setOnDismissListener(d -> hideSystemUi());
+        serverDlg.show();
     }
 
     private void showQualityDialog() {
@@ -174,14 +185,16 @@ public class PlayerActivity extends AppCompatActivity {
             final List<StreamConfig.Variant> variants = server.variants;
             String[] names = new String[variants.size()];
             for (int i = 0; i < variants.size(); i++) names[i] = variants.get(i).label();
-            new AlertDialog.Builder(this)
+            androidx.appcompat.app.AlertDialog qualityDlg = new AlertDialog.Builder(this)
                     .setTitle("الجودة")
                     .setSingleChoiceItems(names, variantIndex, (d, which) -> {
                         d.dismiss();
                         selectServer(serverIndex, which);
                     })
                     .setNegativeButton("إلغاء", null)
-                    .show();
+                    .create();
+            qualityDlg.setOnDismissListener(d -> hideSystemUi());
+            qualityDlg.show();
             return;
         }
         // Single-url server (or live): fall back to the real manifest variants.
@@ -218,7 +231,7 @@ public class PlayerActivity extends AppCompatActivity {
             Toast.makeText(this, "لا توجد جودات إضافية", Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(this)
+        androidx.appcompat.app.AlertDialog manifestDlg = new AlertDialog.Builder(this)
                 .setTitle("الجودة / الصوت")
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
                     TrackSelectionParameters.Builder b =
@@ -233,7 +246,9 @@ public class PlayerActivity extends AppCompatActivity {
                     engine.getPlayer().setTrackSelectionParameters(b.build());
                 })
                 .setNegativeButton("إلغاء", null)
-                .show();
+                .create();
+        manifestDlg.setOnDismissListener(d -> hideSystemUi());
+        manifestDlg.show();
     }
 
     private StreamConfig.Server currentServer() {
@@ -313,7 +328,7 @@ public class PlayerActivity extends AppCompatActivity {
             Toast.makeText(this, "لا توجد ترجمات متاحة", Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(this)
+        androidx.appcompat.app.AlertDialog subDlg = new AlertDialog.Builder(this)
                 .setTitle("الترجمة")
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
                     TrackSelectionParameters.Builder b =
@@ -329,7 +344,9 @@ public class PlayerActivity extends AppCompatActivity {
                     engine.getPlayer().setTrackSelectionParameters(b.build());
                 })
                 .setNegativeButton("إلغاء", null)
-                .show();
+                .create();
+        subDlg.setOnDismissListener(d -> hideSystemUi());
+        subDlg.show();
     }
 
     // ================= progress =============================================
@@ -354,6 +371,30 @@ public class PlayerActivity extends AppCompatActivity {
             if (dur == C.TIME_UNSET) dur = 0L;
             PlaybackProgressStore.save(this, config.progressKey, pos, dur);
         } catch (Throwable ignored) {}
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        hideSystemUi();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            hideSystemUi();
+        }
+    }
+
+    private void hideSystemUi() {
+        androidx.core.view.WindowInsetsControllerCompat controller =
+                androidx.core.view.WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (controller != null) {
+            controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars());
+            controller.setSystemBarsBehavior(
+                    androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        }
     }
 
     @Override

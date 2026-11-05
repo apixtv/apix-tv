@@ -123,6 +123,22 @@
 
 
 # 15. CLOUDSTREAM & EXTENSION PLUGIN ENGINE (Reflection & Dynamic Loading)
+# Preserve plugin engine contracts for runtime DEX loading (.cs3)
+-keep class com.lagradost.cloudstream3.** { *; }
+-keep interface com.lagradost.cloudstream3.** { *; }
+-keep class com.lagradost.api.** { *; }
+-keep class com.lagradost.nicehttp.** { *; }
+-keep class com.lagradost.cloudstream3.plugins.** { *; }
+# Keep all serialization data models used by RepositoryManager and PluginManager
+-keepclassmembers class com.lagradost.cloudstream3.plugins.** {
+    <fields>;
+    <methods>;
+}
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+# Do not repackage or flatten Cloudstream core packages
+-keeppackagenames com.lagradost.cloudstream3.**
+-keeppackagenames com.lagradost.api.**
+
 -keep class com.lagradost.cloudstream3.** { *; }
 -keep interface com.lagradost.cloudstream3.** { *; }
 -keep class com.lagradost.api.** { *; }
