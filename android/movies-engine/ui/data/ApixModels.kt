@@ -7,10 +7,10 @@ enum class ApixKind { MOVIE, SERIES, ANIME }
 enum class ApixTab { HOME, MOVIES, SERIES, ANIME, SETTINGS }
 
 enum class ApixSectionCategory(val key: String, val title: String) {
-    MOVIES_ARABIC("movies_ar", "أفلام عربية"),
     MOVIES_FOREIGN("movies_foreign", "أفلام أجنبية"),
     MOVIES_ANIMATION("movies_animation", "أفلام أنميشن"),
     MOVIES_KOREAN("movies_ko", "أفلام كورية"),
+    MOVIES_ARABIC("movies_ar", "أفلام عربية"),
     SERIES_ARABIC("series_ar", "مسلسلات عربية"),
     SERIES_FOREIGN("series_foreign", "مسلسلات أجنبية"),
     SERIES_KOREAN("series_ko", "مسلسلات كورية"),
@@ -142,6 +142,7 @@ data class ApixUiState(
     val detailLoading: Boolean = false,
     /** How many providers were registered by the downloaded extensions. */
     val providerCount: Int = 0,
+    val installedExtensionCount: Int = 0,
     val extensionsSyncing: Boolean = false,
     val extensionReport: com.lagradost.cloudstream3.plugins.ExtensionSyncReport = com.lagradost.cloudstream3.plugins.ExtensionSyncReport(),
     /** Dedicated search screen state. */

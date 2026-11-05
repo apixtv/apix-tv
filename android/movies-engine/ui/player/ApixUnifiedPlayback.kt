@@ -234,6 +234,40 @@ object ApixUnifiedPlayback {
 
     // ----------------------------------------------------------------- launch
 
+
+    /** Opens the native player immediately while extensions resolve sources in the background. */
+    fun launchWaiting(context: Context, title: String, progressKey: String?): Boolean {
+        val json = JSONObject().apply {
+            put("title", title)
+            put("actionType", "native")
+            put("isVod", true)
+            put("waitingForSources", true)
+            if (!progressKey.isNullOrBlank()) put("progressKey", progressKey)
+        }.toString()
+        return runCatching {
+            context.startActivity(
+                Intent().apply {
+                    setClassName(context.packageName, PLAYER_CLASS)
+                    putExtra("streamConfig", json)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+            )
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Closes only the waiting player when source resolution completes without a playable link. */
+    fun closeWaiting(context: Context): Boolean = runCatching {
+        context.startActivity(
+            Intent().apply {
+                setClassName(context.packageName, PLAYER_CLASS)
+                putExtra("closeWaitingPlayer", true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+        )
+        true
+    }.getOrDefault(false)
+
     /** Opens the unified APiX player with the given extension links. */
     fun launch(
         context: Context,
@@ -248,7 +282,7 @@ object ApixUnifiedPlayback {
                 Intent().apply {
                     setClassName(context.packageName, PLAYER_CLASS)
                     putExtra("streamConfig", json)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }
             )
             true

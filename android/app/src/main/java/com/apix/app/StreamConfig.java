@@ -81,6 +81,10 @@ public class StreamConfig {
     /** True for VOD content (movies/series) — enables resume + progress saving. */
     @SerializedName("isVod")
     public boolean isVod;
+
+    /** True while the extension engine is resolving the first playable stream. */
+    @SerializedName("waitingForSources")
+    public boolean waitingForSources;
     
     public static class Headers {
         @SerializedName("User-Agent")

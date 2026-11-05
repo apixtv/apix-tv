@@ -237,3 +237,16 @@
 # Encrypted playlist persistence uses Gson reflection on these two local models.
 -keep,allowoptimization class com.apix.app.iptv.M3uItem { *; }
 -keep,allowoptimization class com.apix.app.iptv.M3uPlaylist { *; }
+
+# Protect host application classes and activities from repackaging or member stripping
+-keep class com.apix.app.** { *; }
+-keepclassmembers class com.apix.app.** { *; }
+-keeppackagenames com.apix.app.**
+
+# Protect Cloudstream plugin loading reflection targets
+-keep class com.lagradost.cloudstream3.plugins.BasePlugin$Manifest { *; }
+-keepclassmembers class com.lagradost.cloudstream3.plugins.BasePlugin$Manifest { *; }
+-keep class com.lagradost.cloudstream3.plugins.BasePlugin { *; }
+-keepclassmembers class com.lagradost.cloudstream3.plugins.BasePlugin { *; }
+-keep class com.apix.app.StreamConfig { *; }
+-keepclassmembers class com.apix.app.StreamConfig { *; }

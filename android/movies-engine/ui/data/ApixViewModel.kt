@@ -41,6 +41,7 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
                     language = repo.getLanguage(),
                     downloadsEnabled = repo.getDownloadsEnabled(),
                     bypassIsp = repo.getBypassIsp(),
+                    installedExtensionCount = withContext(Dispatchers.IO) { repo.installedExtensionCount() },
                     bootLabel = if (needsExtensions) "تحميل الاضافات" else "جاهز",
                     bootProgress = if (needsExtensions) 0.92f else 1f,
                     booting = needsExtensions,

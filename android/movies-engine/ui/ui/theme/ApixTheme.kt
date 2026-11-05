@@ -7,7 +7,7 @@ import androidx.compose.ui.graphics.Color
 
 val ApixGold = Color(0xFFFFD24A)
 val ApixGoldSoft = Color(0xFFFFC107)
-val ApixBackground = Color(0xFF060606)
+val ApixBackground = Color(0xFF000000)
 val ApixSurface = Color(0xFF131313)
 val ApixSurface2 = Color(0xFF1C1C1C)
 val ApixGray = Color(0xFFB9B9B9)

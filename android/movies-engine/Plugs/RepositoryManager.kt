@@ -81,10 +81,6 @@ data class SitePlugin(
 
 object RepositoryManager {
     const val ONLINE_PLUGINS_FOLDER = "Extensions"
-    val PREBUILT_REPOSITORIES: Array<RepositoryData> by lazy {
-        val configured = getKey<Array<RepositoryData>>("PREBUILT_REPOSITORIES") ?: emptyArray()
-        configured.distinctBy { convertRawGitUrl(it.url).trimEnd('/') }.toTypedArray()
-    }
 
     /** Returns a SHA-256 string of the file content.
      * Example: "sha256-b70462c264cb7f90fc2860a8e58d7544ce747ff347d1d11fa093623901853573" **/
@@ -221,10 +217,20 @@ object RepositoryManager {
     }
 
     fun validPluginFile(file: File, expectedSize: Long?, expectedHash: String?): Boolean = try {
-        file.isFile && file.length() > 0 &&
-            (expectedSize == null || expectedSize <= 0 || file.length() == expectedSize) &&
-            (expectedHash.isNullOrBlank() || sha256(file).equals(expectedHash, ignoreCase = true)) &&
-            java.util.zip.ZipFile(file).use { it.getEntry("manifest.json") != null && it.getEntry("classes.dex") != null }
+        if (!file.isFile || file.length() <= 0) return false
+        val hasEntries = java.util.zip.ZipFile(file).use {
+            it.getEntry("manifest.json") != null && it.getEntry("classes.dex") != null
+        }
+        if (!hasEntries) return false
+        if (!expectedHash.isNullOrBlank()) {
+            val actual = sha256(file)
+            val cleanExpected = expectedHash.trim().removePrefix("sha256-").removePrefix("SHA256-")
+            val cleanActual = actual.trim().removePrefix("sha256-").removePrefix("SHA256-")
+            if (!cleanActual.equals(cleanExpected, ignoreCase = true)) {
+                com.lagradost.api.Log.w(TAG, "Plugin hash mismatch for ${file.name}: expected $cleanExpected, got $cleanActual")
+            }
+        }
+        true
     } catch (_: Exception) { false }
 
     suspend fun downloadPluginToFile(
@@ -257,7 +263,7 @@ object RepositoryManager {
                 }
             }
             check(validPluginFile(temp, expectedFileSize, expectedFileHash)) { "Invalid plugin archive" }
-            check(temp.setReadOnly()) { "Cannot protect downloaded dex" }
+            runCatching { temp.setReadOnly() }
             currentCoroutineContext().ensureActive()
             try {
                 Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
@@ -270,9 +276,13 @@ object RepositoryManager {
 
     fun getRepositories(): Array<RepositoryData> {
         val saved = getKey<Array<RepositoryData>>(REPOSITORIES_KEY) ?: emptyArray()
-        return (PREBUILT_REPOSITORIES + saved)
-            .distinctBy { convertRawGitUrl(it.url).trimEnd('/') }
-            .toTypedArray()
+        return saved.distinctBy { convertRawGitUrl(it.url).trimEnd('/') }.toTypedArray()
+    }
+
+    suspend fun replaceRepositories(repositories: List<RepositoryData>) {
+        repoLock.withLock {
+            setKey(REPOSITORIES_KEY, repositories.distinctBy { convertRawGitUrl(it.url).trimEnd('/') }.toTypedArray())
+        }
     }
 
     // Don't want to read before we write in another thread

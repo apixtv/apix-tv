@@ -58,7 +58,7 @@ public class PlayerEngine {
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile";
 
     private final Context context;
-    private final StreamConfig config;
+    private StreamConfig config;
     private ExoPlayer player;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final DefaultLoadErrorHandlingPolicy errorPolicy = new DefaultLoadErrorHandlingPolicy(5);
@@ -93,8 +93,9 @@ public class PlayerEngine {
         view.setPlayer(player);
         new RetryManager().attach(player, config);
 
-        load(config != null ? config.url : null, null, null,
-                config != null ? config.startPositionMs : 0L);
+        if (config != null && config.url != null && !config.url.trim().isEmpty()) {
+            load(config.url, null, null, config.startPositionMs);
+        }
 
         return player;
     }
@@ -103,6 +104,15 @@ public class PlayerEngine {
      * Load (or hot-swap to) a URL, keeping every header/UA/DRM/subtitle rule
      * of the current config. Used by the server & quality pickers.
      */
+    /** Update metadata and load the first real source after the waiting player was opened. */
+    public void updateConfig(StreamConfig updated) {
+        if (updated == null) return;
+        this.config = updated;
+        if (updated.url != null && !updated.url.trim().isEmpty()) {
+            load(updated.url, null, null, updated.startPositionMs);
+        }
+    }
+
     public void load(final String rawUrl,
                      final Map<String, String> extraHeaders,
                      final String uaOverride,

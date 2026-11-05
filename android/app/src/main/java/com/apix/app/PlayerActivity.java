@@ -10,6 +10,10 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.Toast;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.graphics.Color;
+import android.view.Gravity;
 import androidx.annotation.OptIn;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -46,6 +50,7 @@ public class PlayerActivity extends AppCompatActivity {
     private ExternalAudioMixer audioMixer;
     private ImageView logoOverlay;
     private FrameLayout root;
+    private View waitingOverlay;
 
     private StreamConfig config;
     private int serverIndex = 0;
@@ -77,6 +82,10 @@ public class PlayerActivity extends AppCompatActivity {
         playerView = findViewById(R.id.playerView);
         logoOverlay = findViewById(R.id.logo_overlay);
 
+        if (getIntent().getBooleanExtra("closeWaitingPlayer", false)) {
+            finish();
+            return;
+        }
         String json = getIntent().getStringExtra("streamConfig");
 
         if (json == null) {
@@ -104,6 +113,9 @@ public class PlayerActivity extends AppCompatActivity {
 
         engine = new PlayerEngine(this, config);
         engine.build(playerView);
+        if (config.waitingForSources || config.url == null || config.url.trim().isEmpty()) {
+            showWaitingOverlay(config.title);
+        }
 
         // Panel-driven aspect ratio enforcement — applied AFTER engine.build()
         // so it overrides the layout default (app:resize_mode="fit").
@@ -132,6 +144,79 @@ public class PlayerActivity extends AppCompatActivity {
                 && !config.logoOverlay.url.isEmpty()) {
             renderLogoOverlay(config.logoOverlay);
         }
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent.getBooleanExtra("closeWaitingPlayer", false)) {
+            finish();
+            return;
+        }
+        String json = intent.getStringExtra("streamConfig");
+        if (json == null || json.trim().isEmpty()) return;
+        try {
+            StreamConfig updated = new Gson().fromJson(json, StreamConfig.class);
+            if (updated == null) return;
+            config = updated;
+            if (engine != null) engine.updateConfig(updated);
+            setupResizeButton(config);
+            setupServerButton();
+            setupQualityButton();
+            setupSubtitleButton();
+            if (config.waitingForSources || config.url == null || config.url.trim().isEmpty()) {
+                showWaitingOverlay(config.title);
+            } else {
+                hideWaitingOverlay();
+            }
+        } catch (Throwable error) {
+            android.util.Log.e("PlayerActivity", "Could not update waiting player configuration", error);
+        }
+    }
+
+    private void showWaitingOverlay(String title) {
+        hideWaitingOverlay();
+        android.widget.LinearLayout panel = new android.widget.LinearLayout(this);
+        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER);
+        panel.setPadding(dp(24), dp(20), dp(24), dp(20));
+        panel.setBackgroundColor(Color.BLACK);
+        ProgressBar progress = new ProgressBar(this);
+        panel.addView(progress, new android.widget.LinearLayout.LayoutParams(dp(42), dp(42)));
+        TextView titleView = new TextView(this);
+        titleView.setText(title == null || title.trim().isEmpty() ? "APiX TV" : title);
+        titleView.setTextColor(Color.WHITE);
+        titleView.setTextSize(17);
+        titleView.setGravity(Gravity.CENTER);
+        android.widget.LinearLayout.LayoutParams titleParams = new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = dp(18);
+        panel.addView(titleView, titleParams);
+        TextView status = new TextView(this);
+        status.setText("جارٍ البحث عن مصادر المشاهدة…");
+        status.setTextColor(Color.WHITE);
+        status.setTextSize(13);
+        status.setGravity(Gravity.CENTER);
+        android.widget.LinearLayout.LayoutParams statusParams = new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = dp(8);
+        panel.addView(status, statusParams);
+        waitingOverlay = panel;
+        root.addView(waitingOverlay, new FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+    }
+
+    private void hideWaitingOverlay() {
+        if (waitingOverlay != null && waitingOverlay.getParent() instanceof android.view.ViewGroup) {
+            ((android.view.ViewGroup) waitingOverlay.getParent()).removeView(waitingOverlay);
+        }
+        waitingOverlay = null;
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     // ================= server / quality =====================================

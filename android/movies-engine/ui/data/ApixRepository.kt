@@ -433,7 +433,7 @@ class ApixRepository(private val context: Context) {
             ApixSectionCategory.MOVIE_COLLECTIONS -> return FAMOUS_COLLECTIONS
         } + "&without_keywords=$BLOCKED_KEYWORDS&page=$page"
         val kind = when (category) {
-            ApixSectionCategory.MOVIES_ARABIC, ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIE_COLLECTIONS -> ApixKind.MOVIE
+            ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIES_ARABIC, ApixSectionCategory.MOVIE_COLLECTIONS -> ApixKind.MOVIE
             ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN -> ApixKind.SERIES
             ApixSectionCategory.ANIME_FOREIGN, ApixSectionCategory.ANIME_JAPANESE, ApixSectionCategory.ANIME_KOREAN -> ApixKind.ANIME
         }
@@ -442,7 +442,7 @@ class ApixRepository(private val context: Context) {
 
     private fun fetchTmdbKind(token: String, kind: ApixKind, page: Int): List<ApixItem> {
         val categories = when (kind) {
-            ApixKind.MOVIE -> listOf(ApixSectionCategory.MOVIES_ARABIC, ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN)
+            ApixKind.MOVIE -> listOf(ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIES_ARABIC)
             ApixKind.SERIES -> listOf(ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN)
             ApixKind.ANIME -> listOf(ApixSectionCategory.ANIME_FOREIGN, ApixSectionCategory.ANIME_JAPANESE, ApixSectionCategory.ANIME_KOREAN)
         }
@@ -451,14 +451,14 @@ class ApixRepository(private val context: Context) {
 
     private fun fetchTmdbSections(token: String, page: Int): List<ApixSection> = buildList {
         val categories = listOf(
-            ApixSectionCategory.MOVIES_ARABIC, ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN,
+            ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIES_ARABIC,
             ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN,
             ApixSectionCategory.ANIME_FOREIGN, ApixSectionCategory.ANIME_JAPANESE, ApixSectionCategory.ANIME_KOREAN,
         )
         categories.forEach { category ->
             val items = fetchTmdbSection(token, category, page)
             if (items.isNotEmpty()) add(ApixSection(category.key, category.title, when (category) {
-                ApixSectionCategory.MOVIES_ARABIC, ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN -> ApixKind.MOVIE
+                ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIES_ARABIC -> ApixKind.MOVIE
                 ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN -> ApixKind.SERIES
                 else -> ApixKind.ANIME
             }, items))
@@ -596,11 +596,12 @@ class ApixRepository(private val context: Context) {
         activity: Activity, catalog: ApixCatalog, force: Boolean = false,
         onProgress: suspend (com.lagradost.cloudstream3.plugins.ExtensionSyncReport, String) -> Unit = { _, _ -> },
     ): com.lagradost.cloudstream3.plugins.ExtensionSyncReport = extensionSyncMutex.withLock {
-        for (extension in catalog.extensions.filter { it.enabled && it.url.isNotBlank() }) {
-            currentCoroutineContext().ensureActive()
-            val url = RepositoryManager.parseRepoUrl(extension.url) ?: extension.url
-            RepositoryManager.addRepository(RepositoryData(name = extension.name, url = url))
-        }
+        val configuredRepositories = catalog.extensions.filter { it.enabled && it.url.isNotBlank() }
+            .mapNotNull { extension ->
+                val url = RepositoryManager.parseRepoUrl(extension.url) ?: return@mapNotNull null
+                RepositoryData(name = extension.name, url = url)
+            }
+        RepositoryManager.replaceRepositories(configuredRepositories)
         // Re-read indexes to retry failures and check versions, but retain every verified good file.
         val report = PluginManager.syncConfiguredPlugins(activity, onProgress)
         if (report.complete) {
@@ -1212,15 +1213,6 @@ class ApixRepository(private val context: Context) {
         /** All TIMPD metadata is fetched in English only. */
         private const val TMDB_LANG = "en-US"
 
-        private const val STATIC_PLUGIN_LIST_URL =
-            "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json"
-        val DEFAULT_PLUGIN_REPOS = listOf(
-            "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/main/repo.json",
-            "https://raw.githubusercontent.com/Abodabodd/re-3arabi/refs/heads/builds/plugins.json",
-            "https://raw.githubusercontent.com/doGior/doGiorsHadEnough/refs/heads/builds/repo.json",
-            "https://github.com/recloudstream/cs-repos/blob/master/repos-db.json",
-        )
-        private const val STATIC_PLUGIN_LIST_NAME = "Abodabodd Arabic Extensions"
         private const val STATIC_TMDB_TOKEN = "17e13ed1cd1d260680b35ec2e61259db"
 
         /** Documentary (99) + Music (10402) are filtered out of the browse rows. */

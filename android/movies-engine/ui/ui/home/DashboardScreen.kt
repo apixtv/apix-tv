@@ -36,7 +36,13 @@ fun DashboardScreen(
     onFavorite: (String) -> Unit,
     onSearch: () -> Unit,
 ) {
-    val featured = state.catalog.featuredItems()
+    val isForeignMovie: (ApixItem) -> Boolean = { item ->
+        item.kind == ApixKind.MOVIE && item.originalLanguage !in setOf("ar", "ko") &&
+            item.tags.none { it.contains("عربي", ignoreCase = true) }
+    }
+    val featured = state.catalog.featuredItems().filter(isForeignMovie)
+        .ifEmpty { state.catalog.itemsOf(ApixKind.MOVIE).filter(isForeignMovie).take(6) }
+    val recentForeignMovies = state.catalog.itemsOf(ApixKind.MOVIE).filter(isForeignMovie)
     var index by remember(featured) { mutableIntStateOf(0) }
     LaunchedEffect(featured) {
         while (true) {
@@ -56,7 +62,8 @@ fun DashboardScreen(
             TextButton(onClick = onSearch) { Icon(Icons.Default.Search, null, tint = Color.White); Spacer(Modifier.width(8.dp)); Text("بحث", color = Color.White) }
         }
         if (featured.isNotEmpty()) {
-            HeroCard(item = featured[index], favorite = state.favorites.contains(featured[index].id), onPlay = { onPlay(featured[index]) }, onFav = { onFavorite(featured[index].id) }, modifier = Modifier.padding(horizontal = 18.dp))
+            val featuredItem = featured[index.coerceIn(0, featured.lastIndex)]
+            HeroCard(item = featuredItem, favorite = state.favorites.contains(featuredItem.id), onPlay = { onPlay(featuredItem) }, onFav = { onFavorite(featuredItem.id) }, modifier = Modifier.padding(horizontal = 18.dp))
         }
         Spacer(Modifier.height(18.dp))
         SectionHeader("الشركات والشبكات")
@@ -68,7 +75,7 @@ fun DashboardScreen(
         Spacer(Modifier.height(8.dp))
         SectionHeader("أفلام حديثة", onMore = { onOpen(ApixRoute.Movies) })
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
-            items(state.catalog.itemsOf(ApixKind.MOVIE).take(10)) { item ->
+            items(recentForeignMovies.take(10)) { item ->
                 PosterCard(item = item, onClick = { onOpen(ApixRoute.Detail(item.id)) })
             }
         }
@@ -94,7 +101,7 @@ fun DashboardScreen(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
             val collections = state.catalog.sectionById(ApixSectionCategory.MOVIE_COLLECTIONS.key)?.items.orEmpty().ifEmpty { com.lagradost.cloudstream3.apix.data.FAMOUS_COLLECTIONS }
             itemsIndexed(collections.take(10)) { idx, item ->
-                CollectionCard(item = item, index = idx + 1, onClick = { onOpen(ApixRoute.Browse("collection:${item.id}")) })
+                CollectionCard(item = item, index = idx + 1, onClick = { onOpen(ApixRoute.Browse("collection:${item.id.removePrefix("collection:")}")) })
             }
         }
         Spacer(Modifier.height(12.dp))

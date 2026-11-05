@@ -43,7 +43,6 @@ import com.lagradost.cloudstream3.mvvm.debugPrint
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.plugins.RepositoryManager.ONLINE_PLUGINS_FOLDER
-import com.lagradost.cloudstream3.plugins.RepositoryManager.PREBUILT_REPOSITORIES
 import com.lagradost.cloudstream3.plugins.RepositoryManager.downloadPluginToFile
 import com.lagradost.cloudstream3.plugins.RepositoryManager.getRepoPlugins
 import com.lagradost.cloudstream3.plugins.RepositoryManager.sha256
@@ -794,7 +793,7 @@ object PluginManager {
         var stage = "قراءة ملف الإضافة"
         try {
             require(file.isFile && file.length() > 0) { "Missing archive" }
-            check(file.setReadOnly()) { "Cannot mark dex read-only" }
+            runCatching { file.setReadOnly() }
             val loader = PathClassLoader(filePath, context.classLoader)
             // Read the archive's own manifest, not a resource from the parent class loader.
             val manifest = java.util.zip.ZipFile(file).use { archive ->

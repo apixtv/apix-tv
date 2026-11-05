@@ -152,6 +152,12 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
             else if (episode != null) append(" • E${episode}")
         }
         val progressKey = "${item.id}_s${season ?: 0}_e${episode ?: 0}"
+        val playerOpened = ApixUnifiedPlayback.launchWaiting(context, label, progressKey)
+        if (!playerOpened) {
+            resolving = false
+            Toast.makeText(context, "تعذر فتح مشغل الفيديو", Toast.LENGTH_LONG).show()
+            return
+        }
 
         resolveJob = scope.launch {
             val requestScope = this
@@ -213,6 +219,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                     } else {
                         "لم تُرجع الإضافات مصدراً لهذا العنوان. تحقق من الاسم أو جرّب عنواناً آخر."
                     }
+                    ApixUnifiedPlayback.closeWaiting(context)
                     Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                 }
             }
@@ -333,25 +340,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
             }
         }
     }
-    // Player-style screen shown the instant playback is requested; sources keep resolving behind it.
-    if (resolving) {
-        Box(
-            Modifier.fillMaxSize().background(Color.Black).clickable(enabled = false) {},
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                androidx.compose.material3.CircularProgressIndicator(color = ApixGold, strokeWidth = 3.dp)
-                Spacer(Modifier.height(18.dp))
-                if (resolveTitle.isNotBlank()) {
-                    Text(resolveTitle, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                }
-                Text(resolveLabel.ifBlank { "جاري جلب المصادر…" }, color = ApixGold, fontSize = 13.sp)
-                Spacer(Modifier.height(10.dp))
-                Text("اضغط رجوع للإلغاء", color = Color(0xFF8A8A8A), fontSize = 11.sp)
-            }
-        }
-    }
+
   }
 }
 

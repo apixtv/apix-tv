@@ -54,7 +54,9 @@ fun SectionScreen(
     val context = LocalContext.current
     val isStudio = sectionId?.startsWith("studio:") == true
     val studioId = if (isStudio) sectionId!!.removePrefix("studio:") else null
-    val studio = if (isStudio) state.catalog.studios.firstOrNull { it.id == studioId } else null
+    val studio = if (isStudio) (state.catalog.studios.firstOrNull { it.id.equals(studioId, true) }
+        ?: com.lagradost.cloudstream3.apix.data.GLOBAL_STUDIOS.firstOrNull { it.id.equals(studioId, true) }
+        ?: ApixStudio(studioId ?: "", studioId?.replaceFirstChar { it.uppercase() } ?: "الاستوديو")) else null
 
     val isCollectionDetail = sectionId?.startsWith("collection:") == true
     val collectionId = if (isCollectionDetail) sectionId!!.removePrefix("collection:") else null
@@ -93,7 +95,10 @@ fun SectionScreen(
     
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
-        AppTopBar(title = studio?.name ?: collectionItem?.title ?: title, onBack = onBack)
+        AppTopBar(
+            title = studio?.name ?: collectionItem?.title ?: title,
+            onBack = if (sectionId != null) onBack else null,
+        )
 
         if (isStudio && studio != null) {
             // Dedicated Studio Screen split into Movies and Series
@@ -245,7 +250,7 @@ fun SectionScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     itemsIndexed(visibleItems, key = { _, item -> item.id }) { idx, item ->
-                        CollectionCard(item = item, index = idx + 1, onClick = { onOpenSection("collection:${item.id}") })
+                        CollectionCard(item = item, index = idx + 1, onClick = { onOpenSection("collection:${item.id.removePrefix("collection:")}") })
                     }
                     if (visibleItems.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -274,7 +279,15 @@ fun SectionScreen(
             }
         } else {
             val rawSections = state.catalog.categorySections(kind).filter { it.items.isNotEmpty() }
-            val sections = if (kind == ApixKind.SERIES) {
+            val sections = if (kind == ApixKind.MOVIE) {
+                val preferredOrder = listOf(
+                    ApixSectionCategory.MOVIES_FOREIGN.key,
+                    ApixSectionCategory.MOVIES_ANIMATION.key,
+                    ApixSectionCategory.MOVIES_KOREAN.key,
+                    ApixSectionCategory.MOVIES_ARABIC.key,
+                )
+                rawSections.sortedBy { sec -> preferredOrder.indexOf(sec.id).let { if (it >= 0) it else 99 } }
+            } else if (kind == ApixKind.SERIES) {
                 // Display three distinct horizontal rails: Foreign, Korean, Arabic
                 val preferredOrder = listOf(
                     ApixSectionCategory.SERIES_FOREIGN.key,
