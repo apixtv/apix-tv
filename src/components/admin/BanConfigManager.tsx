@@ -6,8 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
-import { ShieldAlert, Send, Save, Wifi } from 'lucide-react';
+import { ShieldAlert, Send, Save, Wifi, Plus, Trash2, Check } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface BanConfig {
@@ -50,6 +49,7 @@ const BanConfigManager: React.FC = () => {
   const [cfg, setCfg] = useState<BanConfig>(DEFAULTS);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [newIpRows, setNewIpRows] = useState<string[]>([]);
 
   useEffect(() => {
     (async () => {
@@ -80,6 +80,53 @@ const BanConfigManager: React.FC = () => {
   };
 
   const set = <K extends keyof BanConfig>(k: K, v: BanConfig[K]) => setCfg(s => ({ ...s, [k]: v }));
+
+  const persistAllowedIps = async (nextIps: string[]) => {
+    const normalized = [...new Set(nextIps.map(ip => ip.trim()).filter(Boolean))];
+    const nextConfig = { ...cfg, vpn_allowed_ips: normalized };
+    setSaving(true);
+    try {
+      await adminDb.upsert('system_settings', {
+        key: 'ban_config', value: nextConfig, description: 'Anti-tamper and ban system',
+      }, true);
+      setCfg(nextConfig);
+      toast.success('تم حفظ عناوين IP المسموح بها');
+      return true;
+    } catch (e: any) {
+      toast.error(`فشل حفظ عناوين IP: ${e?.message ?? 'خطأ'}`);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateSavedIp = (index: number, value: string) => {
+    const next = [...(cfg.vpn_allowed_ips || [])];
+    next[index] = value;
+    set('vpn_allowed_ips', next);
+  };
+
+  const confirmSavedIp = async (index: number) => {
+    const value = (cfg.vpn_allowed_ips || [])[index]?.trim() || '';
+    if (!value) { toast.error('أدخل عنوان IP أولاً'); return; }
+    const next = [...(cfg.vpn_allowed_ips || [])];
+    if (next.some((ip, i) => i !== index && ip.trim() === value)) { toast.error('عنوان IP موجود بالفعل'); return; }
+    next[index] = value;
+    await persistAllowedIps(next);
+  };
+
+  const saveNewIp = async (index: number) => {
+    const value = (newIpRows[index] || '').trim();
+    if (!value) { toast.error('أدخل عنوان IP أولاً'); return; }
+    if ((cfg.vpn_allowed_ips || []).some(ip => ip.trim() === value)) { toast.error('عنوان IP موجود بالفعل'); return; }
+    const ok = await persistAllowedIps([...(cfg.vpn_allowed_ips || []), value]);
+    if (ok) setNewIpRows(rows => rows.filter((_, i) => i !== index));
+  };
+
+  const removeSavedIp = async (index: number) => {
+    const next = (cfg.vpn_allowed_ips || []).filter((_, i) => i !== index);
+    await persistAllowedIps(next);
+  };
 
   if (loading) return <div className="p-4 text-muted-foreground">جاري التحميل...</div>;
 
@@ -190,14 +237,53 @@ const BanConfigManager: React.FC = () => {
             عند التفعيل: أي مستخدم يشغّل VPN يُمنع من التطبيق، إلا إذا كان الـ IP الخارج ضمن القائمة المسموحة أدناه.
             يفحص السيرفر عنوان الـ IP القادم من الجهاز ويردّ إن كان مسموحاً أم لا، وتُخزَّن القائمة مشفّرة داخل التطبيق.
           </p>
-          <div className="space-y-2">
-            <Label>عناوين IP المسموح بها للـ VPN (سطر لكل IP)</Label>
-            <Textarea
-              value={(cfg.vpn_allowed_ips || []).join('\n')}
-              onChange={e => set('vpn_allowed_ips', e.target.value.split('\n').map(s => s.trim()).filter(Boolean))}
-              placeholder={"185.12.34.56\n45.66.77.88"}
-              className="bg-secondary border-border font-mono text-xs min-h-[100px]" dir="ltr"
-            />
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <Label>عناوين IP المسموح بها للـ VPN</Label>
+              <Button type="button" variant="outline" size="sm" onClick={() => setNewIpRows(rows => [...rows, ''])}>
+                <Plus className="w-4 h-4 mr-2" />إضافة IP
+              </Button>
+            </div>
+            <div className="space-y-2">
+              {(cfg.vpn_allowed_ips || []).map((ip, index) => (
+                <div key={`saved-ip-${index}`} className="flex items-center gap-2">
+                  <Input
+                    value={ip}
+                    onChange={e => updateSavedIp(index, e.target.value)}
+                    placeholder="185.12.34.56"
+                    className="bg-secondary border-border font-mono text-sm" dir="ltr"
+                  />
+                  <Button type="button" variant="outline" size="icon" aria-label="حفظ عنوان IP" disabled={saving}
+                    onClick={() => confirmSavedIp(index)}>
+                    <Check className="w-4 h-4" />
+                  </Button>
+                  <Button type="button" variant="outline" size="icon" aria-label="حذف عنوان IP" disabled={saving}
+                    onClick={() => removeSavedIp(index)}>
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
+              ))}
+              {newIpRows.map((ip, index) => (
+                <div key={`new-ip-${index}`} className="flex items-center gap-2">
+                  <Input
+                    value={ip}
+                    onChange={e => setNewIpRows(rows => rows.map((value, i) => i === index ? e.target.value : value))}
+                    placeholder="185.12.34.56"
+                    className="bg-secondary border-border font-mono text-sm" dir="ltr"
+                  />
+                  <Button type="button" variant="outline" size="icon" aria-label="حفظ عنوان IP" disabled={saving}
+                    onClick={() => saveNewIp(index)}>
+                    <Check className="w-4 h-4" />
+                  </Button>
+                  <Button type="button" variant="outline" size="icon" aria-label="إزالة خانة IP" onClick={() => setNewIpRows(rows => rows.filter((_, i) => i !== index))}>
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
+              ))}
+              {(cfg.vpn_allowed_ips || []).length === 0 && newIpRows.length === 0 && (
+                <p className="text-xs text-muted-foreground">لا توجد عناوين IP مضافة بعد.</p>
+              )}
+            </div>
           </div>
         </div>
 
