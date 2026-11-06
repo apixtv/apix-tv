@@ -310,6 +310,24 @@ public class SplashActivity extends AppCompatActivity {
                     }
                 }
 
+                // Startup VPN gate: runs before any channels/categories are fetched.
+                try {
+                    if (com.apix.app.security.DeviceIntegrity.isVpnActive(SplashActivity.this)) {
+                        boolean vpnBlocked = "VPN_BLOCK".equals(normalizedVerdict)
+                                || (v.vpnBlockEnabled && !com.apix.app.security.HandshakeClient.isIpAllowed(v.clientIp, v.vpnAllowedCsv));
+                        if (vpnBlocked) {
+                            if (com.apix.app.BuildConfig.DEBUG) {
+                                runOnUiThread(() -> android.widget.Toast.makeText(SplashActivity.this,
+                                        "DEBUG: VPN غير مصرح به (27288) — لن يتم الحظر في Debug", android.widget.Toast.LENGTH_LONG).show());
+                            } else {
+                                com.apix.app.security.Enforcement.wipeChannelCache(SplashActivity.this);
+                                com.apix.app.security.Enforcement.vpnLockout(SplashActivity.this, v);
+                                return;
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+
                 if (explicitBan) {
                     com.apix.app.security.Enforcement.enforce(SplashActivity.this, v);
                     return;

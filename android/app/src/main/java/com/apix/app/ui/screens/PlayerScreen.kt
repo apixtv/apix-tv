@@ -502,8 +502,13 @@ fun PlayerScreen(
 
     val player = remember {
         val renderersFactory = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        val tvLoadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
         ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
+            .setLoadControl(tvLoadControl)
             .setTrackSelector(trackSelector)
             .build()
     }
@@ -701,7 +706,7 @@ fun PlayerScreen(
             // HLS (.m3u8) always goes through the proxy so session tokens
             // added by redirects (?v=...) are propagated to every segment.
             val isHlsLink = streamUrl.lowercase().substringBefore('?').endsWith(".m3u8")
-            if ((cfg.useLocalProxy || isHlsLink) && !com.apix.app.LocalStreamServer.shouldBypass(streamUrl)) {
+            if (cfg.useLocalProxy && !com.apix.app.LocalStreamServer.shouldBypass(streamUrl)) {
                 withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val hdrs = HashMap<String, String>()
                     cfg.headers?.userAgent?.let { hdrs["User-Agent"] = it }
