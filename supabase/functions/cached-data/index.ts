@@ -77,7 +77,7 @@ async function getKey(): Promise<CryptoKey> {
   const raw = decodeKey(secret);
   cachedKey = await crypto.subtle.importKey(
     "raw",
-    raw,
+    raw as BufferSource,
     { name: "AES-GCM" },
     false,
     ["encrypt"],

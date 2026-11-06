@@ -72,6 +72,7 @@ class ErrorActivity : ComponentActivity() {
         val telegramUrl = intent?.getStringExtra("telegram_url")?.takeIf { it.isNotBlank() }
             ?: "https://t.me/apix_tv"
 
+        val isVpnLock = errorCode == Enforcement.CODE_VPN
         setContent {
             MaterialTheme {
                 ErrorScreen(
@@ -84,7 +85,18 @@ class ErrorActivity : ComponentActivity() {
                             startActivity(i)
                         } catch (_: Exception) {}
                     },
-                    onExit = { finishAffinity() }
+                    onExit = { finishAffinity() },
+                    isVpnLock = isVpnLock,
+                    onRecheck = {
+                        if (com.apix.app.security.DeviceIntegrity.isVpnActive(this)) {
+                            android.widget.Toast.makeText(this, "لا يمكن المتابعة: الـ VPN ما زال مفعلاً. أوقفه ثم أعد الفحص.", android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            val i = Intent(this, com.apix.app.SplashActivity::class.java)
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            startActivity(i)
+                            finish()
+                        }
+                    }
                 )
             }
         }
@@ -101,7 +113,9 @@ fun ErrorScreen(
     errorCode: String,
     reason: String,
     onContactSupport: () -> Unit,
-    onExit: () -> Unit
+    onExit: () -> Unit,
+    isVpnLock: Boolean = false,
+    onRecheck: () -> Unit = {}
 ) {
     val telegramFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { telegramFocus.requestFocus() } }
@@ -186,6 +200,16 @@ fun ErrorScreen(
             )
 
             Spacer(Modifier.height(12.dp))
+
+            if (isVpnLock) {
+                FocusButton(
+                    text = "إعادة الفحص بعد إيقاف الـ VPN",
+                    container = Gold,
+                    content = Ink,
+                    onClick = onRecheck
+                )
+                Spacer(Modifier.height(12.dp))
+            }
 
             FocusButton(
                 text = "إغلاق التطبيق",
