@@ -437,7 +437,7 @@ public class SupabaseDataManager {
         conn.setRequestProperty("Authorization", "Bearer " + SUPABASE_ANON_KEY);
         conn.setRequestProperty("Content-Type", "application/json");
         conn.setRequestProperty("Accept", "application/json");
-        com.apix.app.security.Net.verifyPins(conn);
+        Net.verifyPins(conn);
         try (java.io.OutputStream os = conn.getOutputStream()) {
             os.write(jsonBody.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
@@ -596,8 +596,7 @@ public class SupabaseDataManager {
                 JSONObject err = new JSONObject();
                 err.put("success", false);
                 err.put("error", "MAX_DEVICES_REACHED");
-                err.put("message", "لقد وصلت إلى عدد الأجهزة المسموح بها لهذا الاشتراك (" + activeCount + " / " + maxDev + "). لا يمكنك الاتصال بالسيرفر بهذا الجهاز.
-عليك التواصل مع المدير لحذف أحد الأجهزة.");
+                err.put("message", "لقد وصلت إلى عدد الأجهزة المسموح بها لهذا الاشتراك (" + activeCount + " / " + maxDev + "). لا يمكنك الاتصال بالسيرفر بهذا الجهاز.\nعليك التواصل مع المدير لحذف أحد الأجهزة.");
                 err.put("device_count", activeCount);
                 err.put("max_devices", maxDev);
                 err.put("telegram", telegram);
