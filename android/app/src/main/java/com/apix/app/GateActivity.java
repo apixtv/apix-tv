@@ -147,26 +147,82 @@ public class GateActivity extends AppCompatActivity {
         finish();
     }
 
-    private void verifyBypassCode(String code) {
+    private void verifyBypassCode(String rawCode) {
+        final String code = rawCode.trim();
+
+        android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
+        progress.setMessage("جاري الاتصال بالسيرفر وفحص الأجهزة المسجلة...");
+        progress.setCancelable(false);
+        progress.show();
+
         new Thread(() -> {
             try {
-                JSONObject cfg = SupabaseDataManager.fetchGateConfig();
-                String expected = cfg != null ? cfg.optString("bypassCode", "") : "";
-                if (!TextUtils.isEmpty(expected) && expected.equals(code)) {
-                    SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-                    sp.edit()
-                        .putBoolean(KEY_BYPASS_OK, true)
-                        .putString(KEY_BYPASS_CODE, code)
-                        .putLong("bypass_at", System.currentTimeMillis())
-                        .commit(); // synchronous: Splash must see the flag on next launch
-                    runOnUiThread(this::goToMain);
-                } else {
-                    runOnUiThread(() -> android.widget.Toast.makeText(this, "كود غير صحيح", android.widget.Toast.LENGTH_SHORT).show());
-                }
+                String deviceId = com.apix.app.security.DeviceIntegrity.deviceId(this);
+                String model = android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL;
+                JSONObject result = SupabaseDataManager.verifyAccessCode(this, code, deviceId, model);
+
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    try { progress.dismiss(); } catch (Throwable ignored) {}
+
+                    if (result != null && result.optBoolean("success", false)) {
+                        String username = result.optString("username", "");
+                        int count = result.optInt("device_count", 1);
+                        int max = result.optInt("max_devices", 1);
+                        String welcomeMsg = !TextUtils.isEmpty(username)
+                            ? "أهلاً بك " + username + " (" + count + " / " + max + ")"
+                            : "تم التحقق بنجاح";
+                        android.widget.Toast.makeText(this, welcomeMsg, android.widget.Toast.LENGTH_LONG).show();
+
+                        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+                        sp.edit()
+                            .putBoolean(KEY_BYPASS_OK, true)
+                            .putString(KEY_BYPASS_CODE, code)
+                            .putString("vip_username", username)
+                            .putLong("bypass_at", System.currentTimeMillis())
+                            .commit();
+                        goToMain();
+                    } else {
+                        String err = result != null ? result.optString("error", "UNKNOWN") : "UNKNOWN";
+                        String msg = result != null ? result.optString("message", "كود غير صحيح") : "تعذر الاتصال بالسيرفر";
+                        String telegram = result != null ? result.optString("telegram", "https://t.me/apix_tv") : "https://t.me/apix_tv";
+
+                        if ("MAX_DEVICES_REACHED".equals(err)) {
+                            showLimitReachedDialog("اكتمل الحد الأقصى للأجهزة", msg, telegram);
+                        } else if ("DEVICE_BANNED".equals(err)) {
+                            showLimitReachedDialog("تم حظر هذا الجهاز", msg, telegram);
+                        } else if ("EXPIRED".equals(err) || "ACCOUNT_DISABLED".equals(err)) {
+                            showLimitReachedDialog("حالة الاشتراك", msg, telegram);
+                        } else {
+                            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
             } catch (Exception e) {
-                runOnUiThread(() -> android.widget.Toast.makeText(this, "تعذر التحقق", android.widget.Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    try { progress.dismiss(); } catch (Throwable ignored) {}
+                    android.widget.Toast.makeText(this, "تعذر الاتصال بالسيرفر: " + e.getMessage(), android.widget.Toast.LENGTH_SHORT).show();
+                });
             }
         }).start();
+    }
+
+    private void showLimitReachedDialog(String title, String message, String telegramUrl) {
+        new android.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setCancelable(false)
+            .setPositiveButton("التواصل مع المدير (Telegram)", (d, w) -> {
+                try {
+                    Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(telegramUrl));
+                    startActivity(it);
+                } catch (Throwable t) {
+                    android.widget.Toast.makeText(this, "الرابط: " + telegramUrl, android.widget.Toast.LENGTH_LONG).show();
+                }
+            })
+            .setNegativeButton("إلغاء", null)
+            .show();
     }
 
     private void goToMain() {
@@ -208,8 +264,23 @@ public class GateActivity extends AppCompatActivity {
     public static void revalidateBypass(android.content.Context ctx, String currentCode) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, MODE_PRIVATE);
         String stored = sp.getString(KEY_BYPASS_CODE, null);
-        if (stored == null || !stored.equals(currentCode)) {
-            sp.edit().remove(KEY_BYPASS_OK).remove(KEY_BYPASS_CODE).apply();
+        if (stored == null) return;
+
+        // If master code matches
+        if (!TextUtils.isEmpty(currentCode) && stored.equals(currentCode)) {
+            return;
+        }
+
+        // Check if device is still authorized for this VIP code
+        try {
+            String deviceId = com.apix.app.security.DeviceIntegrity.deviceId(ctx);
+            JSONObject res = SupabaseDataManager.checkVipDeviceStatus(stored, deviceId);
+            if (res != null && !res.optBoolean("valid", false)) {
+                // Admin removed device or banned it -> revoke access immediately!
+                sp.edit().remove(KEY_BYPASS_OK).remove(KEY_BYPASS_CODE).remove("vip_username").apply();
+            }
+        } catch (Throwable t) {
+            // Keep until next online check
         }
     }
 }

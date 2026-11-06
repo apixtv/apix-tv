@@ -1,32 +1,28 @@
 {
-  "name": "APiX",
-  "short_name": "APiX",
-  "description": "شاهد أفضل القنوات الرياضية والإخبارية والترفيهية بجودة عالية",
-  "start_url": "/",
+  "name": "APiX TV - لوحة تحكم المشرف",
+  "short_name": "لوحة التحكم",
+  "description": "لوحة تحكم المشرف APiX TV PLUS",
+  "start_url": "/admin-h",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#000000",
+  "background_color": "#0a0a0a",
+  "theme_color": "#f59e0b",
   "orientation": "any",
   "icons": [
     {
-      "src": "/favicon.ico",
-      "sizes": "64x64",
-      "type": "image/x-icon"
-    },
-    {
-      "src": "/icons/icon-192.png",
+      "src": "/icons/admin-icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/admin-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     }
   ],
-  "categories": ["entertainment", "video"],
+  "categories": ["utilities", "productivity"],
   "lang": "ar",
   "dir": "rtl"
 }

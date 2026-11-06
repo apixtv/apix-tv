@@ -427,7 +427,266 @@ public class SupabaseDataManager {
 
     // ========== Internal ==========
 
-    private static String restGet(String path) throws Exception {
+        public static String restPost(String path, String jsonBody) throws Exception {
+        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(SUPABASE_URL + path).openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(20000);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("apikey", SUPABASE_ANON_KEY);
+        conn.setRequestProperty("Authorization", "Bearer " + SUPABASE_ANON_KEY);
+        conn.setRequestProperty("Content-Type", "application/json");
+        conn.setRequestProperty("Accept", "application/json");
+        com.apix.app.security.Net.verifyPins(conn);
+        try (java.io.OutputStream os = conn.getOutputStream()) {
+            os.write(jsonBody.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        int code = conn.getResponseCode();
+        java.io.InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+        StringBuilder sb = new StringBuilder();
+        if (is != null) {
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(is, java.nio.charset.StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+            }
+        }
+        if (code < 200 || code >= 300) throw new Exception("HTTP " + code + ": " + sb);
+        return sb.toString();
+    }
+
+    /**
+     * Verifies access code against server edge function or system_settings.
+     */
+    public static JSONObject verifyAccessCode(Context ctx, String code, String deviceId, String model) {
+        // 1. Try calling the Edge Function verify-access-code
+        try {
+            JSONObject req = new JSONObject();
+            req.put("code", code);
+            req.put("device_id", deviceId);
+            req.put("model", model);
+            String resp = restPost("/functions/v1/verify-access-code", req.toString());
+            return new JSONObject(resp);
+        } catch (Exception edgeErr) {
+            Log.w(TAG, "verify-access-code function fallback to direct check: " + edgeErr.getMessage());
+        }
+
+        // 2. Fallback directly through REST system_settings:
+        try {
+            JSONObject gate = fetchGateConfig();
+            String master = gate != null ? gate.optString("bypassCode", "") : "";
+            String telegram = gate != null ? gate.optString("telegramUrl", "https://t.me/apix_tv") : "https://t.me/apix_tv";
+            if (!android.text.TextUtils.isEmpty(master) && master.equalsIgnoreCase(code)) {
+                JSONObject ok = new JSONObject();
+                ok.put("success", true);
+                ok.put("is_master", true);
+                ok.put("telegram", telegram);
+                return ok;
+            }
+
+            String rawAcc = restGet("/rest/v1/system_settings?key=eq.vip_access_accounts&select=id,value");
+            JSONArray arr = new JSONArray(rawAcc);
+            if (arr.length() == 0) {
+                JSONObject err = new JSONObject();
+                err.put("success", false);
+                err.put("error", "INVALID_CODE");
+                err.put("message", "كود الدخول أو الاشتراك غير صحيح");
+                return err;
+            }
+
+            JSONObject row = arr.getJSONObject(0);
+            JSONObject val = row.optJSONObject("value");
+            JSONArray accs = val != null ? val.optJSONArray("accounts") : new JSONArray();
+            if (accs == null) accs = new JSONArray();
+
+            JSONObject foundAcc = null;
+            int foundIdx = -1;
+            for (int i = 0; i < accs.length(); i++) {
+                JSONObject a = accs.getJSONObject(i);
+                String c = a.optString("code", "");
+                if (c.equalsIgnoreCase(code)) {
+                    foundAcc = a;
+                    foundIdx = i;
+                    break;
+                }
+            }
+
+            if (foundAcc == null) {
+                JSONObject err = new JSONObject();
+                err.put("success", false);
+                err.put("error", "INVALID_CODE");
+                err.put("message", "كود الدخول أو الاشتراك غير صحيح");
+                return err;
+            }
+
+            if (!foundAcc.optBoolean("active", true)) {
+                JSONObject err = new JSONObject();
+                err.put("success", false);
+                err.put("error", "ACCOUNT_DISABLED");
+                err.put("message", "هذا الحساب معطل حالياً من قِبل إدارة السيرفر");
+                err.put("telegram", telegram);
+                return err;
+            }
+
+            String expStr = foundAcc.optString("expires_at", "");
+            if (!expStr.isEmpty()) {
+                try {
+                    java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+                    java.util.Date expDate = sdf.parse(expStr.substring(0, Math.min(10, expStr.length())));
+                    if (expDate != null && expDate.getTime() < System.currentTimeMillis()) {
+                        JSONObject err = new JSONObject();
+                        err.put("success", false);
+                        err.put("error", "EXPIRED");
+                        err.put("message", "انتهت صلاحية هذا الاشتراك. يرجى مراجعة الإدارة للتجديد.");
+                        err.put("telegram", telegram);
+                        return err;
+                    }
+                } catch (Throwable ignored) {}
+            }
+
+            JSONArray linked = foundAcc.optJSONArray("linked_devices");
+            if (linked == null) {
+                linked = new JSONArray();
+                foundAcc.put("linked_devices", linked);
+            }
+
+            int maxDev = Math.max(1, foundAcc.optInt("max_devices", 1));
+            JSONObject existingDev = null;
+            int devIdx = -1;
+            for (int j = 0; j < linked.length(); j++) {
+                JSONObject d = linked.getJSONObject(j);
+                if (deviceId.equalsIgnoreCase(d.optString("device_id", ""))) {
+                    existingDev = d;
+                    devIdx = j;
+                    break;
+                }
+            }
+
+            if (existingDev != null) {
+                if (existingDev.optBoolean("banned", false)) {
+                    JSONObject err = new JSONObject();
+                    err.put("success", false);
+                    err.put("error", "DEVICE_BANNED");
+                    err.put("message", "تم حظر هذا الجهاز بشكل منفرد من قِبل إدارة السيرفر. باقي أجهزة الاشتراك تعمل بشكل طبيعي.");
+                    err.put("telegram", telegram);
+                    return err;
+                }
+                existingDev.put("last_seen_at", new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).format(new java.util.Date()));
+                if (!android.text.TextUtils.isEmpty(model)) existingDev.put("model", model);
+                linked.put(devIdx, existingDev);
+                foundAcc.put("linked_devices", linked);
+                accs.put(foundIdx, foundAcc);
+                val.put("accounts", accs);
+                saveSettingsValue("vip_access_accounts", val);
+
+                JSONObject ok = new JSONObject();
+                ok.put("success", true);
+                ok.put("username", foundAcc.optString("username", ""));
+                ok.put("device_count", linked.length());
+                ok.put("max_devices", maxDev);
+                ok.put("telegram", telegram);
+                return ok;
+            }
+
+            int activeCount = 0;
+            for (int k = 0; k < linked.length(); k++) {
+                if (!linked.getJSONObject(k).optBoolean("banned", false)) activeCount++;
+            }
+
+            if (activeCount >= maxDev) {
+                JSONObject err = new JSONObject();
+                err.put("success", false);
+                err.put("error", "MAX_DEVICES_REACHED");
+                err.put("message", "لقد وصلت إلى عدد الأجهزة المسموح بها لهذا الاشتراك (" + activeCount + " / " + maxDev + "). لا يمكنك الاتصال بالسيرفر بهذا الجهاز.
+عليك التواصل مع المدير لحذف أحد الأجهزة.");
+                err.put("device_count", activeCount);
+                err.put("max_devices", maxDev);
+                err.put("telegram", telegram);
+                return err;
+            }
+
+            JSONObject newDev = new JSONObject();
+            newDev.put("device_id", deviceId);
+            newDev.put("model", model);
+            String nowIso = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).format(new java.util.Date());
+            newDev.put("added_at", nowIso);
+            newDev.put("last_seen_at", nowIso);
+            newDev.put("banned", false);
+            linked.put(newDev);
+
+            foundAcc.put("linked_devices", linked);
+            accs.put(foundIdx, foundAcc);
+            val.put("accounts", accs);
+            saveSettingsValue("vip_access_accounts", val);
+
+            JSONObject ok = new JSONObject();
+            ok.put("success", true);
+            ok.put("username", foundAcc.optString("username", ""));
+            ok.put("device_count", linked.length());
+            ok.put("max_devices", maxDev);
+            ok.put("telegram", telegram);
+            return ok;
+        } catch (Exception e) {
+            Log.e(TAG, "verifyAccessCode fallback error", e);
+            JSONObject err = new JSONObject();
+            err.put("success", false);
+            err.put("error", "ERROR");
+            err.put("message", "تعذر التحقق من السيرفر: " + e.getMessage());
+            return err;
+        }
+    }
+
+    /**
+     * Checks if a VIP-authorized device is still valid and not deleted/banned by admin.
+     */
+    public static JSONObject checkVipDeviceStatus(String code, String deviceId) {
+        try {
+            String rawAcc = restGet("/rest/v1/system_settings?key=eq.vip_access_accounts&select=value");
+            JSONArray arr = new JSONArray(rawAcc);
+            if (arr.length() == 0) return null;
+            JSONObject val = arr.getJSONObject(0).optJSONObject("value");
+            JSONArray accs = val != null ? val.optJSONArray("accounts") : null;
+            if (accs == null) return null;
+
+            for (int i = 0; i < accs.length(); i++) {
+                JSONObject a = accs.getJSONObject(i);
+                if (code.equalsIgnoreCase(a.optString("code", ""))) {
+                    if (!a.optBoolean("active", true)) {
+                        JSONObject res = new JSONObject();
+                        res.put("valid", false);
+                        return res;
+                    }
+                    JSONArray linked = a.optJSONArray("linked_devices");
+                    if (linked == null) break;
+                    for (int j = 0; j < linked.length(); j++) {
+                        JSONObject d = linked.getJSONObject(j);
+                        if (deviceId.equalsIgnoreCase(d.optString("device_id", ""))) {
+                            JSONObject res = new JSONObject();
+                            res.put("valid", !d.optBoolean("banned", false));
+                            return res;
+                        }
+                    }
+                    // Device not in linked list (admin deleted it)
+                    JSONObject res = new JSONObject();
+                    res.put("valid", false);
+                    return res;
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    public static void saveSettingsValue(String key, JSONObject valueObj) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("key", key);
+            body.put("value", valueObj);
+            restPost("/functions/v1/save-system-settings", body.toString());
+        } catch (Exception e) {
+            Log.w(TAG, "saveSettingsValue error: " + e.getMessage());
+        }
+    }
+
+private static String restGet(String path) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(SUPABASE_URL + path).openConnection();
         conn.setRequestMethod("GET");
         conn.setConnectTimeout(15000);
