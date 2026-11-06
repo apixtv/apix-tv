@@ -94,7 +94,7 @@ export default function VipManager() {
       if (data?.value && Array.isArray((data.value as any)?.accounts)) {
         setAccessAccounts((data.value as any).accounts);
       } else if (Array.isArray(data?.value)) {
-        setAccessAccounts(data.value as VipAccessAccount[]);
+        setAccessAccounts(data.value as unknown as VipAccessAccount[]);
       } else {
         setAccessAccounts([]);
       }
