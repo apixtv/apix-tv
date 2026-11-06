@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.util.Log;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -627,9 +628,14 @@ public class SupabaseDataManager {
         } catch (Exception e) {
             Log.e(TAG, "verifyAccessCode fallback error", e);
             JSONObject err = new JSONObject();
-            err.put("success", false);
-            err.put("error", "ERROR");
-            err.put("message", "تعذر التحقق من السيرفر: " + e.getMessage());
+            try {
+                err.put("success", false);
+                err.put("error", "ERROR");
+                err.put("message", "تعذر التحقق من السيرفر: " + e.getMessage());
+            } catch (JSONException ignored) {
+                // Best-effort fallback payload: JSONObject.put declares JSONException,
+                // and this block already sits inside a catch, so it must handle it locally.
+            }
             return err;
         }
     }
