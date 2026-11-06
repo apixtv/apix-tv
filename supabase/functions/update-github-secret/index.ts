@@ -93,7 +93,7 @@ Deno.serve(async (req) => {
 
     // Use tweetnacl sealed-box (same approach as admin-write — proven to work in Deno edge)
     const sealedMod: any = await import('https://esm.sh/tweetnacl-sealedbox-js@1.2.0');
-    const naclUtil: any = (await import('https://esm.sh/tweetnacl-util@0.15.1')).default;
+    const naclUtil: any = ((await import('https://esm.sh/tweetnacl-util@0.15.1')) as any).default;
     const seal = sealedMod.seal || sealedMod.default?.seal || sealedMod.default;
     if (typeof seal !== 'function') throw new Error('sealed-box seal() not found');
     const pubKeyBytes = naclUtil.decodeBase64(publicKey);
