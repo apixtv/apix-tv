@@ -23,11 +23,17 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { supabase } from '@/integrations/supabase/client';
 import { adminDb } from '@/lib/adminDb';
-import { LogOut, Settings, Tv, Menu, Folder, Shield, Bell, Megaphone, Lock, DoorOpen, Users, Smartphone, Crown, Cloud, Film } from 'lucide-react';
+import { LogOut, Settings, Tv, Menu, Folder, Shield, Bell, Megaphone, Lock, DoorOpen, Users, Smartphone, Crown, Cloud, Film, Download } from 'lucide-react';
+import { toast } from 'sonner';
 
 const updateAdminManifest = () => {
-  const existingManifest = document.querySelector('link[rel="manifest"]');
-  if (existingManifest) existingManifest.setAttribute('href', '/admin-manifest.json');
+  let existingManifest = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
+  if (!existingManifest) {
+    existingManifest = document.createElement('link');
+    existingManifest.rel = 'manifest';
+    document.head.appendChild(existingManifest);
+  }
+  existingManifest.setAttribute('href', '/admin-manifest.json');
 };
 
 const AdminDashboard: React.FC = () => {
@@ -35,6 +41,26 @@ const AdminDashboard: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<{ id: string; name: string } | null>(null);
   const [showSettingsSection, setShowSettingsSection] = useState(true);
   const [settingsConfigLoaded, setSettingsConfigLoaded] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+
+  useEffect(() => {
+    const handlePrompt = (e: any) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handlePrompt);
+    return () => window.removeEventListener('beforeinstallprompt', handlePrompt);
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (installPrompt) {
+      installPrompt.prompt();
+      const res = await installPrompt.userChoice;
+      if (res.outcome === 'accepted') setInstallPrompt(null);
+    } else {
+      toast.info('لتثبيت اللوحة كتطبيق على هاتفك: افتح خيارات المتصفح (⋮) ثم اضغط "إضافة إلى الشاشة الرئيسية" أو "تثبيت التطبيق"');
+    }
+  };
 
   useEffect(() => {
     updateAdminManifest();
@@ -93,16 +119,28 @@ const AdminDashboard: React.FC = () => {
                 <h1 className="text-xl font-bold text-foreground">لوحة تحكم المشرف</h1>
               </div>
             </div>
-            <Button variant="outline" onClick={logout}
-              className="border-border hover:bg-destructive hover:text-destructive-foreground hover:border-destructive">
-              <LogOut className="w-4 h-4 mr-2" />
-              تسجيل الخروج
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleInstallApp}
+                className="border-primary/50 text-primary hover:bg-primary/10 gap-1.5 h-9"
+              >
+                <Download className="w-4 h-4" />
+                <span className="hidden sm:inline">تثبيت اللوحة كـ تطبيق</span>
+                <span className="sm:hidden">تثبيت كـ تطبيق</span>
+              </Button>
+              <Button variant="outline" size="sm" onClick={logout}
+                className="border-border hover:bg-destructive hover:text-destructive-foreground hover:border-destructive h-9">
+                <LogOut className="w-4 h-4 mr-1.5" />
+                <span className="hidden sm:inline">تسجيل الخروج</span>
+              </Button>
+            </div>
           </div>
         </div>
       </header>
 
-      <main className="container mx-auto px-4 py-6">
+      <main className="container mx-auto px-2 sm:px-4 py-6 w-full max-w-full overflow-x-hidden">
         <Tabs defaultValue="categories" className="space-y-6">
           <TabsList className="bg-secondary border border-border w-full overflow-x-auto flex-nowrap justify-start">
             <TabsTrigger value="categories" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">

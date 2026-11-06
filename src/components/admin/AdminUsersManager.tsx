@@ -49,27 +49,29 @@ const UserRow: React.FC<{ u: AppUser; onAction: (a: RowAction) => void }> = ({ u
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(u.custom_name ?? '');
   return (
-    <div className="p-3 rounded-lg bg-secondary border border-border space-y-2">
+    <div className="p-3 rounded-lg bg-secondary border border-border space-y-2 w-full max-w-full overflow-hidden">
       <div className="flex items-start justify-between gap-2 flex-wrap">
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0 max-w-full">
           {/* Custom name (admin label) */}
           {editing ? (
-            <div className="flex items-center gap-2 mb-1">
+            <div className="flex items-center gap-1.5 mb-1.5 w-full max-w-full">
               <Input
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="اسم وصفي مثل: جهاز محمد"
-                className="h-7 text-sm bg-background border-border"
+                className="h-8 text-xs bg-background border-border flex-1 min-w-0"
                 maxLength={60}
               />
-              <Button size="icon" variant="ghost" className="h-7 w-7"
-                onClick={() => { onAction({ kind: 'rename', body: { device_id: u.device_id, custom_name: name } }); setEditing(false); }}>
-                <Check className="w-3.5 h-3.5 text-emerald-500" />
+              <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30"
+                onClick={() => { onAction({ kind: 'rename', body: { device_id: u.device_id, custom_name: name } }); setEditing(false); }}
+                title="حفظ الاسم">
+                <Check className="w-4 h-4 text-emerald-500" />
               </Button>
-              <Button size="icon" variant="ghost" className="h-7 w-7"
-                onClick={() => { setName(u.custom_name ?? ''); setEditing(false); }}>
-                <X className="w-3.5 h-3.5 text-muted-foreground" />
+              <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0 hover:bg-background border border-border"
+                onClick={() => { setName(u.custom_name ?? ''); setEditing(false); }}
+                title="إلغاء">
+                <X className="w-4 h-4 text-muted-foreground" />
               </Button>
             </div>
           ) : (
@@ -77,12 +79,27 @@ const UserRow: React.FC<{ u: AppUser; onAction: (a: RowAction) => void }> = ({ u
               <p className="text-sm font-semibold text-foreground truncate">
                 {u.custom_name?.trim() ? u.custom_name : <span className="text-muted-foreground italic font-normal">جهاز بدون اسم</span>}
               </p>
-              <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => setEditing(true)}>
+              <Button size="icon" variant="ghost" className="h-6 w-6 shrink-0" onClick={() => setEditing(true)} title="تعديل اسم الجهاز">
                 <Pencil className="w-3 h-3" />
               </Button>
             </div>
           )}
-          <p className="font-mono text-xs text-muted-foreground truncate">{u.device_id}</p>
+          {/* Clean Device ID with Copy */}
+          <div className="flex items-center gap-1.5 mt-0.5 max-w-full">
+            <span className="font-mono text-[11px] text-muted-foreground truncate select-all" dir="ltr" title={u.device_id}>
+              {u.device_id.length > 24 ? `${u.device_id.slice(0, 12)}...${u.device_id.slice(-8)}` : u.device_id}
+            </span>
+            <button
+              type="button"
+              className="text-[10px] text-primary hover:underline shrink-0 px-1 py-0.5 rounded bg-primary/10"
+              onClick={() => {
+                navigator.clipboard.writeText(u.device_id);
+                toast.success('تم نسخ معرّف الجهاز');
+              }}
+            >
+              نسخ
+            </button>
+          </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground mt-1">
             <span className="flex items-center gap-1"><Globe className="w-3 h-3" />{u.country ?? '—'} {u.city ? `· ${u.city}` : ''}</span>
             <span>· IP: {u.ip_address ?? '—'}</span>

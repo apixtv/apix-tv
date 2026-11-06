@@ -144,8 +144,8 @@ const FallbackServersEditor: React.FC<Props> = ({ servers, onChange }) => {
       ) : (
         <div className="space-y-2">
           {servers.map((s, i) => (
-            <div key={s.id} className="flex items-center gap-2 p-2 rounded-md bg-background border border-border">
-              <div className="flex flex-col gap-0.5">
+            <div key={s.id} className="flex items-center gap-2 p-2 rounded-md bg-background border border-border w-full max-w-full overflow-hidden">
+              <div className="flex flex-col gap-0.5 shrink-0">
                 <Button type="button" size="icon" variant="ghost" className="h-5 w-5 p-0" disabled={i === 0} onClick={() => move(i, -1)}>
                   <ChevronUp className="w-3 h-3" />
                 </Button>
@@ -162,10 +162,10 @@ const FallbackServersEditor: React.FC<Props> = ({ servers, onChange }) => {
                 </p>
                 <p className="text-xs text-muted-foreground font-mono truncate" dir="ltr">{s.url || '—'}</p>
               </div>
-              <Button type="button" size="icon" variant="ghost" onClick={() => startEdit(s)}>
+              <Button type="button" size="icon" variant="ghost" className="shrink-0" onClick={() => startEdit(s)}>
                 <Edit2 className="w-4 h-4" />
               </Button>
-              <Button type="button" size="icon" variant="ghost" className="text-destructive" onClick={() => remove(s.id)}>
+              <Button type="button" size="icon" variant="ghost" className="shrink-0 text-destructive" onClick={() => remove(s.id)}>
                 <Trash2 className="w-4 h-4" />
               </Button>
             </div>
@@ -174,7 +174,7 @@ const FallbackServersEditor: React.FC<Props> = ({ servers, onChange }) => {
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="bg-card border-border max-w-2xl max-h-[85vh] overflow-y-auto">
+        <DialogContent className="bg-card border-border max-w-2xl w-full max-h-[85vh] overflow-y-auto overflow-x-hidden">
           <DialogHeader><DialogTitle>إعدادات السيرفر البديل</DialogTitle></DialogHeader>
           {draft && (
             <div className="space-y-4 py-2">

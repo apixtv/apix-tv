@@ -1,8 +1,10 @@
 {
-  "name": "TV Control",
-  "short_name": "TV Control",
-  "description": "لوحة تحكم TV PLUS",
+  "id": "/admin-h",
+  "name": "TV Control - لوحة التحكم",
+  "short_name": "لوحة التحكم",
+  "description": "لوحة تحكم المشرف APiX TV PLUS",
   "start_url": "/admin-h",
+  "scope": "/admin-h",
   "display": "standalone",
   "background_color": "#0a0a0a",
   "theme_color": "#f59e0b",
@@ -21,7 +23,10 @@
       "purpose": "any maskable"
     }
   ],
-  "categories": ["utilities"],
+  "categories": [
+    "utilities",
+    "productivity"
+  ],
   "lang": "ar",
   "dir": "rtl"
 }
