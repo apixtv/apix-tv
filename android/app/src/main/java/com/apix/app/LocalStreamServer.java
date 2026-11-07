@@ -191,7 +191,7 @@ public final class LocalStreamServer extends NanoHTTPD {
         String path = q >= 0 ? lowerUrl.substring(0, q) : lowerUrl;
         
         if (path.endsWith(".mpd") || lowerUrl.contains("format=mpd")) ext = ".mpd";
-        else if (path.endsWith(".m3u8")) ext = ".m3u8";
+        else if (path.endsWith(".m3u8") || lowerUrl.contains(".m3u8") || lowerUrl.contains("/playlist") || lowerUrl.contains("vixsrc") || lowerUrl.contains("/hls/") || (lowerUrl.contains("type=video") && lowerUrl.contains("token="))) ext = ".m3u8";
         else if (path.endsWith(".ts")) ext = ".ts";
 
         // إقناع المشغل أنه يقرأ ملفاً حقيقياً

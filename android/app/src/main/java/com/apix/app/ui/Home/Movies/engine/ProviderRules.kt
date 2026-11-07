@@ -6,6 +6,7 @@ data class MoviesConfig(
     @SerializedName("enabled") val enabled: Boolean = true,
     @SerializedName("timpdEnabled") val timpdEnabled: Boolean = true,
     @SerializedName("vixsrcEnabled") val vixsrcEnabled: Boolean = true,
+    @SerializedName("playerType") val playerType: String = "kt",
     @SerializedName("timpdKeys") val timpdKeys: List<String> = emptyList(),
     @SerializedName("providers") val providers: List<ProviderRule> = emptyList(),
 )

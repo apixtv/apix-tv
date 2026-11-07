@@ -34,6 +34,7 @@ public class MediaSourceBuilder {
         if (forced != null) builder.setMimeType(forced);
 
         applyDrm(builder, config);
+        applySubtitles(builder, config);
         return builder.build();
     }
 
@@ -49,7 +50,7 @@ public class MediaSourceBuilder {
         if (url == null) return null;
         String l = url.toLowerCase();
         if (hint) return MimeTypes.APPLICATION_M3U8;
-        if (l.contains(".m3u8") || l.contains("#hls")) return MimeTypes.APPLICATION_M3U8;
+        if (l.contains(".m3u8") || l.contains("#hls") || l.contains("/hls/") || l.contains("/playlist") || l.contains("vixsrc") || l.contains("rendition=") || (l.contains("type=video") && l.contains("token="))) return MimeTypes.APPLICATION_M3U8;
         if (l.contains(".mpd")) return MimeTypes.APPLICATION_MPD;
         if (l.contains(".ts") && (l.contains("?") || l.endsWith(".ts"))) return MimeTypes.VIDEO_MP2T;
         // HLS hidden behind fake image / web / disguised extensions (centerfastai, html, js, etc.)
@@ -60,6 +61,43 @@ public class MediaSourceBuilder {
             return MimeTypes.APPLICATION_M3U8;
         }
         return null;
+    }
+
+
+    private static void applySubtitles(MediaItem.Builder builder, StreamConfig config) {
+        if (config == null) return;
+        java.util.List<MediaItem.SubtitleConfiguration> list = new java.util.ArrayList<>();
+        if (config.hasSubtitleTracks()) {
+            for (StreamConfig.SubtitleTrack st : config.subtitleTracks) {
+                if (st.url == null || st.url.isEmpty()) continue;
+                String mime = st.mimeType;
+                if (mime == null || mime.isEmpty()) {
+                    String lower = st.url.toLowerCase();
+                    if (lower.contains(".vtt")) mime = MimeTypes.TEXT_VTT;
+                    else if (lower.contains(".ttml") || lower.contains(".dfxp")) mime = MimeTypes.APPLICATION_TTML;
+                    else if (lower.contains(".ass") || lower.contains(".ssa")) mime = MimeTypes.TEXT_SSA;
+                    else mime = MimeTypes.APPLICATION_SUBRIP;
+                }
+                MediaItem.SubtitleConfiguration.Builder sb = new MediaItem.SubtitleConfiguration.Builder(Uri.parse(st.url))
+                        .setMimeType(mime)
+                        .setLanguage(st.language != null ? st.language : "ar")
+                        .setLabel(st.name != null ? st.name : "عربي")
+                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT);
+                list.add(sb.build());
+            }
+        } else if (config.subtitleUrl != null && !config.subtitleUrl.isEmpty()) {
+            String mime = config.subtitleUrl.toLowerCase().contains(".srt") ? MimeTypes.APPLICATION_SUBRIP : MimeTypes.TEXT_VTT;
+            MediaItem.SubtitleConfiguration sub = new MediaItem.SubtitleConfiguration.Builder(Uri.parse(config.subtitleUrl))
+                    .setMimeType(mime)
+                    .setLanguage("ar")
+                    .setLabel("عربي")
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build();
+            list.add(sub);
+        }
+        if (!list.isEmpty()) {
+            builder.setSubtitleConfigurations(list);
+        }
     }
 
     public static androidx.media3.extractor.DefaultExtractorsFactory createExtractorsFactory() {

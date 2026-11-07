@@ -1,17 +1,21 @@
 package com.apix.app.ui.Home.Movies.player
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import com.apix.app.data.*
+import com.apix.app.ui.Home.Movies.engine.MovieGateway
 import com.apix.app.ui.screens.PlayerScreen
 import org.json.JSONObject
 
 @Composable
 fun MoviePlaybackScreen(onClose: () -> Unit) {
+    val context = LocalContext.current
     val raw by ApixUnifiedPlayback.streamUpdates.collectAsState()
     val parsed = remember(raw) { raw?.let { runCatching { JSONObject(it) }.getOrNull() } }
     var config by remember { mutableStateOf<PlayerConfig?>(null) }
@@ -25,8 +29,22 @@ fun MoviePlaybackScreen(onClose: () -> Unit) {
     fun close() { ApixUnifiedPlayback.cancel(); onClose() }
     BackHandler { close() }
     val active = config
-    if (active != null) PlayerScreen(config = active, onBack = { close() })
-    else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    if (active != null) {
+        val moviesConfig = remember { MovieGateway(context).config() }
+        if (moviesConfig.playerType.equals("engine2", ignoreCase = true)) {
+            LaunchedEffect(active.url) {
+                val streamConfigJson = raw ?: return@LaunchedEffect
+                context.startActivity(
+                    Intent(context, com.apix.app.PlayerActivity::class.java).apply {
+                        putExtra("streamConfig", streamConfigJson)
+                    }
+                )
+                close()
+            }
+        } else {
+            PlayerScreen(config = active, onBack = { close() })
+        }
+    } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(parsed?.optString("title").orEmpty())
             if (parsed?.has("sourceError") == true) Text(parsed.optString("sourceError"))

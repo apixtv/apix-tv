@@ -698,32 +698,44 @@ fun PlayerScreen(
                 return
             }
 
-            // ── الحماية القصوى (Local Proxy) ──────────────────────────────
-            // عند تفعيلها، نمرر روابط القوائم (m3u8/mpd) عبر سيرفر محلي
-            // 127.0.0.1:8080 يعيد كتابة الروابط الداخلية لإخفاء المصدر الأصلي.
-            // الملفات الثنائية (.mp4/.mkv) تتجاوز البروكسي تلقائياً (Bypass).
-            var playUrl = streamUrl
-            // HLS (.m3u8) always goes through the proxy so session tokens
-            // added by redirects (?v=...) are propagated to every segment.
-            val isHlsLink = streamUrl.lowercase().substringBefore('?').endsWith(".m3u8")
-            if (cfg.useLocalProxy && !com.apix.app.LocalStreamServer.shouldBypass(streamUrl)) {
+            // حل الرابط ديناميكياً ودعم HLS والروابط المشابهة لـ VixSrc و TVHub
+            val resolvedStream = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.apix.app.DynamicStreamResolver.resolve(streamUrl)
+            }
+            val workingUrl = if (!resolvedStream.url.isNullOrBlank()) resolvedStream.url else streamUrl
+            val isForceHls = resolvedStream.forceHls || detectStreamFormat(workingUrl) == "hls"
+
+            val updatedCustom = (cfg.customHeaders ?: emptyMap()).toMutableMap()
+            if (resolvedStream.headers != null && resolvedStream.headers.isNotEmpty()) {
+                updatedCustom.putAll(resolvedStream.headers)
+            }
+            val updatedHeaders = com.apix.app.data.PlayerHeaders(
+                userAgent = resolvedStream.userAgent ?: cfg.headers?.userAgent,
+                referer = resolvedStream.referer ?: cfg.headers?.referer,
+                cookie = cfg.headers?.cookie,
+                origin = cfg.headers?.origin
+            )
+            val effectiveCfg = cfg.copy(url = workingUrl, headers = updatedHeaders, customHeaders = updatedCustom)
+
+            var playUrl = workingUrl
+            if (effectiveCfg.useLocalProxy && !com.apix.app.LocalStreamServer.shouldBypass(workingUrl)) {
                 withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val hdrs = HashMap<String, String>()
-                    cfg.headers?.userAgent?.let { hdrs["User-Agent"] = it }
-                    cfg.headers?.referer?.let { hdrs["Referer"] = it }
-                    cfg.headers?.cookie?.let { hdrs["Cookie"] = it }
-                    cfg.headers?.origin?.let { hdrs["Origin"] = it }
-                    cfg.customHeaders?.forEach { (k, v) -> hdrs[k] = v }
+                    effectiveCfg.headers?.userAgent?.let { hdrs["User-Agent"] = it }
+                    effectiveCfg.headers?.referer?.let { hdrs["Referer"] = it }
+                    effectiveCfg.headers?.cookie?.let { hdrs["Cookie"] = it }
+                    effectiveCfg.headers?.origin?.let { hdrs["Origin"] = it }
+                    effectiveCfg.customHeaders?.forEach { (k, v) -> hdrs[k] = v }
                     com.apix.app.LocalStreamServer.setHeaders(hdrs)
                     com.apix.app.LocalStreamServer.ensureStarted()
-                    playUrl = com.apix.app.LocalStreamServer.wrap(streamUrl)
+                    playUrl = com.apix.app.LocalStreamServer.wrap(workingUrl)
                 }
             }
 
             player.stop()
             player.clearMediaItems()
-            val effectiveConfig = cfg.copy(url = playUrl)
-            val mediaSource = buildMediaSourceWithDrm(context, effectiveConfig, playUrl)
+            val effectiveConfig = effectiveCfg.copy(url = playUrl)
+            val mediaSource = buildMediaSourceWithDrm(context, effectiveConfig, playUrl, isForceHls)
 
             player.setMediaSource(mediaSource)
             player.prepare()
@@ -1993,7 +2005,7 @@ private fun getTrackLabel(format: Format): String {
 }
 
 @OptIn(UnstableApi::class)
-private fun buildMediaSourceWithDrm(context: Context, config: PlayerConfig, streamUrl: String): MediaSource {
+private fun buildMediaSourceWithDrm(context: Context, config: PlayerConfig, streamUrl: String, forceHls: Boolean = false): MediaSource {
     val dataSourceFactory = buildDataSourceFactory(config)
     val extractorsFactory = DefaultExtractorsFactory()
         .setTsExtractorFlags(
@@ -2013,7 +2025,7 @@ private fun buildMediaSourceWithDrm(context: Context, config: PlayerConfig, stre
     }
 
     val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
-    val format = detectStreamFormat(streamUrl)
+    val format = if (forceHls) "hls" else detectStreamFormat(streamUrl)
 
     if (format == "hls") {
         val hlsExtractorFactory = DefaultHlsExtractorFactory(
@@ -2091,10 +2103,11 @@ private fun detectStreamFormat(url: String): String {
     return when {
         lower.endsWith("#hls") || lower.contains(".png") || lower.contains(".jpg") || lower.contains(".webp") || lower.contains(".json") -> "hls"
         pathWithoutQuery.endsWith(".m3u8") || lower.contains(".m3u8") || lower.contains("/hls/") || lower.contains("format=m3u8") -> "hls"
+        lower.contains("/playlist") || lower.contains("vixsrc") || lower.contains("rendition=") || (lower.contains("type=video") && lower.contains("token=")) -> "hls"
         pathWithoutQuery.endsWith(".html") || pathWithoutQuery.endsWith(".htm") || pathWithoutQuery.endsWith(".php")
             || lower.contains(".html") || lower.contains(".htm") || lower.contains(".php")
             || lower.contains("centerfastai") || lower.contains("/index.") || lower.contains("/hd/")
-            || lower.contains("apiforyourbusiness") || lower.contains("/playlist.") || lower.contains("/pages/") -> "hls"
+            || lower.contains("apiforyourbusiness") || lower.contains("/pages/") -> "hls"
         pathWithoutQuery.endsWith(".mpd") || lower.contains(".mpd") || lower.contains("/dash/") || lower.contains("format=mpd") || lower.contains("/pltv/") || lower.contains("manifest(format=mpd") -> "dash"
         else -> "progressive"
     }
