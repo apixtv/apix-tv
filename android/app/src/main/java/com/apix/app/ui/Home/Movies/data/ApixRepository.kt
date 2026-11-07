@@ -524,9 +524,13 @@ class ApixRepository(private val context: Context) {
         val emit: (ExtractorLink) -> Unit = { if (seen.add(it.url)) onLink(it) }
         val config = gateway.config()
         if (com.apix.app.iptv.IptvAccount.isActive(context)) {
-            com.apix.app.iptv.IptvVodMatcher.resolve(context, listOf(item.title) + item.altTitles,
-                item.year, item.kind == ApixKind.MOVIE, season, episode, emit)
-            return@coroutineScope
+            launch {
+                try {
+                    com.apix.app.iptv.IptvVodMatcher.resolve(context, listOf(item.title) + item.altTitles,
+                        item.year, item.kind == ApixKind.MOVIE, season, episode, emit)
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { Log.w(TAG, "IptvVodMatcher error", e) }
+            }
         }
         val direct = item.seasons.flatMap { it.episodes }.firstOrNull {
             it.season == season && it.number == episode

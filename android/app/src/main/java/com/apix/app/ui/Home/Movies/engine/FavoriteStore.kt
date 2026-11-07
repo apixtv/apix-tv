@@ -17,8 +17,11 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
     private val prefs = context.getSharedPreferences("vip_movie_favorites", Context.MODE_PRIVATE)
     private val gson = Gson()
     private val mutex = Mutex()
-    private fun account(): String = context.getSharedPreferences("gate_prefs", 0)
-        .getString("bypass_code_used", "").orEmpty().trim().lowercase()
+    private fun account(): String {
+        val saved = context.getSharedPreferences("gate_prefs", 0)
+            .getString("bypass_code_used", "").orEmpty().trim().lowercase()
+        return if (saved.isNotBlank()) saved else "local_guest"
+    }
     private fun key(code: String) = MessageDigest.getInstance("SHA-256").digest(code.toByteArray())
         .joinToString("") { "%02x".format(it) }
 
@@ -50,6 +53,7 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
     }
 
     private fun syncLocked(code: String, key: String): List<ApixItem> {
+        if (code == "local_guest") return read(key)
         try {
             val pending = JSONObject(prefs.getString("pending:$key", "{}").orEmpty())
             pending.keys().asSequence().toList().forEach { id ->

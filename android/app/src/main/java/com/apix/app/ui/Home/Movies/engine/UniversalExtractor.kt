@@ -165,7 +165,10 @@ class UniversalExtractor(private val context: Context) {
      * Dood's pass_md5 handshake is followed only when present in the inspected page. */
     private suspend fun direct(value: Value, provider: ProviderRule, quality: Int, emit: (ExtractorLink) -> Unit, depth: Int) {
         if (isVideo(value.url)) { emit(link(provider, value.url, value.headers, quality)); return }
-        val html = RuleTransforms.unpack(value.body)
+        val effectiveValue = if (value.body.isBlank() && value.url.isNotBlank() && value.url.startsWith("http")) {
+            runCatching { fetch(value.url, value.headers, "GET", "") }.getOrDefault(value)
+        } else value
+        val html = RuleTransforms.unpack(effectiveValue.body)
         val doc = Jsoup.parse(html, value.url)
         val candidates = doc.select("video[src],source[src]").map { it.attr("src") } +
             Regex("""(?i)(?:file|src|url)\s*[=:]\s*["']([^"']+)["']""").findAll(html).take(30).map { RuleTransforms.unescape(it.groupValues[1]) }.toList()
@@ -193,7 +196,7 @@ class UniversalExtractor(private val context: Context) {
         }
     }
 
-    private fun isVideo(url: String) = Regex("(?i)\\.(m3u8|mpd|mp4|mkv|webm)(\\?|$)").containsMatchIn(url)
+    private fun isVideo(url: String) = Regex("(?i)(\\.(m3u8|mpd|mp4|mkv|webm)|/playlist|rendition=|manifest)(\\?|$)").containsMatchIn(url)
     private fun link(provider: ProviderRule, url: String, headers: Map<String, String>, quality: Int) =
         ExtractorLink(provider.name.ifBlank { provider.id }, provider.name.ifBlank { provider.id }, url).apply {
             this.headers = headers; this.referer = headers["Referer"].orEmpty(); this.quality = quality

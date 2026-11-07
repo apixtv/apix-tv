@@ -501,9 +501,11 @@ fun PlayerScreen(
     val trackSelector = remember { buildOptimalTrackSelector(context) }
 
     val player = remember {
-        val renderersFactory = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
         val tvLoadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
+            .setBufferDurationsMs(8_000, 60_000, 1_000, 2_000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         ExoPlayer.Builder(context)
@@ -1977,8 +1979,10 @@ private fun buildOptimalTrackSelector(context: Context): DefaultTrackSelector {
         .setMaxVideoFrameRate(120)  // دعم 120 إطار في الثانية
         .setMaxVideoBitrate(Int.MAX_VALUE)
         .setForceHighestSupportedBitrate(false)
-        .setAllowVideoMixedMimeTypeAdaptiveness(true)
-        .setAllowVideoNonSeamlessAdaptiveness(true)
+        .setAllowVideoMixedMimeTypeAdaptiveness(false)
+        .setAllowVideoNonSeamlessAdaptiveness(false)
+        .setTunnelingEnabled(false)
+        .setExceedRendererCapabilitiesIfNecessary(true)
         .build()
     return DefaultTrackSelector(context, params)
 }
@@ -2025,6 +2029,12 @@ private fun buildMediaSourceWithDrm(context: Context, config: PlayerConfig, stre
     }
 
     val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
+        .setLiveConfiguration(
+            MediaItem.LiveConfiguration.Builder()
+                .setMaxPlaybackSpeed(1.02f)
+                .setMinPlaybackSpeed(0.98f)
+                .build()
+        )
     val format = if (forceHls) "hls" else detectStreamFormat(streamUrl)
 
     if (format == "hls") {
@@ -2036,7 +2046,7 @@ private fun buildMediaSourceWithDrm(context: Context, config: PlayerConfig, stre
         val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
             .setExtractorFactory(hlsExtractorFactory)
             .setPlaylistParserFactory(SanitizingHlsPlaylistParserFactory())
-            .setAllowChunklessPreparation(false)
+            .setAllowChunklessPreparation(true)
 
         if (jsonKeys != null) {
             val callback = LocalMediaDrmCallback(jsonKeys.toByteArray(StandardCharsets.UTF_8))

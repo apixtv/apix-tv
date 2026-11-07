@@ -90,7 +90,7 @@ fun ApixActionButton(
         ) {
             Icon(icon, null, tint = if (active) Color.Black else ApixGold)
             Spacer(Modifier.width(8.dp))
-            Text(text, color = fg, fontWeight = FontWeight.Bold)
+            Text(text, color = fg, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -103,10 +103,7 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
     val heroBorder by animateColorAsState(if (focused) ApixGold else Color.Transparent, label = "hero_border")
     Box(
         modifier = modifier.fillMaxWidth().height(360.dp).clip(shape)
-            .border(if (focused) 3.dp else 0.dp, heroBorder, shape)
             .background(Brush.verticalGradient(listOf(Color(0xFF2A241A), Color(0xFF0B0B0B))))
-            .clickable(interactionSource = interaction, indication = null, onClick = onPlay)
-            .focusable(interactionSource = interaction)
     ) {
         val art = item.backdropUrl.ifBlank { item.posterUrl }
         if (art.isNotBlank()) {
