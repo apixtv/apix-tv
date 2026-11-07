@@ -373,6 +373,8 @@ public class SplashActivity extends AppCompatActivity {
 
             try { SupabaseDataManager.syncDeveloperUUIDs(SplashActivity.this); } catch (Throwable ignored) {}
 
+            try { new com.apix.app.ui.Home.Movies.engine.MovieGateway(SplashActivity.this).refreshConfig(); }
+            catch (Exception unavailable) { Log.w(TAG, "Movie config unavailable", unavailable); }
             String displayMode = null;
             try { displayMode = SupabaseDataManager.fetchAppDisplayMode(); } catch (Throwable ignored) {}
             if (displayMode != null) {
@@ -389,9 +391,9 @@ public class SplashActivity extends AppCompatActivity {
                     || (getIntent().getStringExtra("notification_action") != null
                         && !getIntent().getStringExtra("notification_action").isEmpty());
             // An active IPTV account is an authorised entry on its own.
-            boolean iptvActive = com.lagradost.cloudstream3.apix.iptv.IptvAccount.isActive(SplashActivity.this);
+            boolean iptvActive = com.apix.app.iptv.IptvAccount.isActive(SplashActivity.this);
             Class<?> modeTarget = "live".equals(displayMode) ? ComposeActivity.class
-                    : "movies".equals(displayMode) ? com.lagradost.cloudstream3.apix.ApixLauncherActivity.class
+                    : "movies".equals(displayMode) ? com.apix.app.ui.Home.Movies.ApixLauncherActivity.class
                     : HomeComposeActivity.class;
             Class<?> target = (gateEnabled && !bypassed && !iptvActive)
                     ? GateActivity.class

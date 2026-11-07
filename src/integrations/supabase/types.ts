@@ -685,6 +685,30 @@ export type Database = {
         }
         Relationships: []
       }
+      vip_movie_favorites: {
+        Row: {
+          account_key: string
+          item: Json
+          item_id: string
+          kind: string
+          updated_at: string
+        }
+        Insert: {
+          account_key: string
+          item?: Json
+          item_id: string
+          kind: string
+          updated_at?: string
+        }
+        Update: {
+          account_key?: string
+          item?: Json
+          item_id?: string
+          kind?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       vip_subscriptions: {
         Row: {
           active: boolean

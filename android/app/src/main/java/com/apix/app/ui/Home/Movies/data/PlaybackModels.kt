@@ -1,0 +1,38 @@
+package com.apix.app.ui.Home.Movies.data
+
+enum class ExtractorLinkType { VIDEO, M3U8, DASH, TORRENT, MAGNET }
+
+open class ExtractorLink(
+    val source: String,
+    val name: String,
+    val url: String,
+    val type: ExtractorLinkType = when {
+        url.substringBefore('?').endsWith(".m3u8", true) -> ExtractorLinkType.M3U8
+        url.substringBefore('?').endsWith(".mpd", true) -> ExtractorLinkType.DASH
+        else -> ExtractorLinkType.VIDEO
+    },
+) {
+    var referer: String = ""
+    var quality: Int = 0
+    var headers: Map<String, String> = emptyMap()
+}
+
+class DrmExtractorLink(source: String, name: String, url: String) : ExtractorLink(source, name, url) {
+    var kid: String? = null
+    var key: String? = null
+    var licenseUrl: String? = null
+}
+
+fun newExtractorLink(source: String, name: String, url: String, type: ExtractorLinkType,
+    configure: ExtractorLink.() -> Unit = {}): ExtractorLink = ExtractorLink(source, name, url, type).apply(configure)
+
+enum class SubtitleOrigin { URL, EMBEDDED_IN_VIDEO }
+data class SubtitleData(
+    val originalName: String,
+    val nameSuffix: String = "",
+    val url: String,
+    val origin: SubtitleOrigin = SubtitleOrigin.URL,
+    val mimeType: String = "text/vtt",
+    val headers: Map<String, String> = emptyMap(),
+    val languageCode: String? = null,
+)

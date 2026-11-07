@@ -32,7 +32,6 @@ class ApixApplication : Application(), ImageLoaderFactory {
         } catch (_: Throwable) {}
         // Bind the smart debug-toast dispatcher BEFORE any guard runs.
         try { com.apix.app.security.TostInfo.init(applicationContext) } catch (_: Throwable) {}
-        try { com.lagradost.cloudstream3.CloudStreamApp.initialize(applicationContext) } catch (_: Throwable) {}
         coil.Coil.setImageLoader(newImageLoader())
         try { RealtimeNotificationManager.start(applicationContext) } catch (_: Throwable) {}
         // Instant, network-free enforcement of a previously cached ban.

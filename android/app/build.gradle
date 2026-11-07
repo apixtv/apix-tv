@@ -88,15 +88,6 @@ android {
         }
     }
 
-    // Movies lives as a separate Gradle module (:movies). Keep its *.kts /
-    // build/ outputs out of :app, but let the sources themselves compile
-    // through the module.
-    sourceSets {
-        main.java.exclude 'com/apix/app/ui/Home/Movies/Move/**'
-        main.java.exclude '**/*.kts'
-        main.java.exclude '**/build/**'
-    }
-
     // Shared release signing: Debug uses the exact same keystore as Release
     // when CI provides it via -Pandroid.injected.signing.* (see build_apk.yml),
     // so both APKs carry an identical signature fingerprint.
@@ -147,7 +138,7 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
-        // Required because :movies depends on core library desugaring.
+        // Java library APIs used by the app.
         coreLibraryDesugaringEnabled true
     }
 
@@ -169,11 +160,9 @@ kotlin {
 }
 
 dependencies {
-    implementation project(':movies')
     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
 
-    // Kept in sync with libs.versions.toml (composeBom) so :app and :movies
-    // resolve the same Compose artifact versions.
+    // One Compose baseline for live TV and movie UI.
     def composeBom = platform('androidx.compose:compose-bom:2024.09.00')
     implementation composeBom
     implementation 'androidx.compose.ui:ui'
@@ -207,6 +196,8 @@ dependencies {
 
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'com.google.code.gson:gson:2.10.1'
+    implementation 'org.jsoup:jsoup:1.17.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
     // Embedded local HTTP server for the on-device IPTV proxy (manifest rewriting).
     implementation 'org.nanohttpd:nanohttpd:2.3.1'
     implementation 'androidx.leanback:leanback:1.0.0'
@@ -226,11 +217,3 @@ dependencies {
     debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }
 
-// Belt and braces: the movies modules live inside app/src/main/java and ship
-// their own *.gradle.kts scripts + build/ outputs. Kotlin/kapt tasks of :app
-// must never try to compile those.
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompileTool).configureEach {
-    exclude '**/*.kts'
-    exclude 'com/apix/app/ui/Home/Movies/Move/**'
-    exclude '**/build/**'
-}

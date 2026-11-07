@@ -84,6 +84,7 @@ private fun tryLaunchIntent(context: android.content.Context, channel: Channel):
 }
 
 class ComposeActivity : ComponentActivity() {
+    private val incomingStream = mutableStateOf<String?>(null)
     override fun onResume() {
         super.onResume()
         com.apix.app.security.VpnMonitor.start(this)
@@ -102,6 +103,17 @@ class ComposeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.apix.app.util.DisplayRefreshRateHelper.resetToSystemDefault(this)
 
+        if (intent.getBooleanExtra("moviePlayback", false)) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            WindowInsetsControllerCompat(window, window.decorView).apply {
+                hide(WindowInsetsCompat.Type.systemBars())
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+            setContent { APiXTheme { com.apix.app.ui.Home.Movies.player.MoviePlaybackScreen { finish() } } }
+            return
+        }
         SupabaseRepository.init(application)
         WindowCompat.setDecorFitsSystemWindows(window, true)
 
@@ -131,7 +143,7 @@ class ComposeActivity : ComponentActivity() {
                     isDarkMode = isDarkMode,
                     onToggleDarkMode = { isDarkMode = it },
                     onPlayerStateChanged = { isInPlayer = it },
-                    initialStreamConfigJson = intent.getStringExtra("streamConfig")
+                    initialStreamConfigJson = incomingStream.value ?: intent.getStringExtra("streamConfig")
                 )
             }
         }
@@ -140,13 +152,8 @@ class ComposeActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val restart = Intent(this, ComposeActivity::class.java).apply {
-            data = intent.data
-            action = intent.action
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            intent.extras?.let { putExtras(it) }
-        }
-        startActivity(restart)
+        incomingStream.value = intent.getStringExtra("streamConfig")
+
     }
 }
 

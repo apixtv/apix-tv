@@ -152,13 +152,12 @@
             android:exported="false"
             android:theme="@style/Theme.TVPlus.NoActionBar" />
 
-        <!-- Movies launcher (extensions-driven library UI) -->
+        <!-- Movies catalog and JSON rule engine -->
         <activity
-            android:name="com.lagradost.cloudstream3.apix.ApixLauncherActivity"
+            android:name="com.apix.app.ui.Home.Movies.ApixLauncherActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"
-            android:theme="@style/Theme.TVPlus.NoActionBar"
-            tools:replace="android:configChanges" />
+            android:theme="@style/Theme.TVPlus.NoActionBar" />
 
         <!-- IPTV server login -->
         <activity

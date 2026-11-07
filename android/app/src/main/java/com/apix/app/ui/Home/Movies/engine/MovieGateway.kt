@@ -1,0 +1,51 @@
+package com.apix.app.ui.Home.Movies.engine
+
+import android.content.Context
+import com.apix.app.BuildConfig
+import com.apix.app.Net
+import com.apix.app.PayloadCipher
+import com.apix.app.security.DeviceIntegrity
+import com.google.gson.Gson
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** All application config and VIP data cross the configured Worker, never a cloud fallback. */
+class MovieGateway(private val context: Context) {
+    private val prefs = context.getSharedPreferences("movies_config_cache", Context.MODE_PRIVATE)
+    private val gson = Gson()
+    fun config(): MoviesConfig = runCatching {
+        gson.fromJson(prefs.getString("config", "{}"), MoviesConfig::class.java) ?: MoviesConfig()
+    }.getOrDefault(MoviesConfig())
+
+    fun refreshConfig(): MoviesConfig {
+        val value = post(JSONObject().put("action", "config"))
+        val json = value.getJSONObject("config").toString()
+        val config = gson.fromJson(json, MoviesConfig::class.java)
+        prefs.edit().putString("config", json).apply()
+        return config
+    }
+
+    fun post(body: JSONObject): JSONObject {
+        val worker = BuildConfig.WORKER_URL.trimEnd('/')
+        require(worker.startsWith("https://")) { "بوابة الأفلام غير مهيأة" }
+        val gate = context.getSharedPreferences("gate_prefs", Context.MODE_PRIVATE)
+        body.put("code", gate.getString("bypass_code_used", ""))
+        body.put("device_id", DeviceIntegrity.deviceId(context))
+        val connection = URL("$worker/functions/v1/movie-gateway").openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 12_000
+            connection.readTimeout = 20_000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("x-device-id", DeviceIntegrity.deviceId(context))
+            Net.verifyPins(connection)
+            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            require(connection.responseCode in 200..299) { "تعذر التحقق من حساب الأفلام (${connection.responseCode})" }
+            val raw = connection.inputStream.bufferedReader().use { it.readText() }
+            val envelope = JSONObject(raw)
+            return if (envelope.has("iv") && envelope.has("data")) JSONObject(PayloadCipher.decryptEnvelope(raw)) else envelope
+        } finally { connection.disconnect() }
+    }
+}

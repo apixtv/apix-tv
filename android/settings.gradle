@@ -23,7 +23,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "APiX"
 include ':app'
-include ':movies-library'
-include ':movies'
-project(':movies-library').projectDir = file('movies-engine/CoreLibrary/src')
-project(':movies').projectDir = file('movies-engine/MovieEngine')

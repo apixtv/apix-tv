@@ -1,0 +1,220 @@
+package com.apix.app.ui.Home.Movies.data
+
+import android.app.Activity
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
+
+class ApixViewModel(app: Application) : AndroidViewModel(app) {
+    private val repo = ApixRepository(app.applicationContext)
+    var state = androidx.compose.runtime.mutableStateOf(ApixUiState())
+        private set
+
+    init { reload() }
+
+    fun reload(force: Boolean = false) {
+        viewModelScope.launch {
+            state.value = state.value.copy(
+                loading = true, error = null,
+                booting = true, bootProgress = 0.02f, bootLabel = "بدء التحميل",
+            )
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repo.loadCatalog(forceRefresh = force) { p, label ->
+                        state.value = state.value.copy(bootProgress = p.coerceIn(0f, 1f), bootLabel = label)
+                    }
+                }
+            }.onSuccess { catalog ->
+                state.value = state.value.copy(
+                    loading = false,
+                    catalog = catalog,
+                    favorites = repo.readFavorites(),
+                    workerSyncedAt = System.currentTimeMillis(),
+                    workerStatus = if (catalog.workerUrl.isNotBlank()) "متصل بالوركر" else "تحميل محلي",
+                    language = repo.getLanguage(),
+                    downloadsEnabled = repo.getDownloadsEnabled(),
+                    bypassIsp = repo.getBypassIsp(),
+                    bootLabel = "جاهز", bootProgress = 1f, booting = false,
+                    favoriteItems = repo.favoriteItems(),
+                )
+                refreshFavorites()
+            }.onFailure { err ->
+                state.value = state.value.copy(
+                    loading = false, booting = false, bootProgress = 1f,
+                    error = err.message ?: "فشل تحميل البيانات",
+                )
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ search
+
+    fun setSearchQuery(value: String) {
+        state.value = state.value.copy(searchQuery = value)
+    }
+
+    /** Runs a fresh TIMPD search (page 1). */
+    fun search(query: String) {
+        val q = query.trim()
+        if (q.isBlank()) {
+            state.value = state.value.copy(
+                searchQuery = q, searchResults = emptyList(), searchPage = 1,
+                searchLoading = false, searchDone = false,
+            )
+            return
+        }
+        state.value = state.value.copy(searchQuery = q, searchLoading = true, searchDone = false)
+        viewModelScope.launch {
+            val results = withContext(Dispatchers.IO) {
+                runCatching { repo.searchContent(q, 1, state.value.catalog) }.getOrDefault(emptyList())
+            }
+            val local = state.value.catalog.allItems().filter {
+                it.title.contains(q, true) || it.subtitle.contains(q, true)
+            }
+            val merged = (results + local).distinctBy { it.id }
+            state.value = state.value.copy(
+                searchResults = merged, searchPage = 1,
+                searchLoading = false, searchDone = merged.isEmpty(),
+            )
+        }
+    }
+
+    /** "المزيد" inside the search screen. */
+    fun searchMore() {
+        val s = state.value
+        if (s.searchLoading || s.searchQuery.isBlank() || s.searchDone) return
+        val next = s.searchPage + 1
+        state.value = s.copy(searchLoading = true)
+        viewModelScope.launch {
+            val more = withContext(Dispatchers.IO) {
+                runCatching { repo.searchContent(s.searchQuery, next, s.catalog) }.getOrDefault(emptyList())
+            }
+            val existing = state.value.searchResults.map { it.id }.toSet()
+            val fresh = more.filterNot { it.id in existing }
+            state.value = state.value.copy(
+                searchResults = state.value.searchResults + fresh,
+                searchPage = next,
+                searchLoading = false,
+                searchDone = fresh.isEmpty(),
+            )
+        }
+    }
+
+
+    /** "المزيد" — appends the next TIMPD page to every section of [kind]. */
+    fun loadMore(sectionId: String) {
+        if (state.value.loadingMore) return
+        val catalog = state.value.catalog
+        val next = (catalog.pages[sectionId] ?: 1) + 1
+        state.value = state.value.copy(loadingMore = true)
+        viewModelScope.launch {
+            val more = withContext(Dispatchers.IO) { repo.loadMore(sectionId, next, catalog) }
+            if (more.isEmpty()) {
+                state.value = state.value.copy(loadingMore = false)
+                return@launch
+            }
+            val existing = catalog.allItems().map { it.id }.toSet()
+            val fresh = more.filterNot { it.id in existing }
+            var appended = false
+            val sections = catalog.sections.map { sec ->
+                if (sec.id == sectionId) {
+                    appended = true
+                    sec.copy(items = sec.items + fresh)
+                } else sec
+            }.toMutableList()
+            if (!appended) { state.value = state.value.copy(loadingMore = false); return@launch }
+            val updated = catalog.copy(sections = sections, pages = catalog.pages + (sectionId to next))
+            withContext(Dispatchers.IO) { repo.persist(updated) }
+            state.value = state.value.copy(catalog = updated, loadingMore = false)
+        }
+    }
+
+    /** Fetches seasons/episodes for a series or anime the first time its detail page opens. */
+    fun ensureEpisodes(item: ApixItem) {
+        if (item.kind == ApixKind.MOVIE) return
+        if (item.id in state.value.enrichedIds || item.seasons.isNotEmpty()) return
+        state.value = state.value.copy(detailLoading = true)
+        viewModelScope.launch {
+            val seasons = withContext(Dispatchers.IO) {
+                runCatching { repo.fetchSeasons(item, state.value.catalog) }.getOrDefault(emptyList())
+            }
+            val catalog = state.value.catalog
+            val updated = catalog.copy(sections = catalog.sections.map { sec ->
+                sec.copy(items = sec.items.map { if (it.id == item.id) it.copy(seasons = seasons) else it })
+            })
+            withContext(Dispatchers.IO) { repo.persist(updated) }
+            state.value = state.value.copy(
+                catalog = updated,
+                // search results live outside the catalog — keep them in sync too
+                searchResults = state.value.searchResults.map {
+                    if (it.id == item.id) it.copy(seasons = seasons) else it
+                },
+                detailLoading = false,
+                enrichedIds = state.value.enrichedIds + item.id,
+            )
+        }
+    }
+
+
+    /** Resolves every available server across all installed extensions. */
+    suspend fun resolvePlayback(
+        item: ApixItem,
+        season: Int? = null,
+        episode: Int? = null,
+        onProgress: (String) -> Unit = {},
+    ): ApixPlayback = withContext(Dispatchers.IO) {
+        repo.resolvePlayback(item, season, episode, onProgress)
+    }
+
+    suspend fun resolvePlaybackStreaming(
+        item: ApixItem,
+        season: Int? = null,
+        episode: Int? = null,
+        onLink: (com.apix.app.ui.Home.Movies.data.ExtractorLink) -> Unit,
+        onSub: (com.apix.app.ui.Home.Movies.data.SubtitleData) -> Unit,
+        onProgress: (String) -> Unit = {},
+    ) = withContext(Dispatchers.IO) {
+        repo.resolvePlaybackStreaming(item, season, episode, onLink, onSub, onProgress)
+    }
+
+    fun toggleFavorite(id: String) {
+        val item = state.value.catalog.itemById(id) ?: state.value.searchResults.firstOrNull { it.id == id }
+            ?: state.value.favoriteItems.firstOrNull { it.id == id } ?: return
+        viewModelScope.launch {
+            val favorites = withContext(Dispatchers.IO) { repo.toggleFavorite(item) }
+            state.value = state.value.copy(favorites = favorites, favoriteItems = repo.favoriteItems())
+        }
+    }
+
+    fun refreshFavorites() {
+        viewModelScope.launch {
+            val items = withContext(Dispatchers.IO) { repo.syncFavorites() }
+            state.value = state.value.copy(favoriteItems = items, favorites = items.map { it.id }.toSet())
+        }
+    }
+
+    fun setLanguage(value: String) {
+        repo.setLanguage(value)
+        state.value = state.value.copy(language = value)
+    }
+
+    fun setDownloadsEnabled(value: Boolean) {
+        repo.setDownloadsEnabled(value)
+        state.value = state.value.copy(downloadsEnabled = value)
+    }
+
+    fun setBypassIsp(value: Boolean) {
+        repo.setBypassIsp(value)
+        state.value = state.value.copy(bypassIsp = value)
+    }
+
+    fun setWorkerUrl(value: String) {
+        repo.setWorkerUrl(value)
+        reload(force = true)
+    }
+}
+

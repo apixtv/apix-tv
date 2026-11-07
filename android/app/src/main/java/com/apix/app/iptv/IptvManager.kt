@@ -6,9 +6,9 @@ import com.apix.app.data.Category
 import com.apix.app.data.Channel
 import com.apix.app.data.SideMenu
 import com.apix.app.data.SubChannel
-import com.lagradost.cloudstream3.apix.iptv.IptvAccount
-import com.lagradost.cloudstream3.apix.iptv.IptvCreds
-import com.lagradost.cloudstream3.apix.iptv.XtreamApi
+import com.apix.app.iptv.IptvAccount
+import com.apix.app.iptv.IptvCreds
+import com.apix.app.iptv.XtreamApi
 import org.json.JSONObject
 
 /**

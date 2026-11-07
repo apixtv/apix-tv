@@ -179,6 +179,8 @@ public class GateActivity extends AppCompatActivity {
                             .putBoolean(KEY_BYPASS_OK, true)
                             .putString(KEY_BYPASS_CODE, code)
                             .putString("vip_username", username)
+                            .putInt("vip_device_count", result.has("device_count") ? count : -1)
+                            .putInt("vip_max_devices", result.has("max_devices") ? max : -1)
                             .putLong("bypass_at", System.currentTimeMillis())
                             .commit();
                         goToMain();
@@ -233,7 +235,7 @@ public class GateActivity extends AppCompatActivity {
             android.content.SharedPreferences dispSp = getSharedPreferences("apix_display", MODE_PRIVATE);
             String mode = dispSp.getString("app_display_mode", dispSp.getString("mode", "hybrid"));
             Class<?> target = "live".equals(mode) ? ComposeActivity.class
-                    : "movies".equals(mode) ? com.lagradost.cloudstream3.apix.ApixLauncherActivity.class
+                    : "movies".equals(mode) ? com.apix.app.ui.Home.Movies.ApixLauncherActivity.class
                     : HomeComposeActivity.class;
             Intent it = new Intent(this, target);
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);

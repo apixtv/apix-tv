@@ -100,7 +100,7 @@ fun HomeRoot(onOpenLive: () -> Unit) {
                         context.startActivity(
                             android.content.Intent(
                                 context,
-                                com.lagradost.cloudstream3.apix.ApixLauncherActivity::class.java
+                                com.apix.app.ui.Home.Movies.ApixLauncherActivity::class.java
                             )
                         )
                     }.onFailure {
