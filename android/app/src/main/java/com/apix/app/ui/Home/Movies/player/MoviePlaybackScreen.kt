@@ -30,20 +30,7 @@ fun MoviePlaybackScreen(onClose: () -> Unit) {
     BackHandler { close() }
     val active = config
     if (active != null) {
-        val moviesConfig = remember { MovieGateway(context).config() }
-        if (moviesConfig.playerType.equals("engine2", ignoreCase = true)) {
-            LaunchedEffect(active.url) {
-                val streamConfigJson = raw ?: return@LaunchedEffect
-                context.startActivity(
-                    Intent(context, com.apix.app.PlayerActivity::class.java).apply {
-                        putExtra("streamConfig", streamConfigJson)
-                    }
-                )
-                close()
-            }
-        } else {
-            PlayerScreen(config = active, onBack = { close() })
-        }
+        PlayerScreen(config = active, onBack = { close() })
     } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(parsed?.optString("title").orEmpty())
@@ -78,7 +65,7 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
     }
     val tracks = root.optJSONArray("subtitleTracks")
     val subtitles = (0 until (tracks?.length() ?: 0)).mapNotNull { i ->
-        tracks?.optJSONObject(i)?.let { SubtitleTrack(it.optString("url"), it.optString("language", "ar"), it.optString("name")) }
+        tracks?.optJSONObject(i)?.let { SubtitleTrack(it.optString("url"), it.optString("language", "ar"), it.optString("name"), it.optString("mimeType"), headers(it.optJSONObject("headers"))) }
     }
     return PlayerConfig(url = root.optString("url"), title = root.optString("title"), actionType = "native",
         headers = PlayerHeaders(common["User-Agent"], common["Referer"], common["Cookie"], common["Origin"]),

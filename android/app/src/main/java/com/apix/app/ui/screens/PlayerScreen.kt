@@ -363,6 +363,9 @@ fun PlayerScreen(
     var showChannelsDrawer by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
 
+    var subtitleAppearance by remember { mutableStateOf(com.apix.app.player.subtitles.SubtitleAppearance.load(context)) }
+    var subtitleTracks by remember { mutableStateOf(Tracks.EMPTY) }
+    var subtitleChosen by remember(config.title) { mutableStateOf(false) }
     var activeSubtitle by remember { mutableStateOf<String?>(null) }
     val subScope = androidx.compose.runtime.rememberCoroutineScope()
     val activity = context as? Activity
@@ -526,16 +529,16 @@ fun PlayerScreen(
         ExoPlayer.Builder(context).setTrackSelector(audioTrackSelector).build()
     }
 
-    val embeddedSubtitleTracks = remember(player.currentTracks) {
+    val embeddedSubtitleTracks = remember(subtitleTracks) {
         val list = mutableListOf<com.apix.app.data.SubtitleTrack>()
-        for (group in player.currentTracks.groups) {
+        for ((groupIndex, group) in subtitleTracks.groups.withIndex()) {
             if (group.type == C.TRACK_TYPE_TEXT) {
                 val mediaGroup = group.mediaTrackGroup
                 for (i in 0 until mediaGroup.length) {
                     val format = mediaGroup.getFormat(i)
                     val lang = format.language ?: "und"
                     val label = format.label ?: if (lang == "ar") "عربي (مدمج)" else if (lang == "en") "English (Embedded)" else "$lang (Embedded)"
-                    list.add(com.apix.app.data.SubtitleTrack(url = "embedded:$lang:$i", language = lang, label = label))
+                    list.add(com.apix.app.data.SubtitleTrack(url = "embedded:$groupIndex:$i", language = lang, label = label))
                 }
             }
         }
@@ -864,8 +867,33 @@ fun PlayerScreen(
         }
     }
 
+    suspend fun selectExternalSubtitle(track: SubtitleTrack) {
+        val local = com.apix.app.player.subtitles.ApixSubtitles.decodeToUtf8File(context, track.url, resolvedConfig, track.headers)
+        if (local == null) { Log.w("PlayerScreen", "Subtitle download failed"); return }
+        val position = player.currentPosition
+        val playing = player.playWhenReady
+        val selected = track.copy(url = local)
+        val next = resolvedConfig.copy(subtitleUrl = local, subtitles = listOf(selected))
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setPreferredTextLanguage(track.language).build()
+        resolvedConfig = next
+        player.setMediaSource(buildMediaSourceWithDrm(context, next, next.url), position)
+        player.prepare()
+        player.playWhenReady = playing
+        activeSubtitle = track.url
+    }
+
+    LaunchedEffect(config.subtitles, isBuffering) {
+        if (!subtitleChosen && !isBuffering) {
+            val arabic = config.subtitles?.firstOrNull { it.language.startsWith("ar", true) }
+            if (arabic != null) { subtitleChosen = true; selectExternalSubtitle(arabic) }
+        }
+    }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) { subtitleTracks = tracks }
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) {
@@ -1008,7 +1036,7 @@ fun PlayerScreen(
                     PlayerView(ctx).apply {
                         this.player = player
                         useController = false
-                        subtitleView?.setApplyEmbeddedFontSizes(false)
+                        subtitleView?.let { subtitleAppearance.apply(it) }
                         layoutParams = FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
@@ -1018,6 +1046,7 @@ fun PlayerScreen(
                 },
                 update = { view ->
                     view.player = player
+                    view.subtitleView?.let { subtitleAppearance.apply(it) }
                     view.resizeMode = resizeModes[currentResizeMode]
                 },
                 modifier = Modifier.fillMaxSize()
@@ -1219,45 +1248,31 @@ fun PlayerScreen(
             }
 
             if (showSubtitleDialog) {
-                val externalTracks = config.subtitles ?: listOfNotNull(config.subtitleUrl?.let { com.apix.app.data.SubtitleTrack(it, "ar", "عربي") })
-                val allSubtitleTracks = externalTracks + embeddedSubtitleTracks
-                SubtitlePickerDialog(
-                    tracks = com.apix.app.player.subtitles.ApixSubtitles.sortArabicFirst(allSubtitleTracks),
+                val externalTracks = config.subtitles ?: listOfNotNull(config.subtitleUrl?.let { SubtitleTrack(it, "ar", "عربي") })
+                com.apix.app.player.subtitles.SubtitleDialog(
+                    tracks = com.apix.app.player.subtitles.ApixSubtitles.sortArabicFirst((externalTracks + embeddedSubtitleTracks).distinctBy { it.url }),
                     activeUrl = activeSubtitle,
-                    onSelect = { t ->
+                    appearance = subtitleAppearance,
+                    onAppearance = { subtitleAppearance = it; it.save(context) },
+                    onSelect = { track ->
+                        subtitleChosen = true
                         showSubtitleDialog = false
-                        val pos = player.currentPosition
-                        if (t == null) {
+                        if (track == null) {
                             activeSubtitle = null
-                            val params = player.trackSelectionParameters.buildUpon()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                .build()
-                            player.trackSelectionParameters = params
-                        } else if (t.url.startsWith("embedded:")) {
-                            activeSubtitle = t.url
-                            val parts = t.url.split(":")
-                            val lang = parts.getOrNull(1) ?: "und"
-                            val params = player.trackSelectionParameters.buildUpon()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                .setPreferredTextLanguage(lang)
-                                .build()
-                            player.trackSelectionParameters = params
-                        } else {
-                            subScope.launch {
-                                val local = com.apix.app.player.subtitles.ApixSubtitles.decodeToUtf8File(context, t.url, config)
-                                activeSubtitle = t.url
-                                try {
-                                    val params = player.trackSelectionParameters.buildUpon()
-                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                        .build()
-                                    player.trackSelectionParameters = params
-                                    val src = buildMediaSourceWithDrm(context, resolvedConfig.copy(subtitleUrl = local, subtitles = null), resolvedConfig.url)
-                                    player.setMediaSource(src, pos)
-                                    player.prepare()
-                                    player.playWhenReady = true
-                                } catch (_: Throwable) {}
+                            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                        } else if (track.url.startsWith("embedded:")) {
+                            val parts = track.url.split(":")
+                            val group = parts.getOrNull(1)?.toIntOrNull()?.let { subtitleTracks.groups.getOrNull(it) }
+                            val index = parts.getOrNull(2)?.toIntOrNull()
+                            if (group != null && index != null && index in 0 until group.length) {
+                                activeSubtitle = track.url
+                                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                    .addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(index))).build()
                             }
-                        }
+                        } else subScope.launch { selectExternalSubtitle(track) }
                     },
                     onDismiss = { showSubtitleDialog = false }
                 )
@@ -2067,40 +2082,34 @@ private fun buildMediaSourceWithDrm(context: Context, config: PlayerConfig, stre
             mediaItemBuilder.setDrmConfiguration(drmBuilder.build())
         }
 
-        if (!config.subtitleUrl.isNullOrEmpty()) {
-            val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(config.subtitleUrl!!))
-                .setMimeType(if (config.subtitleUrl!!.lowercase().contains(".srt")) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT)
-                .setLanguage("ar")
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
-                .build()
-            mediaItemBuilder.setSubtitleConfigurations(listOf(subtitleConfig))
-        }
-
-        return hlsFactory.createMediaSource(mediaItemBuilder.build())
+        val videoSource = hlsFactory.createMediaSource(mediaItemBuilder.build())
+        val subtitleUrl = config.subtitleUrl?.takeIf { it.isNotBlank() } ?: return videoSource
+        val track = config.subtitles?.firstOrNull { it.url == subtitleUrl }
+        val subtitle = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrl))
+            .setMimeType(track?.mimeType?.takeIf { it.isNotBlank() }
+                ?: if (subtitleUrl.contains(".srt", true)) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT)
+            .setLanguage(track?.language ?: "ar").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
+        val textSource = androidx.media3.exoplayer.source.SingleSampleMediaSource.Factory(dataSourceFactory)
+            .createMediaSource(subtitle, C.TIME_UNSET)
+        return androidx.media3.exoplayer.source.MergingMediaSource(videoSource, textSource)
     }
 
     when (format) {
         "dash" -> mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
         "hls" -> mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
     }
-
     val drm = config.drm
     if (drm != null && drm.scheme?.lowercase() == "widevine" && !drm.licenseUrl.isNullOrEmpty()) {
-        val drmBuilder = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
-            .setLicenseUri(drm.licenseUrl)
-        if (!config.drmLicenseHeaders.isNullOrEmpty()) {
-            drmBuilder.setLicenseRequestHeaders(config.drmLicenseHeaders!!)
-        }
+        val drmBuilder = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setLicenseUri(drm.licenseUrl)
+        config.drmLicenseHeaders?.let { drmBuilder.setLicenseRequestHeaders(it) }
         mediaItemBuilder.setDrmConfiguration(drmBuilder.build())
     }
-
-    if (!config.subtitleUrl.isNullOrEmpty()) {
-        val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(config.subtitleUrl!!))
-            .setMimeType(if (config.subtitleUrl!!.lowercase().contains(".srt")) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT)
-            .setLanguage("ar")
-            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED)
-            .build()
-        mediaItemBuilder.setSubtitleConfigurations(listOf(subtitleConfig))
+    config.subtitleUrl?.takeIf { it.isNotBlank() }?.let { url ->
+        val track = config.subtitles?.firstOrNull { it.url == url }
+        val subtitle = MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
+            .setMimeType(track?.mimeType?.takeIf { it.isNotBlank() } ?: if (url.contains(".srt", true)) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT)
+            .setLanguage(track?.language ?: "ar").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
+        mediaItemBuilder.setSubtitleConfigurations(listOf(subtitle))
     }
 
     return mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
@@ -2389,43 +2398,6 @@ fun ChannelsDrawer(
     }
 }
 }
-
-@Composable
-fun SubtitlePickerDialog(
-    tracks: List<com.apix.app.data.SubtitleTrack>,
-    activeUrl: String?,
-    onSelect: (com.apix.app.data.SubtitleTrack?) -> Unit,
-    onDismiss: () -> Unit
-) {
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier.width(320.dp)
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                .background(androidx.compose.ui.graphics.Color(0xEE111111))
-                .padding(14.dp)
-        ) {
-            Text("الترجمة", color = androidx.compose.ui.graphics.Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(10.dp))
-            val all = listOf<com.apix.app.data.SubtitleTrack?>(null) + tracks
-            all.forEach { t ->
-                val active = (t?.url) == activeUrl
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                        .background(if (active) Gold.copy(alpha = 0.25f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f))
-                        .clickable { onSelect(t) }
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(t?.label?.ifBlank { t.language } ?: "إيقاف", color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.weight(1f))
-                    if (active) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.height(6.dp))
-            }
-        }
-    }
-}
-
 
 @Composable
 fun CinematicProgressBar(

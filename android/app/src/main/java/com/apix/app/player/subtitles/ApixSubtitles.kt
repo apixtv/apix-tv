@@ -20,14 +20,16 @@ object ApixSubtitles {
     fun sortArabicFirst(list: List<SubtitleTrack>): List<SubtitleTrack> =
         list.sortedByDescending { it.language.startsWith("ar", true) || it.label.contains("عرب") || it.label.contains("arab", true) }
 
-    suspend fun decodeToUtf8File(ctx: Context, url: String, cfg: PlayerConfig?): String? = withContext(Dispatchers.IO) {
+    suspend fun decodeToUtf8File(ctx: Context, url: String, cfg: PlayerConfig?, headers: Map<String, String> = emptyMap()): String? = withContext(Dispatchers.IO) {
         try {
             val bytes = if (url.startsWith("http")) {
                 val c = URL(url).openConnection() as HttpURLConnection
                 c.connectTimeout = 10000; c.readTimeout = 15000
                 cfg?.headers?.userAgent?.let { c.setRequestProperty("User-Agent", it) }
                 cfg?.headers?.referer?.let { c.setRequestProperty("Referer", it) }
-                c.inputStream.use { it.readBytes() }
+                cfg?.customHeaders?.forEach { (key, value) -> c.setRequestProperty(key, value) }
+                headers.forEach { (key, value) -> c.setRequestProperty(key, value) }
+                try { c.inputStream.use { it.readBytes() } } finally { c.disconnect() }
             } else File(Uri.parse(url).path ?: url).readBytes()
             val text = decode(bytes)
             val isSrt = !text.trimStart().startsWith("WEBVTT")

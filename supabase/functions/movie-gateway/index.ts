@@ -33,7 +33,7 @@ Deno.serve(async req => {
       if (JSON.stringify(item).length > 20000) return reply({ error: "item_too_large" }, 400);
       const result = body.action === "remove"
         ? await db.from("vip_movie_favorites").delete().eq("account_key", accountKey).eq("item_id", item.id)
-        : await db.from("vip_movie_favorites").upsert({ account_key: accountKey, item_id: item.id, kind: item.kind, item: { ...item, playbackUrl: "", seasons: [] }, updated_at: new Date().toISOString() });
+        : await db.from("vip_movie_favorites").upsert({ account_key: accountKey, item_id: item.id, kind: item.kind, item: { id: item.id, tmdbId: item.tmdbId, kind: item.kind }, updated_at: new Date().toISOString() });
       if (result.error) throw result.error; return reply({ success: true });
     }
     const { data: configRow, error: configError } = await db.from("system_settings").select("value").eq("key", "movies_config").maybeSingle();
@@ -44,7 +44,7 @@ Deno.serve(async req => {
     if (body.action === "metadata") {
       if (config.enabled === false || config.timpdEnabled === false) return reply({ error: "disabled" }, 403);
       const path = typeof body.path === "string" ? body.path : "";
-      if (!/^\/3\/(discover\/(movie|tv)|search\/multi|collection\/\d+|tv\/\d+(\/season\/\d+)?)(\?|$)/.test(path)) return reply({ error: "invalid_path" }, 400);
+      if (!/^\/3\/(discover\/(movie|tv)|search\/multi|collection\/\d+|movie\/\d+(\/external_ids)?|tv\/\d+(\/(season\/\d+|external_ids))?)(\?|$)/.test(path)) return reply({ error: "invalid_path" }, 400);
       const keys = Array.isArray(config.timpdKeys) ? config.timpdKeys : [];
       for (const token of keys) {
         const target = new URL("https://api.themoviedb.org" + path);

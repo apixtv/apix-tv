@@ -382,7 +382,6 @@ private val NAV_TABS = listOf(
     NavSpec(ApixTab.MOVIES, "Movies", Icons.Default.Movie),
     NavSpec(ApixTab.SERIES, "Series", Icons.Default.Tv),
     NavSpec(ApixTab.ANIME, "Anime", Icons.Default.PlayCircle),
-    NavSpec(ApixTab.FAVORITES, "المفضلة", Icons.Default.Favorite),
     NavSpec(ApixTab.SETTINGS, "Settings", Icons.Default.Settings),
 )
 

@@ -537,9 +537,29 @@ class ApixRepository(private val context: Context) {
         }?.playbackUrl?.ifBlank { null } ?: item.playbackUrl
         if (direct.isNotBlank()) emit(ExtractorLink("TIMPD", "TIMPD", direct))
         val tmdb = item.tmdbId.takeIf { it > 0 } ?: item.id.substringAfterLast('_').toIntOrNull() ?: 0
+        if (config.enabled && (tmdb > 0 || item.aniListId > 0)) launch {
+            try { VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, emit, onProgress) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Log.w(TAG, "Vidy resolution failed", e) }
+        }
+        if (config.enabled) launch {
+            try {
+                val media = if (item.kind == ApixKind.MOVIE) "movie" else "tv"
+                val imdb = item.imdbId.takeIf { it.matches(Regex("tt[0-9]+")) }
+                    ?: if (tmdb > 0) tmdbCall("", "/3/$media/$tmdb/external_ids")?.optString("imdb_id") else null
+                if (!imdb.isNullOrBlank()) VidySubtitleExtractor.resolve(imdb,
+                    if (item.kind == ApixKind.MOVIE) null else season,
+                    if (item.kind == ApixKind.MOVIE) null else episode).forEach(onSub)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Log.w(TAG, "Vidy subtitles unavailable", e) }
+        }
         if (config.vixsrcEnabled && tmdb > 0) launch {
             try { VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
-                season, episode, emit, onSub) }
+                season, episode, { link ->
+                    emit(newExtractorLink("سيرفر الأساسي 2", "سيرفر الأساسي 2", link.url, link.type) {
+                        quality = link.quality; referer = link.referer; headers = link.headers
+                    })
+                }, onSub) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "VixSrc resolution failed", e) }
         }
@@ -556,10 +576,24 @@ class ApixRepository(private val context: Context) {
 
     // ------------------------------------------------------------- settings
 
+    private val favoriteMetadata = java.util.concurrent.ConcurrentHashMap<String, ApixItem>()
+    private fun hydrateFavorite(entry: ApixItem): ApixItem {
+        favoriteMetadata[entry.id]?.let { return it }
+        val id = entry.tmdbId
+        if (entry.id.startsWith("collection:")) return FAMOUS_COLLECTIONS.firstOrNull { it.id == entry.id } ?: entry
+        val media = if (entry.kind == ApixKind.MOVIE) "movie" else "tv"
+        val json = if (id > 0) tmdbCall("", "/3/$media/$id") else null
+        val item = json?.let { mapTmdb(JSONArray().put(it), entry.kind, "favorite").firstOrNull() }
+            ?.copy(id = entry.id) ?: entry.copy(title = "TIMPD #$id")
+        favoriteMetadata[entry.id] = item
+        return item
+    }
     fun readFavorites(): Set<String> = favoriteStore.items().map { it.id }.toSet()
-    fun favoriteItems(): List<ApixItem> = favoriteStore.items()
-    suspend fun syncFavorites(): List<ApixItem> = favoriteStore.sync()
+    fun favoriteItems(): List<ApixItem> = favoriteStore.items().map { favoriteMetadata[it.id] ?: it }
+    suspend fun syncFavorites(): List<ApixItem> = favoriteStore.sync().map(::hydrateFavorite)
     suspend fun toggleFavorite(item: ApixItem): Set<String> {
+        val entry = item.copy(id = com.apix.app.ui.Home.Movies.engine.FavoriteIdentity.canonicalId(item.tmdbId, item.kind.name, item.id))
+        favoriteMetadata[entry.id] = entry
         favoriteStore.toggle(item)
         return readFavorites()
     }
@@ -637,6 +671,8 @@ class ApixRepository(private val context: Context) {
         return ApixItem(
             id = obj.optString("id"),
             tmdbId = obj.optInt("tmdbId", 0),
+            imdbId = obj.optString("imdbId"),
+            aniListId = obj.optInt("aniListId", 0),
             title = obj.optString("title"),
             subtitle = obj.optString("subtitle"),
             overview = obj.optString("overview"),
@@ -684,6 +720,7 @@ class ApixRepository(private val context: Context) {
 
     private fun serializeItem(item: ApixItem): JSONObject = JSONObject().apply {
         put("id", item.id); put("tmdbId", item.tmdbId); put("title", item.title)
+        put("imdbId", item.imdbId); put("aniListId", item.aniListId)
         put("subtitle", item.subtitle); put("overview", item.overview)
         put("posterUrl", item.posterUrl); put("backdropUrl", item.backdropUrl)
         put("year", item.year); put("rating", item.rating); put("duration", item.duration)

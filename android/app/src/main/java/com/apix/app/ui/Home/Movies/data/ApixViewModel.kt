@@ -32,7 +32,7 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
                 state.value = state.value.copy(
                     loading = false,
                     catalog = catalog,
-                    favorites = repo.readFavorites(),
+                    favorites = favoriteIds(repo.favoriteItems()),
                     workerSyncedAt = System.currentTimeMillis(),
                     workerStatus = if (catalog.workerUrl.isNotBlank()) "متصل بالوركر" else "تحميل محلي",
                     language = repo.getLanguage(),
@@ -185,15 +185,27 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         val item = state.value.catalog.itemById(id) ?: state.value.searchResults.firstOrNull { it.id == id }
             ?: state.value.favoriteItems.firstOrNull { it.id == id } ?: return
         viewModelScope.launch {
-            val favorites = withContext(Dispatchers.IO) { repo.toggleFavorite(item) }
-            state.value = state.value.copy(favorites = favorites, favoriteItems = repo.favoriteItems())
+            try {
+                withContext(Dispatchers.IO) { repo.toggleFavorite(item) }
+                state.value = state.value.copy(error = null)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { state.value = state.value.copy(error = "المفضلة محفوظة محلياً؛ تعذرت المزامنة: ${e.message}") }
+            val items = repo.favoriteItems()
+            state.value = state.value.copy(favorites = favoriteIds(items), favoriteItems = items)
+        }
+    }
+
+    private fun favoriteIds(items: List<ApixItem>): Set<String> = buildSet {
+        addAll(items.map { it.id })
+        (state.value.catalog.allItems() + state.value.searchResults).forEach { candidate ->
+            if (items.any { it.tmdbId > 0 && it.tmdbId == candidate.tmdbId && it.kind == candidate.kind }) add(candidate.id)
         }
     }
 
     fun refreshFavorites() {
         viewModelScope.launch {
             val items = withContext(Dispatchers.IO) { repo.syncFavorites() }
-            state.value = state.value.copy(favoriteItems = items, favorites = items.map { it.id }.toSet())
+            state.value = state.value.copy(favoriteItems = items, favorites = favoriteIds(items))
         }
     }
 

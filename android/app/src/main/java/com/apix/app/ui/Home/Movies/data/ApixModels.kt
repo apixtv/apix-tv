@@ -94,6 +94,8 @@ data class ApixItem(
     val trailerQuery: String? = null,
     /** TMDB/worker original language, used to classify the modern category shelves. */
     val originalLanguage: String = "",
+    val imdbId: String = "",
+    val aniListId: Int = 0,
 )
 
 @Immutable

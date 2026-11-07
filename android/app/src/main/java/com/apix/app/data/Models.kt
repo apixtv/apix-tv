@@ -192,7 +192,9 @@ data class PlayerConfig(
 data class SubtitleTrack(
     var url: String = "",
     var language: String = "ar",
-    var label: String = ""
+    var label: String = "",
+    var mimeType: String = "",
+    var headers: Map<String, String> = emptyMap()
 )
 
 data class PlayerHeaders(
