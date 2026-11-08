@@ -147,11 +147,13 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
             state.value.searchResults.any { it.id == id } ||
             state.value.favoriteItems.any { it.id == id } ||
             state.value.dynamicItems.any { it.id == id }) return
-
+        state.value = state.value.copy(detailLoading = true, detailError = null)
         viewModelScope.launch {
             val item = withContext(Dispatchers.IO) {
                 runCatching { repo.fetchItemDetails(id, state.value.catalog.tmdbToken) }.getOrNull()
             }
+            state.value = state.value.copy(detailLoading = false,
+                detailError = if (item == null) "تعذر تحميل تفاصيل هذا العمل" else null)
             if (item != null) {
                 registerDynamicItem(item)
                 ensureEpisodes(item)
@@ -159,34 +161,30 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val episodeRequests = mutableSetOf<String>()
     fun ensureEpisodes(item: ApixItem) {
-        if (item.kind == ApixKind.MOVIE) return
-        if (item.id in state.value.enrichedIds || item.seasons.isNotEmpty()) return
-        state.value = state.value.copy(detailLoading = true)
+        if (item.kind == ApixKind.MOVIE || item.id in state.value.enrichedIds ||
+            item.seasons.isNotEmpty() || !episodeRequests.add(item.id)) return
+        state.value = state.value.copy(detailLoading = true, detailError = null)
         viewModelScope.launch {
-            val seasons = withContext(Dispatchers.IO) {
-                runCatching { repo.fetchSeasons(item, state.value.catalog) }.getOrDefault(emptyList())
-            }
-            val catalog = state.value.catalog
-            val updated = catalog.copy(sections = catalog.sections.map { sec ->
-                sec.copy(items = sec.items.map { if (it.id == item.id) it.copy(seasons = seasons) else it })
-            })
-            withContext(Dispatchers.IO) { repo.persist(updated) }
-            state.value = state.value.copy(
-                catalog = updated,
-                // search results live outside the catalog — keep them in sync too
-                searchResults = state.value.searchResults.map {
-                    if (it.id == item.id) it.copy(seasons = seasons) else it
-                },
-                favoriteItems = state.value.favoriteItems.map {
-                    if (it.id == item.id || (it.tmdbId > 0 && it.tmdbId == item.tmdbId)) it.copy(seasons = seasons) else it
-                },
-                detailLoading = false,
-                enrichedIds = state.value.enrichedIds + item.id,
-            )
+            try {
+                val seasons = withContext(Dispatchers.IO) { repo.fetchSeasons(item, state.value.catalog) }
+                fun enrich(works: List<ApixItem>) = works.map {
+                    if (it.id == item.id || (it.kind == item.kind && it.tmdbId > 0 && it.tmdbId == item.tmdbId)) it.copy(seasons = seasons) else it
+                }
+                val catalog = state.value.catalog.copy(sections = state.value.catalog.sections.map { it.copy(items = enrich(it.items)) })
+                state.value = state.value.copy(catalog = catalog,
+                    searchResults = enrich(state.value.searchResults), favoriteItems = enrich(state.value.favoriteItems),
+                    dynamicItems = enrich(state.value.dynamicItems), detailLoading = false,
+                    detailError = if (seasons.isEmpty()) "تعذر تحميل الحلقات؛ أعد المحاولة" else null,
+                    enrichedIds = if (seasons.isEmpty()) state.value.enrichedIds else state.value.enrichedIds + item.id)
+                withContext(Dispatchers.IO) { repo.persist(catalog) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                state.value = state.value.copy(detailLoading = false, detailError = "تعذر تحميل الحلقات؛ أعد المحاولة")
+            } finally { episodeRequests.remove(item.id) }
         }
     }
-
 
     /** Resolves every available server across all installed extensions. */
     suspend fun resolvePlayback(

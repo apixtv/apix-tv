@@ -64,19 +64,13 @@ fun FavoritesScreen(
                     items(visibleWorks, key = { it.id }) { work ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             PosterCard(
-                                work,
+                                onFavorite = { onFavorite(work.id) },
+                                item = work,
                                 onClick = {
                                     if (activeGroup == FavoriteGroup.COLLECTIONS) onCollection(work.id)
                                     else onOpen(work.id)
                                 }
                             )
-                            Spacer(Modifier.height(4.dp))
-                            TextButton(
-                                onClick = { onFavorite(work.id) },
-                                colors = ButtonDefaults.textButtonColors(contentColor = Color.Red.copy(alpha = 0.85f))
-                            ) {
-                                Text("إزالة من المفضلة")
-                            }
                         }
                     }
                     if (visibleWorks.size < allWorks.size) {
@@ -120,19 +114,13 @@ fun FavoritesScreen(
                                 items(works.take(10), key = { it.id }) { work ->
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         PosterCard(
-                                            work,
+                                            onFavorite = { onFavorite(work.id) },
+                                            item = work,
                                             onClick = {
                                                 if (group == FavoriteGroup.COLLECTIONS) onCollection(work.id)
                                                 else onOpen(work.id)
                                             }
                                         )
-                                        Spacer(Modifier.height(4.dp))
-                                        TextButton(
-                                            onClick = { onFavorite(work.id) },
-                                            colors = ButtonDefaults.textButtonColors(contentColor = Color.Red.copy(alpha = 0.85f))
-                                        ) {
-                                            Text("إزالة من المفضلة")
-                                        }
                                     }
                                 }
                             }

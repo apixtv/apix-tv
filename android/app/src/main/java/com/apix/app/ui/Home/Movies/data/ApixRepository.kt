@@ -494,7 +494,7 @@ class ApixRepository(private val context: Context) {
         if (item.kind == ApixKind.MOVIE) return emptyList()
         val token = tmdbToken(catalog.tmdbToken)
         val id = item.tmdbId.takeIf { it > 0 }
-            ?: item.id.substringAfterLast('_').toIntOrNull()
+            ?: item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull()
             ?: return emptyList()
         if (!gateway.config().timpdEnabled) return emptyList()
 
@@ -547,7 +547,7 @@ class ApixRepository(private val context: Context) {
             it.season == season && it.number == episode
         }?.playbackUrl?.ifBlank { null } ?: item.playbackUrl
         if (direct.isNotBlank()) emit(ExtractorLink("TIMPD", "TIMPD", direct))
-        val tmdb = item.tmdbId.takeIf { it > 0 } ?: item.id.substringAfterLast('_').toIntOrNull() ?: 0
+        val tmdb = item.tmdbId.takeIf { it > 0 } ?: item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
         if (config.enabled && (tmdb > 0 || item.aniListId > 0)) launch {
             try { VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, emit, onProgress) }
             catch (e: CancellationException) { throw e }

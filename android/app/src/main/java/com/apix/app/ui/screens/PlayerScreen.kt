@@ -1316,7 +1316,7 @@ fun PlayerScreen(
                                 url = q.url,
                                 headers = updatedHeaders,
                                 customHeaders = resolvedConfig.customHeaders.orEmpty() + hMap,
-                                drm = null,
+                                drm = q.drm ?: resolvedConfig.drm,
                                 useLocalProxy = false
                             )
                             resolvedConfig = cfg
@@ -1460,7 +1460,7 @@ fun FallbackServerSelectionDialog(
                     Modifier
                         .weight(1f)
                         .padding(8.dp)) {
-                    item {
+                    if (servers.none { it.url == primaryUrl || it.qualities.orEmpty().any { q -> q.url == primaryUrl } }) item {
                         val interactionSource = remember { MutableInteractionSource() }
                         val isFocused by interactionSource.collectIsFocusedAsState()
                         val isActive = currentUrl == primaryUrl
@@ -1483,7 +1483,7 @@ fun FallbackServerSelectionDialog(
                     itemsIndexed(servers) { idx, server ->
                         val interactionSource = remember { MutableInteractionSource() }
                         val isFocused by interactionSource.collectIsFocusedAsState()
-                        val isActive = server.url == currentUrl
+                        val isActive = server.url == currentUrl || server.qualities.orEmpty().any { it.url == currentUrl }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

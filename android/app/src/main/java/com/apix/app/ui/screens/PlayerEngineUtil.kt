@@ -42,6 +42,7 @@ fun mergeFallbackConfig(base: PlayerConfig, fb: FallbackServer): PlayerConfig {
     val engine = engineForPlayerType(fb.playerType)
     return base.copy(
         url = fb.url ?: base.url,
+        videoQualities = fb.qualities,
         headers = PlayerHeaders(
             userAgent = fb.userAgent ?: base.headers?.userAgent,
             referer = fb.referer ?: base.headers?.referer,

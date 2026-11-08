@@ -111,7 +111,7 @@ class ComposeActivity : ComponentActivity() {
                 hide(WindowInsetsCompat.Type.systemBars())
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             }
-            setContent { APiXTheme { com.apix.app.ui.Home.Movies.player.MoviePlaybackScreen { finish() } } }
+            setContent { APiXTheme { com.apix.app.ui.Home.Movies.player.MoviePlaybackScreen(initialJson = incomingStream.value ?: intent.getStringExtra("streamConfig")) { finish() } } }
             return
         }
         SupabaseRepository.init(application)

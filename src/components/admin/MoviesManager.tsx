@@ -24,6 +24,7 @@ interface MoviesConfig {
 const EMPTY: MoviesConfig = {
   enabled: true,
   timpdEnabled: true,
+  vidyEnabled: true,
   vixsrcEnabled: true,
   playerType: 'kt',
   timpdKeys: [''],

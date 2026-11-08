@@ -136,6 +136,7 @@ data class ApixUiState(
     /** ids of items whose seasons/episodes have been fetched from TIMPD. */
     val enrichedIds: Set<String> = emptySet(),
     val detailLoading: Boolean = false,
+    val detailError: String? = null,
     /** Dedicated search screen state. */
     val searchQuery: String = "",
     val searchResults: List<ApixItem> = emptyList(),

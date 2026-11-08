@@ -110,7 +110,8 @@ data class VideoQuality(
     var name: String = "",
     var url: String = "",
     var quality: Int = 0,
-    var headers: Map<String, String>? = null
+    var headers: Map<String, String>? = null,
+    var drm: PlayerDrm? = null
 )
 
 /**

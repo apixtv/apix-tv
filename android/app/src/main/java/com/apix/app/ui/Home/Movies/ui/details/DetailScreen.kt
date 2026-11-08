@@ -42,7 +42,7 @@ fun DetailScreen(
     val seasons = item?.seasons.orEmpty()
     val activeSeason = seasons.firstOrNull { it.number == selectedSeason } ?: seasons.firstOrNull()
 
-    LaunchedEffect(itemId) {
+    LaunchedEffect(itemId, item?.id) {
         if (item != null) onLoadEpisodes(item)
         else onLoadItem(itemId)
     }
@@ -52,7 +52,12 @@ fun DetailScreen(
         AppTopBar(title = item?.title ?: "التفاصيل", onBack = onBack)
         if (item == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                if (state.detailError != null) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(state.detailError, color = ApixGray)
+                        TextButton(onClick = { onLoadItem(itemId) }) { Text("إعادة المحاولة") }
+                    }
+                } else CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         } else {
             LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -104,10 +109,13 @@ fun DetailScreen(
                 } else if (item.seasons.isEmpty()) {
                     item {
                         Text(
-                            "لا توجد حلقات متاحة لهذا العمل",
+                            state.detailError ?: "لا توجد حلقات متاحة لهذا العمل",
                             color = ApixGray,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                         )
+                    }
+                    if (state.detailError != null) item {
+                        TextButton(onClick = { onLoadEpisodes(item) }) { Text("إعادة تحميل الحلقات") }
                     }
                 } else {
                     // Season picker — only the selected season's episodes are shown.

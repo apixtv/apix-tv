@@ -1,5 +1,12 @@
 # APiX TV repairs
 
+## Movie build, source grouping and detail repairs
+- [x] Restore the missing MoviePlaybackScreen with session updates and the shared PlayerScreen.
+- [x] Keep each provider as one server with all quality variants in the quality picker.
+- [x] Replace favorites removal labels with poster icons and repair detail/episode loading states.
+- [x] Run available Kotlin/playback and provider regressions; website build reports OK.
+- [ ] Confirm fresh GitHub APK build and device playback/details — no Android SDK/device available; uploaded logs represent older revisions.
+
 ## Unified movie engine refactor
 - [x] Relocate movie UI and remove legacy Gradle/plugin modules without dangling imports.
 - [x] Implement bounded JSON rule extraction and retain VixSrc/TIMPD.

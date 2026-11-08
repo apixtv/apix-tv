@@ -3,6 +3,53 @@ package com.apix.app.ui.Home.Movies.player
 import android.content.Context
 import com.apix.app.data.*
 import org.json.JSONObject
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.apix.app.ui.screens.PlayerScreen
+import com.apix.app.player.PlaybackUpdates
+
+@Composable
+fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
+    val update by ApixUnifiedPlayback.streamUpdates.collectAsState()
+    var config by remember { mutableStateOf<PlayerConfig?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    BackHandler { onBack() }
+    DisposableEffect(Unit) { onDispose { ApixUnifiedPlayback.cancel() } }
+    LaunchedEffect(update, initialJson) {
+        val payload = update ?: initialJson ?: return@LaunchedEffect
+        runCatching {
+            val root = JSONObject(payload)
+            when {
+                root.has("sourceError") -> error = root.optString("sourceError")
+                root.optBoolean("waitingForSources") -> Unit
+                else -> {
+                    val incoming = parseMovieConfig(root)
+                    require(incoming.url.isNotBlank()) { "لم يتم العثور على مصدر مشاهدة متاح" }
+                    val active = config
+                    config = if (active == null) incoming else PlaybackUpdates.metadata(active, incoming)
+                    error = null
+                }
+            }
+        }.onFailure { error = it.message ?: "تعذر فتح المشغل" }
+    }
+    val active = config
+    if (active != null) {
+        PlayerScreen(config = active, onBack = onBack)
+    } else {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (error == null) CircularProgressIndicator()
+                Text(error ?: "جاري جلب مصادر المشاهدة")
+                TextButton(onClick = onBack) { Text("رجوع") }
+            }
+        }
+    }
+}
 
 fun parseMovieConfig(root: JSONObject): PlayerConfig {
     fun headers(obj: JSONObject?): Map<String, String> = buildMap {
@@ -37,6 +84,7 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
                 url = vUrl,
                 quality = qNum,
                 headers = vHeaders,
+                drm = vDrm?.let { PlayerDrm(it.optString("licenseUrl"), it.optString("scheme"), it.optString("keyId"), it.optString("key")) },
             ))
             if (primaryUrl == null) {
                 primaryUrl = vUrl
@@ -82,6 +130,7 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
         actionType = "native",
         headers = PlayerHeaders(common["User-Agent"], common["Referer"], common["Cookie"], common["Origin"]),
         customHeaders = common,
+        drm = root.optJSONObject("drm")?.let { PlayerDrm(it.optString("licenseUrl"), it.optString("scheme"), it.optString("keyId"), it.optString("key")) },
         fallbackServers = fallbacks,
         subtitles = subtitles,
         videoQualities = defaultQualityTracks,

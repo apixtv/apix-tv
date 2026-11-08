@@ -14,6 +14,8 @@ object PlaybackUpdates {
         subtitleUrl = incoming.subtitleUrl ?: active.subtitleUrl,
         audioSources = incoming.audioSources, packageChannels = incoming.packageChannels,
         logoOverlay = incoming.logoOverlay,
-        videoQualities = incoming.videoQualities ?: active.videoQualities,
+        videoQualities = incoming.fallbackServers?.firstOrNull { server ->
+            server.url == active.url || server.qualities.orEmpty().any { it.url == active.url }
+        }?.qualities ?: active.videoQualities ?: incoming.videoQualities,
     )
 }

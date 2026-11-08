@@ -303,7 +303,7 @@ fun CollectionCard(
 }
 
 @Composable
-fun PosterCard(item: ApixItem, focused: Boolean = false, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun PosterCard(item: ApixItem, focused: Boolean = false, onClick: () -> Unit, modifier: Modifier = Modifier, onFavorite: (() -> Unit)? = null) {
     val interaction = remember { MutableInteractionSource() }
     val hasFocus by interaction.collectIsFocusedAsState()
     val active = focused || hasFocus
@@ -327,6 +327,11 @@ fun PosterCard(item: ApixItem, focused: Boolean = false, onClick: () -> Unit, mo
                         )
                     )
                 )
+            }
+            if (onFavorite != null) {
+                IconButton(onClick = onFavorite, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(40.dp).background(ApixSurface, CircleShape)) {
+                    Icon(Icons.Default.Favorite, contentDescription = "إزالة من المفضلة", tint = ApixGold, modifier = Modifier.size(20.dp))
+                }
             }
             Column(modifier = Modifier.padding(14.dp)) {
                 if (item.rating.isNotBlank()) {

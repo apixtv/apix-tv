@@ -52,7 +52,7 @@ object ApixUnifiedPlayback {
     /** Stable identity of the real source behind a link (never the quality). */
     private fun serverKey(link: ExtractorLink): String {
         val source = link.source.trim()
-        if (source.isNotEmpty()) return source.lowercase(Locale.ROOT)
+        if (source.isNotEmpty()) return serverName(source).lowercase(Locale.ROOT)
         // fall back to the hostname, quality words stripped from the name
         val host = runCatching { URI(link.url).host ?: "" }.getOrDefault("")
         if (host.isNotEmpty()) return host.removePrefix("www.").lowercase(Locale.ROOT)
@@ -64,6 +64,11 @@ object ApixUnifiedPlayback {
         .replace(Regex("""[\-–—|•]+"""), " ")
         .replace(Regex("""\s{2,}"""), " ")
         .trim()
+
+    private fun serverName(raw: String): String {
+        val clean = stripQuality(raw).replace(Regex("""\b\d{3,4}\b"""), "").replace("·", "").trim()
+        return if (clean in listOf("سيرفر الرئيسي", "السيرفر الرئيسي", "سيرفر الأساسي", "السيرفر الأساسي")) "السيرفر الرئيسي" else clean
+    }
 
     private fun qualityLabel(link: ExtractorLink): String = when {
         link.quality >= 2160 -> "4K"
@@ -89,7 +94,7 @@ object ApixUnifiedPlayback {
             .forEach { link ->
                 if (!seenUrls.add(link.url)) return@forEach
                 val key = serverKey(link)
-                val display = stripQuality(link.source.ifBlank { link.name }).ifBlank { link.name }
+                val display = serverName(link.source.ifBlank { link.name }).ifBlank { link.name }
                 val server = servers.getOrPut(key) {
                     Server(
                         name = display,

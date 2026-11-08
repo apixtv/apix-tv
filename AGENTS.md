@@ -8,4 +8,5 @@
 - Vidy extraction uses the provider source API and tested enc=2 transform with TMDB movie/TV metadata; never reinterpret AniList identifiers as TMDB IDs.
 
 - Playback initialization excludes discovered server/subtitle lists; metadata updates preserve the active source and subtitle, because discovery is not user selection.
+- Server switches adopt that provider's quality variants; discoveries refresh the active provider rather than resetting its quality menu.
 - Minimal favorite JSON is parsed into explicit Kotlin constructors and account-snapshot requests; Gson bypasses default fields and mutable credentials can cross accounts.
