@@ -1322,7 +1322,7 @@ fun PlayerScreen(
                             resolvedConfig = cfg
                             currentServerUrl = q.url
                             val savePos = player.currentPosition
-                            val mediaSource = createMediaSource(cfg)
+                            val mediaSource = buildMediaSourceWithDrm(context, cfg, cfg.url)
                             player.setMediaSource(mediaSource, savePos)
                             player.prepare()
                             player.playWhenReady = true
