@@ -95,8 +95,12 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
 
         if (primaryUrl != null) {
             val sortedQualities = serverQualities.sortedByDescending { it.quality }
-            if (defaultQualityTracks == null) {
-                defaultQualityTracks = sortedQualities
+            val explicitQualities = sortedQualities.filter { it.quality > 0 }
+            if (defaultQualityTracks == null && explicitQualities.size > 1) {
+                // Explicit per-quality source links get the custom quality list. A single Auto
+                // HLS master must stay adaptive so Media3 can expose both video qualities and
+                // alternate audio tracks from its manifest.
+                defaultQualityTracks = explicitQualities
             }
             fallbacks.add(FallbackServer(
                 id = server.optString("id").ifBlank { "srv_" + i },
