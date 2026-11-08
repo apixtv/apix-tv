@@ -564,8 +564,10 @@ class ApixRepository(private val context: Context) {
         if (config.vixsrcEnabled && tmdb > 0) launch {
             try { VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
                 season, episode, { link ->
-                    emit(newExtractorLink("سيرفر الأساسي 2", "سيرفر الأساسي 2", link.url, link.type) {
-                        quality = link.quality; referer = link.referer; headers = link.headers
+                    emit(newExtractorLink("سيرفر الأساسي 2", "Auto", link.url, link.type) {
+                        // A VixSrc master is adaptive. Keep it as one source so Media3 exposes
+                        // video qualities and audio languages in their own native tabs.
+                        quality = 0; referer = link.referer; headers = link.headers
                     })
                 }, onSub) }
             catch (e: CancellationException) { throw e }
@@ -589,10 +591,19 @@ class ApixRepository(private val context: Context) {
                             .put("path", "/3/$media/$tmdb/external_ids")
                             .put("language", "en-US")
                     )
-                    val metadata = response.optJSONObject("metadata") ?: response
-                    metadata.optString("imdb_id").trim().takeIf {
-                        it.matches(Regex("(?i)^tt[0-9]{5,12}$"))
+                    fun findImdbId(obj: JSONObject, depth: Int = 0): String? {
+                        if (depth > 4) return null
+                        obj.optString("imdb_id").trim().takeIf {
+                            it.matches(Regex("(?i)^tt[0-9]{5,12}$"))
+                        }?.let { return it }
+                        for (key in listOf("external_ids", "metadata", "data", "result", "response")) {
+                            val nested = obj.optJSONObject(key) ?: continue
+                            findImdbId(nested, depth + 1)?.let { return it }
+                        }
+                        return null
                     }
+                    val imdbValue = findImdbId(response).orEmpty()
+                    imdbValue.takeIf { it.matches(Regex("(?i)^tt[0-9]{5,12}$")) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -601,9 +612,10 @@ class ApixRepository(private val context: Context) {
                 }
             } else null
         if (imdb.isNullOrBlank()) {
-            Log.i(TAG, "Subtitle lookup skipped: no IMDb id for TMDB $tmdb")
+            Log.w(TAG, "Subtitle lookup skipped: no IMDb id for title='${item.title}', TMDB=$tmdb, kind=${item.kind}")
             return emptyList()
         }
+        Log.i(TAG, "Searching Vidy subtitles: title='${item.title}', imdb=$imdb, season=$season, episode=$episode")
         return VidySubtitleExtractor.resolve(
             imdb,
             if (item.kind == ApixKind.MOVIE) null else (season ?: 1),
