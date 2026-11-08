@@ -196,7 +196,9 @@ data class PlayerConfig(
     /** VOD subtitles + resume position. */
     var subtitles: List<SubtitleTrack>? = null,
     var startPositionMs: Long = 0L,
-    var videoQualities: List<VideoQuality>? = null
+    var videoQualities: List<VideoQuality>? = null,
+    /** True for linear TV channel playback; false for movies/series VOD. */
+    var isLive: Boolean = false
 )
 
 data class SubtitleTrack(
