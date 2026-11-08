@@ -242,7 +242,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun buildPlayerConfig(channel: Channel): PlayerConfig? {
-        val config = PlayerConfig(title = channel.name)
+        val config = PlayerConfig(title = channel.name, isLive = true)
         config.forcedAspectRatio = channel.forcedAspectRatio
         config.lockAspectRatio = channel.lockAspectRatio
         config.useLocalProxy = channel.useLocalProxy
