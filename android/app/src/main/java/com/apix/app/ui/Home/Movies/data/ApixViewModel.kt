@@ -134,6 +134,31 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Fetches seasons/episodes for a series or anime the first time its detail page opens. */
+    fun registerDynamicItem(item: ApixItem) {
+        if (state.value.catalog.itemById(item.id) != null) return
+        val currentDynamic = state.value.dynamicItems
+        if (currentDynamic.none { it.id == item.id }) {
+            state.value = state.value.copy(dynamicItems = currentDynamic + item)
+        }
+    }
+
+    fun loadItemById(id: String) {
+        if (state.value.catalog.itemById(id) != null ||
+            state.value.searchResults.any { it.id == id } ||
+            state.value.favoriteItems.any { it.id == id } ||
+            state.value.dynamicItems.any { it.id == id }) return
+
+        viewModelScope.launch {
+            val item = withContext(Dispatchers.IO) {
+                runCatching { repo.fetchItemDetails(id, state.value.catalog.tmdbToken) }.getOrNull()
+            }
+            if (item != null) {
+                registerDynamicItem(item)
+                ensureEpisodes(item)
+            }
+        }
+    }
+
     fun ensureEpisodes(item: ApixItem) {
         if (item.kind == ApixKind.MOVIE) return
         if (item.id in state.value.enrichedIds || item.seasons.isNotEmpty()) return
@@ -152,6 +177,9 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
                 // search results live outside the catalog — keep them in sync too
                 searchResults = state.value.searchResults.map {
                     if (it.id == item.id) it.copy(seasons = seasons) else it
+                },
+                favoriteItems = state.value.favoriteItems.map {
+                    if (it.id == item.id || (it.tmdbId > 0 && it.tmdbId == item.tmdbId)) it.copy(seasons = seasons) else it
                 },
                 detailLoading = false,
                 enrichedIds = state.value.enrichedIds + item.id,
@@ -182,8 +210,18 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleFavorite(id: String) {
-        val item = state.value.catalog.itemById(id) ?: state.value.searchResults.firstOrNull { it.id == id }
-            ?: state.value.favoriteItems.firstOrNull { it.id == id } ?: return
+        val item = state.value.catalog.itemById(id)
+            ?: state.value.searchResults.firstOrNull { it.id == id }
+            ?: state.value.favoriteItems.firstOrNull { it.id == id }
+            ?: run {
+                val tmdb = id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
+                val kind = when {
+                    id.contains("series", ignoreCase = true) -> ApixKind.SERIES
+                    id.contains("anime", ignoreCase = true) -> ApixKind.ANIME
+                    else -> ApixKind.MOVIE
+                }
+                ApixItem(id = id, tmdbId = tmdb, title = "", kind = kind)
+            }
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { repo.toggleFavorite(item) }

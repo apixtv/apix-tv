@@ -85,7 +85,7 @@ object ApixUnifiedPlayback {
         links.asSequence()
             .filterNot { ApixLinkPolicy.isDownloadOnly(it) }
             .filter { it.url.isNotBlank() }
-            .sortedWith(compareBy<ExtractorLink> { when (it.source) { "سيرفر الأساسي" -> 0; "سيرفر الأساسي 2" -> 1; else -> 2 } }.thenByDescending { ApixLinkPolicy.score(it) })
+            .sortedWith(compareBy<ExtractorLink> { when (it.source) { "سيرفر الرئيسي" -> 0; "سيرفر الأساسي" -> 0; "سيرفر الأساسي 2" -> 1; else -> 2 } }.thenByDescending { ApixLinkPolicy.score(it) })
             .forEach { link ->
                 if (!seenUrls.add(link.url)) return@forEach
                 val key = serverKey(link)

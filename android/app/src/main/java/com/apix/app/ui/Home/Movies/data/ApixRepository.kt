@@ -241,6 +241,17 @@ class ApixRepository(private val context: Context) {
 
     /** Persists a catalog snapshot (used after "load more" / episode enrichment). */
     
+    suspend fun fetchItemDetails(itemId: String, token: String = ""): ApixItem? {
+        val t = tmdbToken(token)
+        if (!gateway.config().timpdEnabled) return null
+        val tmdbId = itemId.substringAfterLast(':').substringAfterLast('_').toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val isTv = itemId.contains("series", ignoreCase = true) || itemId.contains("anime", ignoreCase = true) || itemId.contains("tv", ignoreCase = true)
+        val path = if (isTv) "/3/tv/$tmdbId" else "/3/movie/$tmdbId"
+        val json = tmdbCall(t, path) ?: return null
+        val kind = if (isTv) ApixKind.SERIES else ApixKind.MOVIE
+        return mapTmdb(org.json.JSONArray().put(json), kind, "tmdb").firstOrNull()?.copy(id = itemId)
+    }
+
     suspend fun fetchCollectionParts(collectionId: String, token: String = ""): List<ApixItem> {
         val cleanId = collectionId.removePrefix("collection:")
         val t = tmdbToken(token)

@@ -16,7 +16,7 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
     private val mutex = Mutex()
     private fun account(): String = context.getSharedPreferences("gate_prefs", 0)
         .getString("bypass_code_used", "").orEmpty().trim().lowercase(java.util.Locale.ROOT)
-    private fun key(code: String) = FavoriteIdentity.accountKey(code) ?: error("حساب VIP مطلوب")
+    private fun key(code: String) = FavoriteIdentity.accountKey(code) ?: "guest_favorites"
     private fun minimal(item: ApixItem): ApixItem = ApixItem(
         id = FavoriteIdentity.canonicalId(item.tmdbId, item.kind.name, item.id),
         tmdbId = FavoriteIdentity.tmdbId(item.tmdbId, item.id), title = "", kind = item.kind)
@@ -24,8 +24,9 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
         .put("id", item.id).put("tmdbId", item.tmdbId).put("kind", item.kind.name)
 
     fun items(): List<ApixItem> {
-        val code = account(); if (code.isBlank()) return emptyList()
-        return read(key(code))
+        val code = account()
+        val k = if (code.isNotBlank()) key(code) else "guest_favorites"
+        return read(k)
     }
     private fun parseItem(raw: JSONObject): ApixItem? {
         val kind = runCatching { ApixKind.valueOf(raw.optString("kind")) }.getOrNull() ?: return null
@@ -41,8 +42,7 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
 
     suspend fun toggle(item: ApixItem) = mutex.withLock {
         val code = account()
-        require(code.isNotBlank()) { "حساب VIP مطلوب لحفظ المفضلة" }
-        val key = key(code)
+        val key = if (code.isNotBlank()) key(code) else "guest_favorites"
         val entry = minimal(item)
         val current = read(key).map(::minimal).distinctBy { it.id }.toMutableList()
         val remove = current.removeAll { it.id == entry.id }
@@ -56,7 +56,10 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
     }
 
     suspend fun sync(): List<ApixItem> = mutex.withLock {
-        val code = account(); if (code.isBlank()) return@withLock emptyList()
+        val code = account()
+        if (code.isBlank()) {
+            return@withLock read("guest_favorites").map(::minimal).distinctBy { it.id }
+        }
         syncLocked(code, key(code))
     }
 

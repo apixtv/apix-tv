@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit
  */
 object VidyStreamExtractor {
     private const val TAG = "VidyStream"
-    private const val SOURCE_NAME = "سيرفر الأساسي"
+    private const val SOURCE_NAME = "سيرفر الرئيسي"
     private const val VIDY_ORIGIN = "https://www.vidy.st"
     private const val API_ORIGIN = "https://api.wecollege.net"
     private const val API_REGION = "miami"

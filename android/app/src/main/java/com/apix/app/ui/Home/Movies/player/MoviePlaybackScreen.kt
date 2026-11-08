@@ -1,45 +1,8 @@
 package com.apix.app.ui.Home.Movies.player
 
-import android.content.Intent
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import android.content.Context
 import com.apix.app.data.*
-import com.apix.app.ui.Home.Movies.engine.MovieGateway
-import com.apix.app.ui.screens.PlayerScreen
 import org.json.JSONObject
-
-@Composable
-fun MoviePlaybackScreen(onClose: () -> Unit) {
-    val context = LocalContext.current
-    val raw by ApixUnifiedPlayback.streamUpdates.collectAsState()
-    val parsed = remember(raw) { raw?.let { runCatching { JSONObject(it) }.getOrNull() } }
-    var config by remember { mutableStateOf<PlayerConfig?>(null) }
-    LaunchedEffect(raw) {
-        val root = parsed ?: return@LaunchedEffect
-        if (root.optString("url").isBlank()) return@LaunchedEffect
-        val next = parseMovieConfig(root)
-        // Keep current URL and playback position while later providers populate the server drawer.
-        config = config?.copy(fallbackServers = next.fallbackServers, subtitles = next.subtitles) ?: next
-    }
-    fun close() { ApixUnifiedPlayback.cancel(); onClose() }
-    BackHandler { close() }
-    val active = config
-    if (active != null) {
-        PlayerScreen(config = active, onBack = { close() })
-    } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(parsed?.optString("title").orEmpty())
-            if (parsed?.has("sourceError") == true) Text(parsed.optString("sourceError"))
-            else CircularProgressIndicator()
-            TextButton(onClick = { close() }) { Text("رجوع") }
-        }
-    }
-}
 
 fun parseMovieConfig(root: JSONObject): PlayerConfig {
     fun headers(obj: JSONObject?): Map<String, String> = buildMap {
@@ -47,28 +10,82 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
     }
     val common = headers(root.optJSONObject("headers")) + headers(root.optJSONObject("customHeaders"))
     val servers = root.optJSONArray("servers")
-    val fallbacks = buildList {
-        for (i in 0 until (servers?.length() ?: 0)) {
-            val server = servers?.optJSONObject(i) ?: continue
-            val variants = server.optJSONArray("variants")
-            for (j in 0 until (variants?.length() ?: 0)) {
-                val variant = variants?.optJSONObject(j) ?: continue
-                val h = common + headers(server.optJSONObject("headers")) + headers(variant.optJSONObject("headers"))
-                val drm = variant.optJSONObject("drm")
-                add(FallbackServer(name = server.optString("name") + " · " + variant.optString("name"),
-                    url = variant.optString("url"), userAgent = h["User-Agent"], referer = h["Referer"],
-                    cookie = h["Cookie"], origin = h["Origin"], customHeaders = h.map { CustomHeader(it.key, it.value) },
-                    drmKeyId = drm?.optString("keyId"), drmKey = drm?.optString("key"),
-                    drmScheme = drm?.optString("scheme"), drmLicenseUrl = drm?.optString("licenseUrl")))
+    val fallbacks = mutableListOf<FallbackServer>()
+    var defaultQualityTracks: List<VideoQuality>? = null
+
+    for (i in 0 until (servers?.length() ?: 0)) {
+        val server = servers?.optJSONObject(i) ?: continue
+        val serverName = server.optString("name").ifBlank { "سيرفر " + (i + 1) }
+        val variants = server.optJSONArray("variants")
+        val srvHeaders = common + headers(server.optJSONObject("headers"))
+        val serverQualities = mutableListOf<VideoQuality>()
+        var primaryUrl: String? = null
+        var primaryDrm: JSONObject? = null
+        var primaryHeaders: Map<String, String> = srvHeaders
+
+        for (j in 0 until (variants?.length() ?: 0)) {
+            val variant = variants?.optJSONObject(j) ?: continue
+            val vUrl = variant.optString("url")
+            if (vUrl.isBlank()) continue
+            val vHeaders = srvHeaders + headers(variant.optJSONObject("headers"))
+            val qNum = variant.optInt("quality", 0)
+            val qName = variant.optString("name").ifBlank { if (qNum > 0) "${qNum}p" else "Auto" }
+            val vDrm = variant.optJSONObject("drm")
+
+            serverQualities.add(VideoQuality(
+                name = qName,
+                url = vUrl,
+                quality = qNum,
+                headers = vHeaders,
+            ))
+            if (primaryUrl == null) {
+                primaryUrl = vUrl
+                primaryDrm = vDrm
+                primaryHeaders = vHeaders
             }
         }
+
+        if (primaryUrl != null) {
+            val sortedQualities = serverQualities.sortedByDescending { it.quality }
+            if (defaultQualityTracks == null) {
+                defaultQualityTracks = sortedQualities
+            }
+            fallbacks.add(FallbackServer(
+                id = server.optString("id").ifBlank { "srv_" + i },
+                name = serverName,
+                url = primaryUrl,
+                userAgent = primaryHeaders["User-Agent"],
+                referer = primaryHeaders["Referer"],
+                cookie = primaryHeaders["Cookie"],
+                origin = primaryHeaders["Origin"],
+                customHeaders = primaryHeaders.map { CustomHeader(it.key, it.value) },
+                drmKeyId = primaryDrm?.optString("keyId"),
+                drmKey = primaryDrm?.optString("key"),
+                drmScheme = primaryDrm?.optString("scheme"),
+                drmLicenseUrl = primaryDrm?.optString("licenseUrl"),
+                qualities = sortedQualities,
+            ))
+        }
     }
+
     val tracks = root.optJSONArray("subtitleTracks")
     val subtitles = (0 until (tracks?.length() ?: 0)).mapNotNull { i ->
-        tracks?.optJSONObject(i)?.let { SubtitleTrack(it.optString("url"), it.optString("language", "und"), it.optString("name"), it.optString("mimeType"), headers(it.optJSONObject("headers"))) }
+        tracks?.optJSONObject(i)?.let {
+            SubtitleTrack(it.optString("url"), it.optString("language", "und"), it.optString("name"), it.optString("mimeType"), headers(it.optJSONObject("headers")))
+        }
     }
-    return PlayerConfig(url = root.optString("url"), title = root.optString("title"), actionType = "native",
+
+    val rootUrl = root.optString("url").ifBlank { fallbacks.firstOrNull()?.url.orEmpty() }
+    return PlayerConfig(
+        url = rootUrl,
+        title = root.optString("title"),
+        actionType = "native",
         headers = PlayerHeaders(common["User-Agent"], common["Referer"], common["Cookie"], common["Origin"]),
-        customHeaders = common, fallbackServers = fallbacks, subtitles = subtitles,
-        startPositionMs = root.optLong("startPositionMs"), useLocalProxy = false)
+        customHeaders = common,
+        fallbackServers = fallbacks,
+        subtitles = subtitles,
+        videoQualities = defaultQualityTracks,
+        startPositionMs = root.optLong("startPositionMs"),
+        useLocalProxy = false
+    )
 }

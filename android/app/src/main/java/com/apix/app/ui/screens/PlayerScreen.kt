@@ -755,7 +755,7 @@ fun PlayerScreen(
     }
 
     val playbackIdentity = com.apix.app.player.PlaybackUpdates.sourceIdentity(config)
-    LaunchedEffect(config.fallbackServers, config.servers, config.audioSources, config.packageChannels, config.logoOverlay) {
+    LaunchedEffect(config.fallbackServers, config.servers, config.subtitles, config.subtitleUrl, config.audioSources, config.packageChannels, config.logoOverlay, config.videoQualities) {
         resolvedConfig = com.apix.app.player.PlaybackUpdates.metadata(resolvedConfig, config)
         currentFallbackIndex = config.fallbackServers.orEmpty().indexOfFirst { it.url == currentServerUrl }
     }
@@ -1295,7 +1295,41 @@ fun PlayerScreen(
             }
 
             if (showTrackDialog) {
-                if (okVideoQualities.isNotEmpty()) {
+                val movieQualities = resolvedConfig.videoQualities.orEmpty()
+                if (movieQualities.isNotEmpty()) {
+                    val currentIdx = movieQualities.indexOfFirst { it.url == currentServerUrl }.takeIf { it >= 0 } ?: 0
+                    val okMapped = movieQualities.map { com.apix.app.OkVideoQuality(name = it.name, url = it.url) }
+                    OkVideoQualityDialog(
+                        qualities = okMapped,
+                        selectedIndex = currentIdx,
+                        onSelect = { idx ->
+                            showTrackDialog = false
+                            val q = movieQualities[idx]
+                            val hMap = q.headers ?: emptyMap()
+                            val updatedHeaders = com.apix.app.data.PlayerHeaders(
+                                userAgent = hMap["User-Agent"] ?: resolvedConfig.headers?.userAgent,
+                                referer = hMap["Referer"] ?: resolvedConfig.headers?.referer,
+                                cookie = hMap["Cookie"] ?: resolvedConfig.headers?.cookie,
+                                origin = hMap["Origin"] ?: resolvedConfig.headers?.origin,
+                            )
+                            val cfg = resolvedConfig.copy(
+                                url = q.url,
+                                headers = updatedHeaders,
+                                customHeaders = resolvedConfig.customHeaders.orEmpty() + hMap,
+                                drm = null,
+                                useLocalProxy = false
+                            )
+                            resolvedConfig = cfg
+                            currentServerUrl = q.url
+                            val savePos = player.currentPosition
+                            val mediaSource = createMediaSource(cfg)
+                            player.setMediaSource(mediaSource, savePos)
+                            player.prepare()
+                            player.playWhenReady = true
+                        },
+                        onDismiss = { showTrackDialog = false }
+                    )
+                } else if (okVideoQualities.isNotEmpty()) {
                     OkVideoQualityDialog(
                         qualities = okVideoQualities,
                         selectedIndex = currentOkQualityIndex,

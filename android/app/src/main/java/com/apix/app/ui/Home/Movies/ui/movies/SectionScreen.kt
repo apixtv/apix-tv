@@ -46,6 +46,7 @@ fun SectionScreen(
     onLoadMore: (String) -> Unit = {},
     onOpenSection: (String) -> Unit = {},
     sectionId: String? = null,
+    onRegisterItem: (ApixItem) -> Unit = {},
 ) {
     // Retain scroll position across navigation
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
@@ -150,7 +151,7 @@ fun SectionScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     itemsIndexed(displayItems, key = { _, item -> item.id }) { _, item ->
-                        PosterCard(item = item, onClick = { onOpenItem(item.id) })
+                        PosterCard(item = item, onClick = { onRegisterItem(item); onOpenItem(item.id) })
                     }
                 }
             }
@@ -224,7 +225,7 @@ fun SectionScreen(
                                 CollectionCard(
                                     item = part,
                                     index = idx + 1,
-                                    onClick = { onOpenItem(part.id) },
+                                    onClick = { onRegisterItem(part); onOpenItem(part.id) },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -268,7 +269,7 @@ fun SectionScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     itemsIndexed(visibleItems, key = { _, item -> item.id }) { _, item ->
-                        PosterCard(item = item, onClick = { onOpenItem(item.id) })
+                        PosterCard(item = item, onClick = { onRegisterItem(item); onOpenItem(item.id) })
                     }
                     if (visibleItems.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {

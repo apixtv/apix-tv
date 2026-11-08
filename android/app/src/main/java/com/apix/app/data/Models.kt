@@ -106,6 +106,13 @@ data class Server(
     var url: String? = null
 )
 
+data class VideoQuality(
+    var name: String = "",
+    var url: String = "",
+    var quality: Int = 0,
+    var headers: Map<String, String>? = null
+)
+
 /**
  * Full-power fallback server — same fields as the primary stream so the
  * player can switch to it seamlessly on error/stop without losing headers/DRM.
@@ -126,7 +133,8 @@ data class FallbackServer(
     var drmKey: String? = null,
     var drmClearKeyCombined: String? = null,
     var drmClearKeyMode: String? = null,
-    var drmLicenseHeaders: List<CustomHeader>? = null
+    var drmLicenseHeaders: List<CustomHeader>? = null,
+    var qualities: List<VideoQuality>? = null
 )
 
 data class SideMenu(
@@ -186,7 +194,8 @@ data class PlayerConfig(
     var currentChannelId: String? = null,
     /** VOD subtitles + resume position. */
     var subtitles: List<SubtitleTrack>? = null,
-    var startPositionMs: Long = 0L
+    var startPositionMs: Long = 0L,
+    var videoQualities: List<VideoQuality>? = null
 )
 
 data class SubtitleTrack(

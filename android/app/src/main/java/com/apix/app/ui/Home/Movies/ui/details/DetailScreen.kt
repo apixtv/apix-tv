@@ -29,10 +29,12 @@ fun DetailScreen(
     onPlayEpisode: (ApixItem, ApixEpisode) -> Unit,
     onLoadEpisodes: (ApixItem) -> Unit,
     onFavorite: (String) -> Unit,
+    onLoadItem: (String) -> Unit = {},
 ) {
     val item = state.catalog.itemById(itemId)
         ?: state.searchResults.firstOrNull { it.id == itemId }
         ?: state.favoriteItems.firstOrNull { it.id == itemId }
+        ?: state.dynamicItems.firstOrNull { it.id == itemId }
     val similar = remember(item) { item?.similarIds.orEmpty().mapNotNull { state.catalog.itemById(it) } }
 
     // Season currently selected in the season picker.
@@ -40,14 +42,21 @@ fun DetailScreen(
     val seasons = item?.seasons.orEmpty()
     val activeSeason = seasons.firstOrNull { it.number == selectedSeason } ?: seasons.firstOrNull()
 
-    LaunchedEffect(itemId) { item?.let(onLoadEpisodes) }
+    LaunchedEffect(itemId) {
+        if (item != null) onLoadEpisodes(item)
+        else onLoadItem(itemId)
+    }
 
 
     Column(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AppTopBar(title = item?.title ?: "التفاصيل", onBack = onBack)
-        LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
-            item {
-                if (item != null) {
+        if (item == null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+                item {
                     Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                         HeroCard(
                             item = item,
@@ -57,7 +66,6 @@ fun DetailScreen(
                         )
                     }
                 }
-            }
             item {
                 Spacer(Modifier.height(18.dp))
                 if (item != null) {
@@ -147,6 +155,7 @@ fun DetailScreen(
                     }
                 }
             }
+        }
         }
     }
 }

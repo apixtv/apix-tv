@@ -40,6 +40,7 @@ Deno.serve(async req => {
     if (configError) throw configError;
     const config = configRow?.value || {};
     if (body.action === "config") return reply({ config: { enabled: config.enabled !== false, timpdEnabled: config.timpdEnabled !== false,
+      vidyEnabled: config.vidyEnabled !== false,
       vixsrcEnabled: config.vixsrcEnabled !== false, playerType: config.playerType || config.player_type || "engine1", timpdKeys: [], providers: config.providers || [] } });
     if (body.action === "metadata") {
       if (config.enabled === false || config.timpdEnabled === false) return reply({ error: "disabled" }, 403);

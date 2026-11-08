@@ -5,6 +5,7 @@ import com.google.gson.annotations.SerializedName
 data class MoviesConfig(
     @SerializedName("enabled") val enabled: Boolean = true,
     @SerializedName("timpdEnabled") val timpdEnabled: Boolean = true,
+    @SerializedName("vidyEnabled") val vidyEnabled: Boolean = true,
     @SerializedName("vixsrcEnabled") val vixsrcEnabled: Boolean = true,
     @SerializedName("playerType") val playerType: String = "kt",
     @SerializedName("timpdKeys") val timpdKeys: List<String> = emptyList(),

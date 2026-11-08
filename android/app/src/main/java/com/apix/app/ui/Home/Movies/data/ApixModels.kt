@@ -142,5 +142,6 @@ data class ApixUiState(
     val searchLoading: Boolean = false,
     val searchPage: Int = 1,
     val searchDone: Boolean = false,
+    val dynamicItems: List<ApixItem> = emptyList(),
 )
 

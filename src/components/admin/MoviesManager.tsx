@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 interface MoviesConfig {
   enabled: boolean;
   timpdEnabled: boolean;
+  vidyEnabled: boolean;
   vixsrcEnabled: boolean;
   playerType: 'kt' | 'engine2';
   timpdKeys: string[];
@@ -49,6 +50,7 @@ export default function MoviesManager() {
         setConfig({
           enabled: value.enabled !== false,
           timpdEnabled: value.timpdEnabled !== false,
+          vidyEnabled: value.vidyEnabled !== false,
           vixsrcEnabled: value.vixsrcEnabled !== false,
           playerType: value.playerType === 'engine2' ? 'engine2' : 'kt',
           timpdKeys: value.timpdKeys?.length ? value.timpdKeys : [''],
@@ -105,9 +107,9 @@ export default function MoviesManager() {
     <div className="space-y-6">
       <section className="space-y-4 border-b border-border pb-5">
         <h2 className="text-xl font-bold text-foreground">محرك الأفلام</h2>
-        {(['enabled', 'timpdEnabled', 'vixsrcEnabled'] as const).map((key, i) => (
+        {(['enabled', 'timpdEnabled', 'vidyEnabled', 'vixsrcEnabled'] as const).map((key, i) => (
           <div key={key} className="flex items-center justify-between gap-4">
-            <Label htmlFor={key}>{['قسم الأفلام', 'TIMPD', 'VixSrc'][i]}</Label>
+            <Label htmlFor={key}>{['قسم الأفلام', 'TIMPD', 'السيرفر الرئيسي (Vidy)', 'السيرفر الثاني (VixSrc)'][i]}</Label>
             <Switch
               id={key}
               checked={config[key]}
