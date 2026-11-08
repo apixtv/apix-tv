@@ -42,7 +42,11 @@ fun mergeFallbackConfig(base: PlayerConfig, fb: FallbackServer): PlayerConfig {
     val engine = engineForPlayerType(fb.playerType)
     return base.copy(
         url = fb.url ?: base.url,
-        videoQualities = fb.qualities,
+        // A single Auto/master HLS entry is not a manually selectable quality. Leave it null
+        // so PlayerScreen opens Media3's native selector (video qualities + audio languages).
+        videoQualities = fb.qualities.orEmpty()
+            .filter { it.quality > 0 }
+            .takeIf { it.size > 1 },
         headers = PlayerHeaders(
             userAgent = fb.userAgent ?: base.headers?.userAgent,
             referer = fb.referer ?: base.headers?.referer,
