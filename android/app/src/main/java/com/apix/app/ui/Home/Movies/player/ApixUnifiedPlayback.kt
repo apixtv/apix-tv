@@ -145,6 +145,16 @@ object ApixUnifiedPlayback {
         }
     }
 
+    private fun subtitleLabel(sub: SubtitleData): String {
+        val code = sub.languageCode.orEmpty().substringBefore('-').lowercase(Locale.ROOT)
+        val raw = sub.originalName.lowercase(Locale.ROOT)
+        return when {
+            code == "ar" || code == "ara" || raw.contains("عرب") || raw.contains("arab") -> "عربي"
+            code == "en" || code == "eng" || raw.contains("english") -> "انكليزي"
+            else -> "ترجمة إضافية"
+        }
+    }
+
     private fun subtitleMime(sub: SubtitleData): String {
         val u = sub.url.lowercase(Locale.ROOT)
         return when {
@@ -224,7 +234,7 @@ object ApixUnifiedPlayback {
             val arr = JSONArray()
             subs.forEach { s ->
                 val o = JSONObject()
-                o.put("name", s.originalName + s.nameSuffix)
+                o.put("name", subtitleLabel(s))
                 o.put("url", s.url)
                 s.languageCode?.let { o.put("language", it) }
                 o.put("mimeType", subtitleMime(s))
