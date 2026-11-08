@@ -41,6 +41,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.shadow
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -507,10 +509,13 @@ fun PlayerScreen(
     val trackSelector = remember(context) { buildOptimalTrackSelector(context) }
 
     val player = remember {
-        // Keep Media3's standard renderer ordering. Extension renderers are not
-        // forced on for TV devices; the platform MediaCodec renderer remains primary.
-        // Decoder fallback is retained for compatibility when a codec cannot initialize.
+        // Enable any extension renderers bundled with the app, but keep them
+        // AFTER the platform renderers. Media3 will prefer a suitable platform
+        // decoder and use an extension renderer only when needed for compatibility.
+        // This preserves formats supported by the old player without preferring
+        // software/extension decoding over an available hardware decoder.
         val renderersFactory = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
         // Use Media3's standard LoadControl. The previous custom live buffer policy
@@ -2185,10 +2190,17 @@ private fun buildMediaSourceWithDrm(
     }
 
     val videoSource: MediaSource = if (format == "hls") {
-        // Keep explicit HLS routing (including extensionless HLS URLs), but let
-        // Media3 choose its standard HLS extractor. The playlist parser first tries
-        // the original playlist and sanitizes only if the default parser rejects it.
+        // Keep the compatibility flag used by streams that start on non-IDR
+        // keyframes, but do NOT force DETECT_ACCESS_UNITS on every TS segment.
+        // That avoids the extra CPU-side parsing cost implicated in TV stutter.
+        val hlsExtractorFactory = DefaultHlsExtractorFactory(
+            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES,
+            true
+        )
+        // The playlist parser first tries the original manifest and sanitizes
+        // only when the standard parser rejects it.
         val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
+            .setExtractorFactory(hlsExtractorFactory)
             .setPlaylistParserFactory(SanitizingHlsPlaylistParserFactory())
             .setAllowChunklessPreparation(true)
 
@@ -2233,23 +2245,27 @@ private fun buildMediaSourceWithDrm(
 private fun detectStreamFormat(url: String): String {
     val lower = url.lowercase()
     val pathWithoutQuery = lower.substringBefore("?")
-    
+
     return when {
         lower.endsWith("#hls") || lower.contains(".png") ||
-            lower.contains(".jpg") || lower.contains(".webp") -> "hls"
+            lower.contains(".jpg") || lower.contains(".webp") ||
+            lower.contains(".json") -> "hls"
         pathWithoutQuery.endsWith(".m3u8") || lower.contains(".m3u8") ||
             lower.contains("/hls/") || lower.contains("format=m3u8") -> "hls"
         lower.contains("/playlist") || lower.contains("vixsrc") ||
             lower.contains("rendition=") ||
-            (lower.contains("type=video") && lower.contains("token=")) ||
+            (lower.contains("type=video") && lower.contains("token=")) -> "hls"
+        // Keep compatibility with providers (including extracted live URLs)
+        // that expose an HLS manifest through .html/.htm/.php endpoints.
+        pathWithoutQuery.endsWith(".html") || pathWithoutQuery.endsWith(".htm") ||
+            pathWithoutQuery.endsWith(".php") || lower.contains(".html") ||
+            lower.contains(".htm") || lower.contains(".php") ||
             lower.contains("centerfastai") || lower.contains("/index.") ||
             lower.contains("/hd/") || lower.contains("apiforyourbusiness") ||
             lower.contains("/pages/") -> "hls"
         pathWithoutQuery.endsWith(".mpd") || lower.contains(".mpd") ||
             lower.contains("/dash/") || lower.contains("format=mpd") ||
             lower.contains("/pltv/") || lower.contains("manifest(format=mpd") -> "dash"
-        // .html/.php/.json are not HLS manifests by themselves. They must first
-        // resolve to an actual .m3u8 URL or be explicitly marked forceHls.
         else -> "progressive"
     }
 }
