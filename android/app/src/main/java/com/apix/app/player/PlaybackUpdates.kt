@@ -14,8 +14,20 @@ object PlaybackUpdates {
         subtitleUrl = incoming.subtitleUrl ?: active.subtitleUrl,
         audioSources = incoming.audioSources, packageChannels = incoming.packageChannels,
         logoOverlay = incoming.logoOverlay,
-        videoQualities = incoming.fallbackServers?.firstOrNull { server ->
-            server.url == active.url || server.qualities.orEmpty().any { it.url == active.url }
-        }?.qualities ?: active.videoQualities ?: incoming.videoQualities,
+        videoQualities = run {
+            val matchingServer = incoming.fallbackServers?.firstOrNull { server ->
+                server.url == active.url || server.qualities.orEmpty().any { it.url == active.url }
+            }
+            val matchingExplicit = matchingServer?.qualities.orEmpty().filter { it.quality > 0 }
+            val activeExplicit = active.videoQualities.orEmpty().filter { it.quality > 0 }
+            val incomingExplicit = incoming.videoQualities.orEmpty().filter { it.quality > 0 }
+            when {
+                matchingExplicit.size > 1 -> matchingExplicit
+                matchingServer != null && matchingServer.qualities.orEmpty().any { it.quality <= 0 } -> null
+                activeExplicit.size > 1 -> activeExplicit
+                incomingExplicit.size > 1 -> incomingExplicit
+                else -> null
+            }
+        },
     )
 }
