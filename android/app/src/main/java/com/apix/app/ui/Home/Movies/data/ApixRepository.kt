@@ -10,6 +10,8 @@ import com.apix.app.ui.Home.Movies.engine.MovieGateway
 import com.apix.app.ui.Home.Movies.engine.FavoriteStore
 import com.apix.app.ui.Home.Movies.player.ApixLinkPolicy
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -574,12 +576,40 @@ class ApixRepository(private val context: Context) {
 
     suspend fun resolveSubtitles(item: ApixItem, season: Int? = null, episode: Int? = null): List<SubtitleData> {
         val media = if (item.kind == ApixKind.MOVIE) "movie" else "tv"
-        val imdb = item.imdbId.takeIf { it.matches(Regex("tt[0-9]+")) }
-            ?: if (item.tmdbId > 0) tmdbCall("", "/3/$media/${item.tmdbId}/external_ids")?.optString("imdb_id") else null
-        if (imdb.isNullOrBlank() || imdb == "null") return emptyList()
-        return VidySubtitleExtractor.resolve(imdb,
+        val tmdb = item.tmdbId.takeIf { it > 0 }
+            ?: (item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0)
+        val imdb = item.imdbId.trim().takeIf { it.matches(Regex("(?i)^tt[0-9]{5,12}$")) }
+            ?: if (tmdb > 0) withContext(Dispatchers.IO) {
+                try {
+                    // Do not use tmdbCall(): it suppresses metadata requests when the optional
+                    // TIMPD catalog flag is off, even though subtitle lookup still needs IMDb ID.
+                    val response = gateway.post(
+                        JSONObject()
+                            .put("action", "metadata")
+                            .put("path", "/3/$media/$tmdb/external_ids")
+                            .put("language", "en-US")
+                    )
+                    val metadata = response.optJSONObject("metadata") ?: response
+                    metadata.optString("imdb_id").trim().takeIf {
+                        it.matches(Regex("(?i)^tt[0-9]{5,12}$"))
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w(TAG, "Could not resolve IMDb id for subtitles (TMDB $tmdb)", error)
+                    null
+                }
+            } else null
+        if (imdb.isNullOrBlank()) {
+            Log.i(TAG, "Subtitle lookup skipped: no IMDb id for TMDB $tmdb")
+            return emptyList()
+        }
+        return VidySubtitleExtractor.resolve(
+            imdb,
             if (item.kind == ApixKind.MOVIE) null else (season ?: 1),
-            if (item.kind == ApixKind.MOVIE) null else (episode ?: 1))
+            if (item.kind == ApixKind.MOVIE) null else (episode ?: 1),
+            maxPerLanguage = 1
+        )
     }
 
     suspend fun resolvePlayback(item: ApixItem, season: Int? = null, episode: Int? = null,
