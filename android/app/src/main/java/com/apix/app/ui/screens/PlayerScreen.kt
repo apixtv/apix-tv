@@ -96,6 +96,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.nio.charset.StandardCharsets
 
 // ===== Custom Helper =====
@@ -367,6 +368,7 @@ fun PlayerScreen(
     var subtitleTracks by remember { mutableStateOf(Tracks.EMPTY) }
     var subtitleChosen by remember(config.title) { mutableStateOf(false) }
     var subtitleSelecting by remember(config.title) { mutableStateOf(false) }
+    var playerReady by remember(config.title) { mutableStateOf(false) }
     val subtitleAttempts = remember(config.title) { mutableMapOf<String, Int>() }
     var activeSubtitle by remember { mutableStateOf<String?>(null) }
     val subScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -569,6 +571,7 @@ fun PlayerScreen(
     }
 
     fun loadStreamAsMp4(url: String) {
+        playerReady = false
         try {
             val mediaItem = androidx.media3.common.MediaItem.Builder()
                 .setUri(url)
@@ -583,6 +586,7 @@ fun PlayerScreen(
     }
 
     suspend fun loadStream(streamUrl: String, cfg: PlayerConfig) {
+        playerReady = false
         try {
             // ── كشف OK.ru في أي سيرفر ─────────────────────────────────────
             if (com.apix.app.OkVideoex.isVideoUrl(streamUrl)) {
@@ -895,7 +899,11 @@ fun PlayerScreen(
         // to file://; the subtitle DataSource below applies Vidy's own request headers.
         val position = player.currentPosition
         val playing = player.playWhenReady
-        val next = resolvedConfig.copy(subtitleUrl = track.url)
+        // Metadata can arrive in a separate StateFlow update from the first video link.
+        // Keep the exact chosen track in the player config so its MIME type and request
+        // headers are available even if the config-update effect has not run yet.
+        val availableSubtitles = (resolvedConfig.subtitles.orEmpty() + track).distinctBy { it.url }
+        val next = resolvedConfig.copy(subtitleUrl = track.url, subtitles = availableSubtitles)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -909,15 +917,24 @@ fun PlayerScreen(
         return true
     }
 
-    LaunchedEffect(config.subtitles, isBuffering) {
-        if (!subtitleChosen && !subtitleSelecting && !isBuffering) {
-            val arabic = config.subtitles?.filter { it.language.startsWith("ar", true) }
-                ?.firstOrNull { (subtitleAttempts[it.url] ?: 0) < 2 }
+    LaunchedEffect(config.subtitles, playerReady) {
+        if (!subtitleChosen && !subtitleSelecting && playerReady) {
+            val arabic = config.subtitles
+                ?.filter { track ->
+                    val language = track.language.trim().lowercase(Locale.ROOT).substringBefore('-')
+                    language in setOf("ar", "ara", "arab", "arabic") ||
+                        track.label.contains("عرب") || track.label.contains("arab", ignoreCase = true)
+                }
+                ?.firstOrNull { it.url.isNotBlank() && (subtitleAttempts[it.url] ?: 0) < 2 }
             if (arabic != null) subScope.launch {
                 subtitleSelecting = true
                 subtitleAttempts[arabic.url] = (subtitleAttempts[arabic.url] ?: 0) + 1
-                try { if (selectExternalSubtitle(arabic)) subtitleChosen = true }
-                finally { subtitleSelecting = false }
+                try {
+                    Log.i("PlayerScreen", "Auto-select Arabic subtitle: language=${arabic.language}, mime=${arabic.mimeType}, url=${arabic.url.substringBefore('?')}")
+                    if (selectExternalSubtitle(arabic)) subtitleChosen = true
+                } finally {
+                    subtitleSelecting = false
+                }
             }
         }
     }
@@ -927,6 +944,7 @@ fun PlayerScreen(
             override fun onTracksChanged(tracks: Tracks) { subtitleTracks = tracks }
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
+                playerReady = state == Player.STATE_READY
                 if (state == Player.STATE_READY) {
                     errorMessage = null
                 }
@@ -1053,6 +1071,8 @@ fun PlayerScreen(
             }
         }
         player.addListener(listener)
+        subtitleTracks = player.currentTracks
+        playerReady = player.playbackState == Player.STATE_READY
         player.addAnalyticsListener(videoAnalytics)
         onDispose {
             player.removeListener(listener)
