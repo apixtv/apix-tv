@@ -76,15 +76,22 @@ object VidySubtitleExtractor {
         return builder.build().toString()
     }
 
-    private fun normalizeLanguage(rawLanguage: String, display: String, fileName: String): String {
+    private fun normalizeLanguage(rawLanguage: String, display: String): String {
         val raw = rawLanguage.trim().lowercase(Locale.ROOT)
-            .replace('_', '-').substringBefore('-')
-        val visible = (display + " " + fileName).lowercase(Locale.ROOT)
+            .replace('_', '-').substringBefore('-').trim()
+        // Do not inspect release/file names here: they often contain words such as
+        // "Hindi-English" even when the subtitle's actual language code is Portuguese.
+        // The API language code is authoritative; its display label is only a fallback.
+        val visible = display.lowercase(Locale.ROOT)
         return when {
-            raw in setOf("ar", "ara", "arab", "arabic") || raw.contains("arabic") || raw.contains("العربية") ||
-                visible.contains("arabic") || visible.contains("العربية") || visible.contains("عربي") -> "ar"
-            raw in setOf("en", "eng", "english") || raw.contains("english") ||
-                visible.contains("english") || visible.contains("انكليزي") || visible.contains("إنجليزي") -> "en"
+            raw in setOf("ar", "ara", "arab", "arabic") || raw.contains("arabic") || raw.contains("العربية") -> "ar"
+            raw in setOf("en", "eng", "english") || raw.contains("english") -> "en"
+            // When Vidy supplies an actual ISO language code, never infer a different language
+            // from a release/display string such as "Chinese + English". Only fall back to the
+            // display field when the code itself is absent.
+            raw.isNotBlank() -> ""
+            visible.contains("arabic") || visible.contains("العربية") || visible.contains("عربي") -> "ar"
+            visible.contains("english") || visible.contains("انكليزي") || visible.contains("إنجليزي") -> "en"
             else -> ""
         }
     }
@@ -98,6 +105,12 @@ object VidySubtitleExtractor {
         val rawLanguage = languageObject?.optString("code").orEmpty()
             .ifBlank { languageObject?.optString("iso").orEmpty() }
             .ifBlank { languageObject?.optString("iso6391").orEmpty() }
+            .ifBlank { languageObject?.optString("iso_639_1").orEmpty() }
+            .ifBlank { languageObject?.optString("iso6392").orEmpty() }
+            .ifBlank { languageObject?.optString("iso_639_2").orEmpty() }
+            .ifBlank { languageObject?.optString("alpha2").orEmpty() }
+            .ifBlank { languageObject?.optString("value").orEmpty() }
+            .ifBlank { languageObject?.optString("label").orEmpty() }
             .ifBlank { languageObject?.optString("name").orEmpty() }
             .ifBlank { languageText.orEmpty() }
             .ifBlank { json.optString("languageCode") }
@@ -105,22 +118,34 @@ object VidySubtitleExtractor {
             .ifBlank { json.optString("languageName") }
             .ifBlank { json.optString("formattedLanguageName") }
             .ifBlank { json.optString("localizedLanguageName") }
-        val language = normalizeLanguage(rawLanguage, display, fileName)
+        val language = normalizeLanguage(rawLanguage, display)
         val id = json.optString("id")
             .ifBlank { json.optString("subtitleId") }
             .ifBlank { json.optString("_id") }
             .trim()
-        val rawFormat = json.optString("format").ifBlank {
-            fileName.substringAfterLast('.', "srt")
-        }.ifBlank {
-            json.optString("mimeType").substringAfterLast('/').ifBlank { "srt" }
-        }.trim().removePrefix(".").lowercase(Locale.ROOT)
-        val format = when (rawFormat) {
-            "subrip", "srt" -> "srt"
-            "webvtt", "vtt" -> "vtt"
-            "ass", "ssa", "ttml", "dfxp", "smi", "sami", "sub" -> rawFormat
-            else -> "srt"
+        // Vidy's catalogue can contain inconsistent metadata (for example format="ssa"
+        // while fileName ends with ".srt"). Prefer an explicit filename extension because
+        // that is the extension the download endpoint advertises to Media3. Fall back to the
+        // API format and then MIME only when the filename has no supported extension.
+        fun normalizeFormat(value: String): String? {
+            val v = value.trim().lowercase(Locale.ROOT).removePrefix(".")
+            return when (v) {
+                "subrip", "srt", "application/x-subrip", "text/srt" -> "srt"
+                "webvtt", "vtt", "text/vtt" -> "vtt"
+                "ass", "ssa", "text/x-ssa" -> if (v == "ass") "ass" else "ssa"
+                "ttml", "dfxp", "application/ttml+xml" -> "ttml"
+                "smi", "sami", "application/smil+xml" -> "smi"
+                "sub" -> "sub"
+                else -> null
+            }
         }
+        val fileExtension = Regex("(?i)\\.([a-z0-9]{2,5})\\s*$")
+            .find(fileName)?.groupValues?.getOrNull(1).orEmpty()
+        val mimeHint = json.optString("mimeType").trim().lowercase(Locale.ROOT)
+        val format = normalizeFormat(fileExtension)
+            ?: normalizeFormat(json.optString("format"))
+            ?: normalizeFormat(mimeHint)
+            ?: "srt"
         val directUrl = json.optString("url").ifBlank { json.optString("downloadUrl") }
             .ifBlank { json.optString("download_url") }
             .ifBlank { json.optString("srtUrl") }
@@ -155,25 +180,39 @@ object VidySubtitleExtractor {
 
     private fun extractSubtitleRows(responseText: String): List<JSONObject> {
         val root = JSONTokener(responseText).nextValue()
-        if (root is JSONArray) {
-            return (0 until root.length()).mapNotNull { root.optJSONObject(it) }
-        }
-        if (root is JSONObject) {
-            val arrays = listOf("results", "subtitles", "data", "items", "tracks")
-            for (key in arrays) {
-                val array = root.optJSONArray(key)
-                if (array != null) return (0 until array.length()).mapNotNull { array.optJSONObject(it) }
-            }
-            for (key in listOf("data", "result", "response")) {
-                val nested = root.optJSONObject(key) ?: continue
-                for (arrayKey in arrays) {
-                    val array = nested.optJSONArray(arrayKey)
-                    if (array != null) return (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+        val result = mutableListOf<JSONObject>()
+        val seen = HashSet<String>()
+
+        fun collect(value: Any?, depth: Int) {
+            if (value == null || depth > 5 || result.size >= 2_000) return
+            when (value) {
+                is JSONArray -> {
+                    for (i in 0 until value.length()) collect(value.opt(i), depth + 1)
+                }
+                is JSONObject -> {
+                    val hasSubtitleMetadata = value.has("language") || value.has("languageCode") ||
+                        value.has("lang") || value.has("display") || value.has("fileName") || value.has("format")
+                    val looksLikeSubtitle = value.has("downloadUrl") || value.has("download_url") ||
+                        value.has("url") || ((value.has("id") || value.has("subtitleId")) && hasSubtitleMetadata)
+                    if (looksLikeSubtitle) {
+                        val identity = value.optString("id")
+                            .ifBlank { value.optString("subtitleId") }
+                            .ifBlank { value.optString("url") }
+                            .ifBlank { value.toString().hashCode().toString() }
+                        if (seen.add(identity)) result.add(value)
+                        return
+                    }
+                    // Support the top-level array and the common API wrappers without assuming
+                    // that every API response has exactly the same nesting shape.
+                    for (key in listOf("results", "subtitles", "data", "items", "tracks", "result", "response")) {
+                        if (value.has(key)) collect(value.opt(key), depth + 1)
+                    }
                 }
             }
-            if (root.has("url") || root.has("id") || root.has("subtitleId")) return listOf(root)
         }
-        return emptyList()
+
+        collect(root, 0)
+        return result
     }
 
     private fun mimeType(format: String): String = when (format.lowercase(Locale.ROOT)) {
@@ -186,9 +225,9 @@ object VidySubtitleExtractor {
         else -> "text/plain"
     }
 
-    private fun displayName(candidate: SubtitleCandidate): String = when (candidate.language) {
-        "ar" -> "عربي"
-        "en" -> "انكليزي"
+    private fun displayName(candidate: SubtitleCandidate, indexForLanguage: Int): String = when (candidate.language) {
+        "ar" -> if (indexForLanguage <= 1) "عربي" else "عربي $indexForLanguage"
+        "en" -> if (indexForLanguage <= 1) "انكليزي" else "انكليزي $indexForLanguage"
         else -> "ترجمة إضافية"
     }
 
@@ -210,7 +249,7 @@ object VidySubtitleExtractor {
         imdbId: String,
         season: Int? = null,
         episode: Int? = null,
-        maxPerLanguage: Int = 1,
+        maxPerLanguage: Int = 2000,
     ): List<SubtitleData> = withContext(Dispatchers.IO) {
         val url = searchUrl(imdbId, season, episode)
             ?: throw IllegalArgumentException("Invalid IMDb id: $imdbId")
@@ -266,10 +305,13 @@ object VidySubtitleExtractor {
         }.eachCount()
         Log.i(TAG, "Subtitle API rows=${rows.size}, rawLanguages=$rawLanguages, parsedArabic=${candidates.count { it.language == "ar" }}, parsedEnglish=${candidates.count { it.language == "en" }}")
 
-        val limit = maxPerLanguage.coerceIn(1, 10)
+        // A page can contain many versions of the same language. Preserve every result returned
+        // by this API response (up to a defensive ceiling) instead of silently truncating at one.
+        val limit = maxPerLanguage.coerceIn(1, 2_000)
         val ordered = listOf("ar", "en").flatMap { language ->
             candidates.asSequence()
                 .filter { it.language == language }
+                .distinctBy { it.url }
                 .sortedWith(
                     compareByDescending<SubtitleCandidate> { it.downloadCount }
                         .thenByDescending { it.trusted }
@@ -285,9 +327,12 @@ object VidySubtitleExtractor {
             "Accept-Encoding" to "identity",
         )
 
+        val languageIndexes = mutableMapOf<String, Int>()
         val subtitles = ordered.map { candidate ->
+            val languageIndex = (languageIndexes[candidate.language] ?: 0) + 1
+            languageIndexes[candidate.language] = languageIndex
             SubtitleData(
-                originalName = displayName(candidate),
+                originalName = displayName(candidate, languageIndex),
                 nameSuffix = "",
                 url = candidate.url,
                 origin = SubtitleOrigin.URL,
