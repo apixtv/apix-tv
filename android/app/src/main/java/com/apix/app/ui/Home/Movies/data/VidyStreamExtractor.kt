@@ -1,235 +1,75 @@
 package com.apix.app.ui.Home.Movies.data
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
+import android.net.Uri
 import android.util.Log
-import android.webkit.CookieManager
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import com.apix.app.ui.Home.Movies.data.ApixItem
-import com.apix.app.ui.Home.Movies.data.ApixKind
-import kotlinx.coroutines.CancellationException
+import com.apix.app.ui.Home.Movies.engine.MovieGateway
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.net.URI
-import java.util.concurrent.ConcurrentHashMap
+import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.resume
 
 /**
- * Video-only extractor for Vidy.
+ * Direct Vidy source resolver.
  *
- * It opens the appropriate Vidy movie/TV/anime page in a hidden WebView, lets Vidy's own
- * player/proxy perform its normal requests, and captures the resulting HLS playlists. Each
- * captured playlist is inspected so a master playlist can be expanded into its quality variants.
+ * IMPORTANT:
+ * Vidy's player initially requests only its selected/default rendition (often 1080p).
+ * The complete quality list is returned by Vidy's own source API:
+ *   1) GET https://api.wecollege.net/seed?mediaId={tmdbId}
+ *   2) GET https://api.wecollege.net/miami/sources?...&enc=2&seed={seed}
  *
- * This file intentionally does NOT search for or return subtitles. Use VidySubtitleExtractor
- * separately for Arabic/English subtitle lookup.
+ * The second response is a URL-safe Base64 payload encrypted with Vidy's client-side
+ * stream transform. This class applies that same transform, parses `sources`, and emits
+ * every advertised HLS rendition (for example 2160p, 1080p, 720p and 480p).
+ *
+ * Video extraction only. Subtitles stay in VidySubtitleExtractor.
  */
 object VidyStreamExtractor {
     private const val TAG = "VidyStream"
-    private const val BASE = "https://www.vidy.st"
-    private const val REFERER = "$BASE/"
-    private const val ORIGIN = BASE
     private const val SOURCE_NAME = "سيرفر الأساسي"
-    private const val TIMEOUT_MS = 30_000L
-    private const val FINISH_GRACE_MS = 4_500L
-    private const val MAX_MANIFEST_CHARS = 2_000_000
-    private const val MAX_LINKS = 16
-
+    private const val VIDY_ORIGIN = "https://www.vidy.st"
+    private const val API_ORIGIN = "https://api.wecollege.net"
+    private const val API_REGION = "miami"
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/145.0.0.0 Mobile Safari/537.36"
+    private const val MAX_PAYLOAD_CHARS = 2_000_000
+    private const val REQUEST_TIMEOUT_SECONDS = 18L
+    private const val RESOLVE_TIMEOUT_MS = 45_000L
 
-    private data class CapturedPlaylist(
-        val url: String,
-        val requestHeaders: Map<String, String>,
-    )
-
-    private data class StreamVariant(
-        val url: String,
-        val quality: Int,
-    )
-
-    private val manifestClient: OkHttpClient by lazy {
+    private val http by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .callTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
     }
 
-    private fun resolveAniListId(item: ApixItem): Int? {
-        item.aniListId.takeIf { it > 0 }?.let { return it }
-        return Regex("(?i)^anilist[:_-](\\d+)$")
-            .find(item.id)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.toIntOrNull()
-            ?.takeIf { it > 0 }
-    }
+    private data class VidyMetadata(
+        val tmdbId: Int,
+        val title: String,
+        val year: String,
+        val imdbId: String,
+        val totalSeasons: Int,
+    )
+
+    private data class QualitySource(
+        val label: String,
+        val url: String,
+        val height: Int,
+    )
 
     /**
-     * Vidy identifiers are different by content type:
-     * movie/TV use TMDB id; anime uses AniList id.
+     * Main entry point. Its signature is compatible with the repository's streaming callback
+     * pattern: resolve(context, item, season, episode, onLink, onProgress).
      */
-    fun pageUrl(item: ApixItem, season: Int? = null, episode: Int? = null): String? {
-        val ep = (episode ?: 1).coerceAtLeast(1)
-        return when (item.kind) {
-            ApixKind.MOVIE -> {
-                val id = item.tmdbId.takeIf { it > 0 } ?: return null
-                "$BASE/movie/$id?color=DC2626"
-            }
-            ApixKind.SERIES -> {
-                val id = item.tmdbId.takeIf { it > 0 } ?: return null
-                val s = (season ?: 1).coerceAtLeast(1)
-                "$BASE/tv/$id/$s/$ep?color=DC2626&nextEpisode=true&episodeSelector=true"
-            }
-            ApixKind.ANIME -> {
-                val id = resolveAniListId(item) ?: return null
-                "$BASE/anime/$id/$ep?color=DC2626&nextEpisode=true&episodeSelector=true"
-            }
-        }
-    }
-
-    private fun isHlsPlaylist(url: String): Boolean {
-        val path = url.substringBefore('?').substringBefore('#').lowercase()
-        return path.endsWith(".m3u8") || path.endsWith(".m3u") ||
-            url.contains("m3u8", ignoreCase = true)
-    }
-
-    private fun qualityFromText(value: String): Int {
-        val text = value.lowercase()
-        if (Regex("(?i)(?:\\b4k\\b|2160p?|uhd)").containsMatchIn(text)) return 2160
-        return Regex("(?i)(4320|2160|1440|1080|720|576|540|480|360)\\s*p?")
-            .find(text)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.toIntOrNull()
-            ?: 0
-    }
-
-    private fun absoluteUrl(baseUrl: String, candidate: String): String? =
-        runCatching { URI(baseUrl).resolve(candidate.trim()).toString() }
-            .getOrNull()
-            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-
-    private fun buildPlaybackHeaders(
-        url: String,
-        capturedHeaders: Map<String, String>,
-    ): Map<String, String> {
-        val headers = linkedMapOf(
-            "User-Agent" to USER_AGENT,
-            "Origin" to ORIGIN,
-            "Referer" to REFERER,
-        )
-
-        capturedHeaders.forEach { (key, value) ->
-            val normalized = key.lowercase()
-            if (key.isNotBlank() && value.isNotBlank() && normalized in setOf(
-                    "accept",
-                    "accept-language",
-                    "authorization",
-                    "cookie",
-                    "origin",
-                    "referer",
-                )
-            ) {
-                headers[key] = value
-            }
-        }
-
-        val cookie = runCatching {
-            CookieManager.getInstance().getCookie(url)
-                ?: CookieManager.getInstance().getCookie(BASE)
-        }.getOrNull().orEmpty()
-        if (cookie.isNotBlank()) headers["Cookie"] = cookie
-
-        return headers
-    }
-
-    /**
-     * Reads a captured HLS playlist. Master playlists are expanded to their child playlists;
-     * media playlists are returned unchanged. Quality is read from RESOLUTION/NAME or URL.
-     */
-    private suspend fun expandPlaylist(captured: CapturedPlaylist): List<StreamVariant> =
-        withContext(Dispatchers.IO) {
-            val headers = buildPlaybackHeaders(captured.url, captured.requestHeaders)
-            val request = Request.Builder()
-                .url(captured.url)
-                .apply { headers.forEach { (name, value) -> header(name, value) } }
-                .get()
-                .build()
-
-            runCatching {
-                manifestClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) error("Playlist HTTP ${response.code}")
-                    val body = response.body?.string().orEmpty()
-                    require(body.length <= MAX_MANIFEST_CHARS) { "Playlist is too large" }
-
-                    val finalUrl = response.request.url.toString()
-                    val lines = body.lineSequence()
-                        .map(String::trim)
-                        .filter(String::isNotEmpty)
-                        .toList()
-
-                    val variants = mutableListOf<StreamVariant>()
-                    var pendingQuality: Int? = null
-
-                    for (line in lines) {
-                        if (line.startsWith("#EXT-X-STREAM-INF", ignoreCase = true)) {
-                            val height = Regex("(?i)RESOLUTION=\\d+x(\\d+)")
-                                .find(line)
-                                ?.groupValues
-                                ?.getOrNull(1)
-                                ?.toIntOrNull() ?: 0
-                            val name = Regex("(?i)NAME=\"([^\"]+)\"")
-                                .find(line)
-                                ?.groupValues
-                                ?.getOrNull(1)
-                                .orEmpty()
-                            pendingQuality = maxOf(height, qualityFromText(name), qualityFromText(line))
-                        } else if (!line.startsWith("#") && pendingQuality != null) {
-                            val childUrl = absoluteUrl(finalUrl, line)
-                            if (childUrl != null && isHlsPlaylist(childUrl)) {
-                                variants += StreamVariant(
-                                    childUrl,
-                                    maxOf(pendingQuality ?: 0, qualityFromText(childUrl)),
-                                )
-                            }
-                            pendingQuality = null
-                        }
-                    }
-
-                    if (variants.isNotEmpty()) {
-                        variants.distinctBy { it.url }
-                    } else {
-                        listOf(StreamVariant(finalUrl, qualityFromText(finalUrl)))
-                    }
-                }
-            }.getOrElse { error ->
-                if (error is CancellationException) throw error
-                Log.w(TAG, "Could not inspect playlist: ${error.message}")
-                listOf(StreamVariant(captured.url, qualityFromText(captured.url)))
-            }
-        }
-
-    /**
-     * Extract available Vidy HLS qualities and emit them as ordinary APiX ExtractorLinks.
-     * The source/name shown to the player is always the original name: "Vidy".
-     */
-    @SuppressLint("SetJavaScriptEnabled")
     suspend fun resolve(
         context: Context,
         item: ApixItem,
@@ -237,164 +77,276 @@ object VidyStreamExtractor {
         episode: Int? = null,
         onLink: (ExtractorLink) -> Unit,
         onProgress: (String) -> Unit = {},
+        englishTitle: String? = null,
+        imdbId: String? = null,
     ) {
-        val page = pageUrl(item, season, episode) ?: run {
-            Log.w(TAG, "Missing TMDB/AniList id for ${item.kind}")
-            onProgress("Vidy: معرّف المحتوى غير متوفر")
-            return
-        }
-
-        onProgress("Vidy: فتح صفحة المصدر…")
-
-        val appContext = context.applicationContext
-        val mainHandler = Handler(Looper.getMainLooper())
-        val capturedPlaylists = ConcurrentHashMap<String, CapturedPlaylist>()
-
-        withTimeoutOrNull(TIMEOUT_MS) {
-            suspendCancellableCoroutine<Unit> { continuation ->
-                val completed = AtomicBoolean(false)
-                var webView: WebView? = null
-                var finishRunnable: Runnable? = null
-
-                fun finish() {
-                    if (!completed.compareAndSet(false, true)) return
-                    finishRunnable?.let { mainHandler.removeCallbacks(it) }
-                    val current = webView
-                    webView = null
-                    mainHandler.post {
-                        runCatching { current?.stopLoading() }
-                        runCatching { current?.destroy() }
-                    }
-                    if (continuation.isActive) continuation.resume(Unit)
+        withTimeout(RESOLVE_TIMEOUT_MS) {
+            withContext(Dispatchers.IO) {
+                val tmdbId = resolveTmdbId(item)
+                if (tmdbId <= 0) {
+                    onProgress("Vidy: TMDB ID غير متوفر")
+                    return@withContext
                 }
 
-                fun scheduleFinish() {
-                    val runnable = finishRunnable ?: return
-                    mainHandler.removeCallbacks(runnable)
-                    mainHandler.postDelayed(runnable, FINISH_GRACE_MS)
+                onProgress("Vidy: قراءة بيانات العمل…")
+                val metadata = loadMetadata(
+                    context = context,
+                    item = item,
+                    tmdbId = tmdbId,
+                    titleOverride = englishTitle,
+                    imdbOverride = imdbId,
+                )
+
+                if (metadata.title.isBlank()) {
+                    onProgress("Vidy: تعذر تحديد عنوان العمل")
+                    return@withContext
                 }
 
-                finishRunnable = Runnable { finish() }
+                onProgress("Vidy: طلب قائمة الجودات من API…")
+                // This API accepts TMDB movie/TV metadata. Never reinterpret AniList as TMDB.
+                val mediaType = if (item.kind == ApixKind.MOVIE) "movie" else "tv"
+                val seasonNumber = (season ?: 1).coerceAtLeast(1)
+                val episodeNumber = (episode ?: 1).coerceAtLeast(1)
 
-                continuation.invokeOnCancellation {
-                    if (completed.compareAndSet(false, true)) {
-                        finishRunnable?.let { mainHandler.removeCallbacks(it) }
-                        val current = webView
-                        webView = null
-                        mainHandler.post {
-                            runCatching { current?.stopLoading() }
-                            runCatching { current?.destroy() }
-                        }
-                    }
-                }
+                val sourcesJson = fetchAllSources(
+                    metadata = metadata,
+                    mediaType = mediaType,
+                    season = seasonNumber,
+                    episode = episodeNumber,
+                    isMovie = item.kind == ApixKind.MOVIE,
+                )
 
-                mainHandler.post {
-                    if (!continuation.isActive) return@post
-                    try {
-                        CookieManager.getInstance().setAcceptCookie(true)
-                        val view = WebView(appContext)
-                        webView = view
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
-
-                        view.settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            mediaPlaybackRequiresUserGesture = false
-                            userAgentString = USER_AGENT
-                            cacheMode = WebSettings.LOAD_DEFAULT
-                            blockNetworkImage = true
-                            allowFileAccess = false
-                            allowContentAccess = false
-                            javaScriptCanOpenWindowsAutomatically = false
-                        }
-
-                        view.webViewClient = object : WebViewClient() {
-                            override fun shouldInterceptRequest(
-                                v: WebView?,
-                                request: WebResourceRequest?,
-                            ): android.webkit.WebResourceResponse? {
-                                val requestUrl = request?.url?.toString() ?: return null
-                                if (request.method.equals("GET", ignoreCase = true) &&
-                                    isHlsPlaylist(requestUrl)
-                                ) {
-                                    val headers = request.requestHeaders ?: emptyMap()
-                                    capturedPlaylists.putIfAbsent(
-                                        requestUrl,
-                                        CapturedPlaylist(requestUrl, headers),
-                                    )
-                                    mainHandler.post { scheduleFinish() }
-                                }
-                                // Do not intercept/block. Vidy's page must load its own player requests.
-                                return null
+                val sources = parseQualitySources(sourcesJson)
+                if (sources.isEmpty()) {
+                    val playlist = sourcesJson.optString("playlist").takeIf(::isHttpsUrl)
+                    if (playlist != null) {
+                        onLink(
+                            newExtractorLink(
+                                source = SOURCE_NAME,
+                                name = SOURCE_NAME,
+                                url = playlist,
+                                type = ExtractorLinkType.M3U8,
+                            ) {
+                                quality = 0
+                                referer = "$VIDY_ORIGIN/"
+                                headers = playbackHeaders()
                             }
-
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                view?.evaluateJavascript(
-                                    """(() => {
-                                        const videos = Array.from(document.querySelectorAll('video'));
-                                        videos.forEach(video => {
-                                            video.muted = true;
-                                            const result = video.play();
-                                            if (result && result.catch) result.catch(() => {});
-                                        });
-                                        return videos.length;
-                                    })();""",
-                                    null,
-                                )
-                                if (capturedPlaylists.isNotEmpty()) scheduleFinish()
-                            }
-                        }
-
-                        view.loadUrl(page, mapOf("Referer" to REFERER, "Origin" to ORIGIN))
-                    } catch (error: Throwable) {
-                        Log.e(TAG, "Could not create Vidy WebView", error)
-                        finish()
+                        )
+                        onProgress("Vidy: لم تُرجع الواجهة جودات منفصلة؛ أُعيد رابط Auto")
+                    } else {
+                        onProgress("Vidy: API لم يُرجع روابط تشغيل")
                     }
+                    return@withContext
                 }
+
+                // Emit highest resolution first: 4K/2160p down to the lowest advertised quality.
+                sources.sortedByDescending { it.height }.forEach { source ->
+                    onLink(
+                        newExtractorLink(
+                            source = SOURCE_NAME,
+                            name = SOURCE_NAME,
+                            url = source.url,
+                            type = ExtractorLinkType.M3U8,
+                        ) {
+                            quality = source.height
+                            referer = "$VIDY_ORIGIN/"
+                            headers = playbackHeaders()
+                        }
+                    )
+                }
+
+                val labels = sources.sortedByDescending { it.height }
+                    .joinToString(", ") { it.label }
+                Log.i(TAG, "Vidy returned ${sources.size} rendition(s): $labels")
+                onProgress("Vidy: تم استخراج ${sources.size} دقات: $labels")
             }
         }
-
-        if (capturedPlaylists.isEmpty()) {
-            Log.w(TAG, "No HLS playlist captured for $page")
-            onProgress("Vidy: لم يتم العثور على قائمة تشغيل")
-            return
-        }
-
-        onProgress("Vidy: قراءة الجودات المتاحة…")
-
-        val captured = capturedPlaylists.values
-            .sortedByDescending { qualityFromText(it.url) }
-            .take(MAX_LINKS)
-
-        val variants = captured
-            .flatMap { expandPlaylist(it) }
-            .distinctBy { it.url }
-            .sortedByDescending { it.quality }
-            .take(MAX_LINKS)
-
-        var emitted = 0
-        val emittedUrls = HashSet<String>()
-        variants.forEach { variant ->
-            if (!isHlsPlaylist(variant.url) || !emittedUrls.add(variant.url)) return@forEach
-            val originCapture = captured.firstOrNull { it.url == variant.url } ?: captured.first()
-            val headers = buildPlaybackHeaders(variant.url, originCapture.requestHeaders)
-
-            onLink(
-                newExtractorLink(
-                    source = SOURCE_NAME,
-                    name = SOURCE_NAME,
-                    url = variant.url,
-                    type = ExtractorLinkType.M3U8,
-                ) {
-                    quality = variant.quality
-                    referer = REFERER
-                    this.headers = headers
-                }
-            )
-            emitted++
-        }
-
-        Log.i(TAG, "Captured $emitted Vidy HLS link(s) for $page")
-        onProgress("Vidy: تم استخراج $emitted جودة")
     }
+
+    private fun resolveTmdbId(item: ApixItem): Int {
+        if (item.tmdbId > 0) return item.tmdbId
+        return item.id.substringAfterLast('_')
+            .substringAfterLast(':')
+            .toIntOrNull()
+            ?.takeIf { it > 0 }
+            ?: 0
+    }
+
+    /**
+     * Mirrors Vidy's detail page: English-language title, release year and TMDB external IMDb id.
+     * Metadata is read through the app's existing MovieGateway (the same gateway used by
+     * ApixRepository for TMDB metadata), so no TMDB API key is embedded in this file.
+     */
+    private fun loadMetadata(
+        context: Context,
+        item: ApixItem,
+        tmdbId: Int,
+        titleOverride: String?,
+        imdbOverride: String?,
+    ): VidyMetadata {
+        val titleFallback = titleOverride?.takeIf(String::isNotBlank)
+            ?: item.altTitles.firstOrNull(String::isNotBlank)
+            ?: item.title
+        val imdbFallback = imdbOverride?.takeIf(String::isNotBlank) ?: item.imdbId
+        val yearFallback = item.year.take(4).filter(Char::isDigit)
+
+        return runCatching {
+            val mediaPath = if (item.kind == ApixKind.MOVIE) "movie" else "tv"
+            val path = "/3/$mediaPath/$tmdbId?append_to_response=external_ids,translations"
+            val result = MovieGateway(context.applicationContext).post(
+                JSONObject()
+                    .put("action", "metadata")
+                    .put("path", path)
+                    .put("language", "en-US")
+            )
+            val metadata = result.optJSONObject("metadata") ?: result
+            val externalIds = metadata.optJSONObject("external_ids")
+            val name = if (item.kind == ApixKind.MOVIE) {
+                metadata.cleanString("title").ifBlank { metadata.cleanString("original_title") }
+            } else {
+                metadata.cleanString("name").ifBlank { metadata.cleanString("original_name") }
+            }
+            val date = if (item.kind == ApixKind.MOVIE) {
+                metadata.cleanString("release_date")
+            } else {
+                metadata.cleanString("first_air_date")
+            }
+            val externalImdb = externalIds?.cleanString("imdb_id").orEmpty()
+            VidyMetadata(
+                tmdbId = tmdbId,
+                title = titleOverride?.takeIf(String::isNotBlank)
+                    ?: name.takeIf(String::isNotBlank)
+                    ?: titleFallback,
+                year = date.take(4).ifBlank { yearFallback },
+                imdbId = imdbFallback.ifBlank { externalImdb },
+                totalSeasons = metadata.optInt("number_of_seasons", 0),
+            )
+        }.getOrElse { error ->
+            Log.w(TAG, "Could not load TMDB details through MovieGateway: ${error.message}")
+            VidyMetadata(
+                tmdbId = tmdbId,
+                title = titleFallback,
+                year = yearFallback,
+                imdbId = imdbFallback,
+                totalSeasons = 0,
+            )
+        }
+    }
+
+    private fun JSONObject.cleanString(name: String): String =
+        optString(name).takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }.orEmpty()
+
+    private fun fetchAllSources(
+        metadata: VidyMetadata,
+        mediaType: String,
+        season: Int,
+        episode: Int,
+        isMovie: Boolean,
+    ): JSONObject {
+        // The seed is short-lived (ttlMs=30000 in the captured response); always request a fresh one.
+        val seedUrl = "$API_ORIGIN/seed".toHttpUrl().newBuilder()
+            .addQueryParameter("mediaId", metadata.tmdbId.toString())
+            .build()
+        val seedJson = getText(seedUrl.toString())
+        val seed = JSONObject(seedJson).optString("seed")
+        require(seed.isNotBlank()) { "Vidy seed API returned an empty seed" }
+
+        val builder = "$API_ORIGIN/$API_REGION/sources".toHttpUrl().newBuilder()
+            // Vidy's browser client runs encodeURIComponent(title) before its HTTP client encodes
+            // query parameters. Passing the pre-encoded title here reproduces title=...%2520...
+            .addQueryParameter("title", Uri.encode(metadata.title))
+            .addQueryParameter("mediaType", mediaType)
+            .addQueryParameter("year", metadata.year)
+            .addQueryParameter("tmdbId", metadata.tmdbId.toString())
+            .addQueryParameter("enc", "2")
+            .addQueryParameter("seed", seed)
+
+        if (!isMovie) {
+            builder.addQueryParameter("seasonId", season.toString())
+                .addQueryParameter("episodeId", episode.toString())
+            if (metadata.totalSeasons > 0) {
+                builder.addQueryParameter("totalSeasons", metadata.totalSeasons.toString())
+            }
+        }
+        if (metadata.imdbId.isNotBlank()) {
+            builder.addQueryParameter("imdbId", metadata.imdbId)
+        }
+
+        val encryptedPayload = getText(builder.build().toString())
+        val decryptedJson = VidyPayload.decode(
+            encodedPayload = encryptedPayload,
+            seed = seed,
+            mediaId = metadata.tmdbId,
+        )
+        return JSONObject(decryptedJson)
+    }
+
+    private fun getText(url: String): String {
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("User-Agent", USER_AGENT)
+            .header("Origin", VIDY_ORIGIN)
+            .header("Referer", "$VIDY_ORIGIN/")
+            // Ask Cloudflare for an uncompressed response. This avoids requiring a Zstandard
+            // library in the Android app; the endpoint's payload itself remains base64 text.
+            .header("Accept-Encoding", "identity")
+            .header("Accept", "*/*")
+            .build()
+
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Vidy API HTTP ${response.code} for ${request.url.encodedPath}")
+            }
+            val encoding = response.header("Content-Encoding").orEmpty()
+            if (encoding.isNotBlank() && !encoding.equals("identity", ignoreCase = true)) {
+                throw IOException("Vidy API returned unsupported Content-Encoding: $encoding")
+            }
+            val body = response.body?.string().orEmpty().trim()
+            require(body.isNotBlank()) { "Vidy API returned an empty response" }
+            require(body.length <= MAX_PAYLOAD_CHARS) { "Vidy API response is too large" }
+            return body
+        }
+    }
+
+    private fun parseQualitySources(root: JSONObject): List<QualitySource> {
+        val array = root.optJSONArray("sources") ?: return emptyList()
+        val result = LinkedHashMap<String, QualitySource>()
+        for (index in 0 until array.length()) {
+            val entry = array.optJSONObject(index) ?: continue
+            val url = entry.optString("url").trim()
+            if (!isHttpsUrl(url) || !url.contains(".m3u8", ignoreCase = true)) continue
+
+            val label = entry.optString("quality").ifBlank { "Auto" }
+            val height = qualityHeight(label).takeIf { it > 0 } ?: qualityHeight(url)
+            val source = QualitySource(label = label, url = url, height = height)
+            result.putIfAbsent(url, source)
+        }
+        return result.values.toList()
+    }
+
+    private fun qualityHeight(value: String): Int {
+        val normalized = value.lowercase()
+        if (normalized.contains("4k") || normalized.contains("2160") || normalized.contains("uhd")) {
+            return 2160
+        }
+        return Regex("(4320|2160|1440|1080|720|576|540|480|360)")
+            .find(normalized)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.toIntOrNull()
+            ?: 0
+    }
+
+    private fun isHttpsUrl(value: String): Boolean = runCatching {
+        val url = value.toHttpUrl()
+        url.isHttps && url.host.isNotBlank() && url.username.isEmpty() && url.password.isEmpty()
+    }.getOrDefault(false)
+
+    private fun playbackHeaders(): Map<String, String> = mapOf(
+        "User-Agent" to USER_AGENT,
+        "Origin" to VIDY_ORIGIN,
+        "Referer" to "$VIDY_ORIGIN/",
+    )
+
 }

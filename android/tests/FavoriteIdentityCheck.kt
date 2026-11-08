@@ -9,5 +9,7 @@ fun main() {
     check(FavoriteIdentity.canonicalId(1396, "ANIME", "anime_1396") == "tmdb:anime:1396")
     check(FavoriteIdentity.canonicalId(0, "MOVIE", "collection:86311") == "collection:86311")
     check(runCatching { FavoriteIdentity.canonicalId(0, "MOVIE", "unknown") }.isFailure)
+    check(FavoriteIdentity.canonicalId(0, "MOVIE", "tmdb:movie:155") == "tmdb:movie:155")
+    check(FavoriteIdentity.tmdbId(0, "series_foreign_1396") == 1396)
     println("PASS: VIP account separation, no guest bucket, canonical TMDB identities and collections")
 }

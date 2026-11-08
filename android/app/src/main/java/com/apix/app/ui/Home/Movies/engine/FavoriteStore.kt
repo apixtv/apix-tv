@@ -3,8 +3,6 @@ package com.apix.app.ui.Home.Movies.engine
 import android.content.Context
 import com.apix.app.ui.Home.Movies.data.ApixItem
 import com.apix.app.ui.Home.Movies.data.ApixKind
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -15,14 +13,13 @@ import java.security.MessageDigest
 /** Cache and pending individual operations are partitioned by code; never overwrite another device's list. */
 class FavoriteStore(private val context: Context, private val gateway: MovieGateway) {
     private val prefs = context.getSharedPreferences("vip_movie_favorites", Context.MODE_PRIVATE)
-    private val gson = Gson()
     private val mutex = Mutex()
     private fun account(): String = context.getSharedPreferences("gate_prefs", 0)
         .getString("bypass_code_used", "").orEmpty().trim().lowercase(java.util.Locale.ROOT)
     private fun key(code: String) = FavoriteIdentity.accountKey(code) ?: error("حساب VIP مطلوب")
     private fun minimal(item: ApixItem): ApixItem = ApixItem(
         id = FavoriteIdentity.canonicalId(item.tmdbId, item.kind.name, item.id),
-        tmdbId = item.tmdbId, title = "", kind = item.kind)
+        tmdbId = FavoriteIdentity.tmdbId(item.tmdbId, item.id), title = "", kind = item.kind)
     private fun minimalJson(item: ApixItem): JSONObject = JSONObject()
         .put("id", item.id).put("tmdbId", item.tmdbId).put("kind", item.kind.name)
 
@@ -30,10 +27,17 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
         val code = account(); if (code.isBlank()) return emptyList()
         return read(key(code))
     }
-    private fun read(key: String): List<ApixItem> = runCatching {
-        gson.fromJson<List<ApixItem>>(prefs.getString(key, "[]"), object : TypeToken<List<ApixItem>>() {}.type)
-            ?: emptyList()
+    private fun parseItem(raw: JSONObject): ApixItem? {
+        val kind = runCatching { ApixKind.valueOf(raw.optString("kind")) }.getOrNull() ?: return null
+        val id = raw.optString("id")
+        val tmdbId = FavoriteIdentity.tmdbId(raw.optInt("tmdbId"), id)
+        return runCatching { minimal(ApixItem(id = id, tmdbId = tmdbId, title = "", kind = kind)) }.getOrNull()
+    }
+    private fun parseItems(raw: String): List<ApixItem> = runCatching {
+        val array = JSONArray(raw)
+        (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let(::parseItem) }.distinctBy { it.id }
     }.getOrDefault(emptyList())
+    private fun read(key: String): List<ApixItem> = parseItems(prefs.getString(key, "[]").orEmpty())
 
     suspend fun toggle(item: ApixItem) = mutex.withLock {
         val code = account()
@@ -48,7 +52,7 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
             .put("item", minimalJson(entry)))
         prefs.edit().putString(key, JSONArray(current.map(::minimalJson)).toString())
             .putString("pending:$key", pending.toString()).apply()
-        syncLocked(code, key, strict = true)
+        syncLocked(code, key)
     }
 
     suspend fun sync(): List<ApixItem> = mutex.withLock {
@@ -56,29 +60,28 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
         syncLocked(code, key(code))
     }
 
-    private fun syncLocked(code: String, key: String, strict: Boolean = false): List<ApixItem> {
+    private fun syncLocked(code: String, key: String): List<ApixItem> {
         try {
             val pending = JSONObject(prefs.getString("pending:$key", "{}").orEmpty())
             pending.keys().asSequence().toList().forEach { id ->
                 if (account() != code) return emptyList()
                 val op = pending.getJSONObject(id)
                 val raw = op.getJSONObject("item")
-                val old = gson.fromJson(raw.toString(), ApixItem::class.java)
-                val payload = minimalJson(minimal(old))
-                val response = gateway.post(JSONObject().put("action", op.getString("action")).put("item", payload))
+                val old = parseItem(raw) ?: error("معرّف المفضلة غير صالح")
+                val payload = minimalJson(old)
+                val response = gateway.post(JSONObject().put("action", op.getString("action")).put("item", payload), code)
                 check(response.optBoolean("success", false)) { "لم يؤكد السيرفر حفظ المفضلة" }
                 pending.remove(id)
                 prefs.edit().putString("pending:$key", pending.toString()).apply()
             }
             if (account() != code) return emptyList()
-            val response = gateway.post(JSONObject().put("action", "favorites"))
-            val items = gson.fromJson<List<ApixItem>>(response.optJSONArray("items")?.toString() ?: "[]",
-                object : TypeToken<List<ApixItem>>() {}.type) ?: emptyList()
-            val entries = items.map(::minimal).distinctBy { it.id }
+            val response = gateway.post(JSONObject().put("action", "favorites"), code)
+            check(response.has("items")) { "تعذر قراءة المفضلة من السيرفر" }
+            val entries = parseItems(response.getJSONArray("items").toString())
             if (account() == code) prefs.edit().putString(key, JSONArray(entries.map(::minimalJson)).toString()).apply()
             return entries
         } catch (e: CancellationException) { throw e
-        } catch (e: Exception) { if (strict) throw e; return if (account() == code) read(key) else emptyList() }
+        } catch (e: Exception) { android.util.Log.w("FavoriteStore", "Favorite sync deferred (${e.javaClass.simpleName})"); return if (account() == code) read(key) else emptyList() }
     }
 }
 

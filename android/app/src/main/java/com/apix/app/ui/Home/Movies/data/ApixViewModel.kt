@@ -189,7 +189,7 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { repo.toggleFavorite(item) }
                 state.value = state.value.copy(error = null)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { state.value = state.value.copy(error = "المفضلة محفوظة محلياً؛ تعذرت المزامنة: ${e.message}") }
+            catch (e: Exception) { state.value = state.value.copy(error = e.message ?: "تعذر حفظ المفضلة") }
             val items = repo.favoriteItems()
             state.value = state.value.copy(favorites = favoriteIds(items), favoriteItems = items)
         }

@@ -65,7 +65,7 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
     }
     val tracks = root.optJSONArray("subtitleTracks")
     val subtitles = (0 until (tracks?.length() ?: 0)).mapNotNull { i ->
-        tracks?.optJSONObject(i)?.let { SubtitleTrack(it.optString("url"), it.optString("language", "ar"), it.optString("name"), it.optString("mimeType"), headers(it.optJSONObject("headers"))) }
+        tracks?.optJSONObject(i)?.let { SubtitleTrack(it.optString("url"), it.optString("language", "und"), it.optString("name"), it.optString("mimeType"), headers(it.optJSONObject("headers"))) }
     }
     return PlayerConfig(url = root.optString("url"), title = root.optString("title"), actionType = "native",
         headers = PlayerHeaders(common["User-Agent"], common["Referer"], common["Cookie"], common["Origin"]),

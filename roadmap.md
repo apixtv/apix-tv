@@ -28,3 +28,12 @@
 - [x] Run Kotlin rule tests and validate manifest/obsolete M3U references.
 - [ ] Build both Android variants and test M3U playback on a device (legacy plugins retired) — blocked by missing Android SDK/device.
 - [ ] Confirm the reported movie-search crash cause — blocked by missing device FATAL EXCEPTION/native crash log.
+
+## November 8 playback and favorites corrections
+- [x] Resize subtitle tabs to quality-dialog dimensions; label provider subtitles by known language and use und for unknown languages.
+- [x] Keep subtitle lookup independent of selected video provider; Arabic selection completes only after successful attachment.
+- [x] Integrate supplied all-qualities source API and verify decoder against provider JavaScript fixed vector.
+- [x] Separate changing metadata from source initialization; regressions verify active URL/position/subtitle remain unchanged.
+- [x] Parse minimal favorites with Kotlin defaults, infer canonical TMDB IDs and queue local VIP-scoped saves with immutable account requests.
+- [ ] Verify cloud favorites write/read with real VIP account: no test account/device session or external deployment access supplied.
+- [ ] Verify Android touch/remote and actual Vidy playback/4K on a device: no Android device available.

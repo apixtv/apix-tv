@@ -67,7 +67,7 @@ object VidySubtitleExtractor {
             .addQueryParameter("id", normalizedId)
 
         if (season != null && episode != null) {
-            builder.addQueryParameter("season", season.coerceAtLeast(1).toString())
+            builder.addQueryParameter("season", season.coerceAtLeast(0).toString())
             builder.addQueryParameter("episode", episode.coerceAtLeast(1).toString())
         }
         return builder.build().toString()
@@ -118,7 +118,7 @@ object VidySubtitleExtractor {
             .trim()
         val suffix = if (candidate.hearingImpaired) " — SDH" else ""
         return buildString {
-            append("Vidy — ")
+            append("")
             append(languageLabel(candidate.language))
             if (cleanName.isNotBlank()) {
                 append(" — ")

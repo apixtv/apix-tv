@@ -542,16 +542,11 @@ class ApixRepository(private val context: Context) {
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "Vidy resolution failed", e) }
         }
-        if (config.enabled) launch {
-            try {
-                val media = if (item.kind == ApixKind.MOVIE) "movie" else "tv"
-                val imdb = item.imdbId.takeIf { it.matches(Regex("tt[0-9]+")) }
-                    ?: if (tmdb > 0) tmdbCall("", "/3/$media/$tmdb/external_ids")?.optString("imdb_id") else null
-                if (!imdb.isNullOrBlank()) VidySubtitleExtractor.resolve(imdb,
-                    if (item.kind == ApixKind.MOVIE) null else season,
-                    if (item.kind == ApixKind.MOVIE) null else episode).forEach(onSub)
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Log.w(TAG, "Vidy subtitles unavailable", e) }
+        // Subtitle lookup belongs to the content, not to Vidy/VixSrc video selection.
+        launch {
+            try { resolveSubtitles(item.copy(tmdbId = tmdb), season, episode).forEach(onSub) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Log.w(TAG, "Independent subtitles unavailable", e) }
         }
         if (config.vixsrcEnabled && tmdb > 0) launch {
             try { VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
@@ -564,6 +559,16 @@ class ApixRepository(private val context: Context) {
             catch (e: Exception) { Log.w(TAG, "VixSrc resolution failed", e) }
         }
         UniversalExtractor(context).resolve(config.providers, item, season, episode, emit, onProgress)
+    }
+
+    suspend fun resolveSubtitles(item: ApixItem, season: Int? = null, episode: Int? = null): List<SubtitleData> {
+        val media = if (item.kind == ApixKind.MOVIE) "movie" else "tv"
+        val imdb = item.imdbId.takeIf { it.matches(Regex("tt[0-9]+")) }
+            ?: if (item.tmdbId > 0) tmdbCall("", "/3/$media/${item.tmdbId}/external_ids")?.optString("imdb_id") else null
+        if (imdb.isNullOrBlank() || imdb == "null") return emptyList()
+        return VidySubtitleExtractor.resolve(imdb,
+            if (item.kind == ApixKind.MOVIE) null else (season ?: 1),
+            if (item.kind == ApixKind.MOVIE) null else (episode ?: 1))
     }
 
     suspend fun resolvePlayback(item: ApixItem, season: Int? = null, episode: Int? = null,

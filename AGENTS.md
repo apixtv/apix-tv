@@ -5,4 +5,7 @@
 - Adapt imported playlists into the existing live channel models and navigation; encrypt persisted playlists with the existing Keystore mechanism, because imported URLs can contain credentials.
 - Subtitle appearance belongs to device-local preferences and PlayerScreen; external subtitle headers and MIME types must survive the movie playback bridge.
 - Movie favorites persist only canonical typed TMDB references, partitioned by the VIP account code hash, with acknowledged per-item sync and metadata hydrated via the existing gateway.
-- Vidy extraction uses the provider browser session and explicit TMDB/AniList identifiers; never reinterpret a TMDB ID as AniList.
+- Vidy extraction uses the provider source API and tested enc=2 transform with TMDB movie/TV metadata; never reinterpret AniList identifiers as TMDB IDs.
+
+- Playback initialization excludes discovered server/subtitle lists; metadata updates preserve the active source and subtitle, because discovery is not user selection.
+- Minimal favorite JSON is parsed into explicit Kotlin constructors and account-snapshot requests; Gson bypasses default fields and mutable credentials can cross accounts.

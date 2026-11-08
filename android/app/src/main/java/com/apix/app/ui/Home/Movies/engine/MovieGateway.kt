@@ -26,11 +26,13 @@ class MovieGateway(private val context: Context) {
         return config
     }
 
-    fun post(body: JSONObject): JSONObject {
+    fun post(body: JSONObject, accountCode: String? = null): JSONObject {
         val worker = BuildConfig.WORKER_URL.trimEnd('/')
         require(worker.startsWith("https://")) { "بوابة الأفلام غير مهيأة" }
         val gate = context.getSharedPreferences("gate_prefs", Context.MODE_PRIVATE)
-        body.put("code", gate.getString("bypass_code_used", ""))
+        val currentCode = gate.getString("bypass_code_used", "").orEmpty().trim().lowercase(java.util.Locale.ROOT)
+        if (accountCode != null) check(currentCode == accountCode) { "تم تغيير حساب VIP؛ أعد المحاولة" }
+        body.put("code", accountCode ?: currentCode)
         body.put("device_id", DeviceIntegrity.deviceId(context))
         val connection = URL("$worker/functions/v1/movie-gateway").openConnection() as HttpURLConnection
         try {
@@ -42,7 +44,16 @@ class MovieGateway(private val context: Context) {
             connection.setRequestProperty("x-device-id", DeviceIntegrity.deviceId(context))
             Net.verifyPins(connection)
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            require(connection.responseCode in 200..299) { "تعذر التحقق من حساب الأفلام (${connection.responseCode})" }
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                val error = runCatching { JSONObject(connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()).optString("error") }.getOrDefault("")
+                val message = when (error) {
+                    "account_required" -> "فعّل حساب VIP بكود الاشتراك لحفظ المفضلة"
+                    "unauthorized" -> "حساب VIP أو الجهاز غير معتمد؛ تحقق من الاشتراك"
+                    else -> "تعذرت مزامنة الأفلام مع السيرفر ($status)"
+                }
+                throw java.io.IOException(message)
+            }
             val raw = connection.inputStream.bufferedReader().use { it.readText() }
             val envelope = JSONObject(raw)
             return if (envelope.has("iv") && envelope.has("data")) JSONObject(PayloadCipher.decryptEnvelope(raw)) else envelope

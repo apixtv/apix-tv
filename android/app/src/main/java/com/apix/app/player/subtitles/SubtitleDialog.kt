@@ -2,6 +2,7 @@ package com.apix.app.player.subtitles
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -21,6 +22,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,14 +47,37 @@ fun SubtitleDialog(tracks: List<SubtitleTrack>, activeUrl: String?, appearance: 
     val initialFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val screen = LocalConfiguration.current
+    val isTv = (screen.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+    val portrait = screen.screenHeightDp > screen.screenWidthDp
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LaunchedEffect(Unit) { initialFocus.requestFocus() }
-        Column(Modifier.widthIn(max = 520.dp).fillMaxWidth(if (screen.screenWidthDp < 600) .94f else .45f)
-            .heightIn(max = (screen.screenHeightDp * .85f).dp).clip(RoundedCornerShape(12.dp))
+        val view = LocalView.current
+        LaunchedEffect(Unit) {
+            initialFocus.requestFocus()
+            val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            if (window != null) {
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        Column(Modifier.fillMaxWidth(if (portrait) .94f else .45f)
+            .fillMaxHeight(if (isTv) .65f else .85f).clip(RoundedCornerShape(12.dp))
             .background(SubtitleDialogColors.surface).border(1.dp, SubtitleDialogColors.border, RoundedCornerShape(12.dp))) {
-            Row(Modifier.fillMaxWidth().background(SubtitleDialogColors.header)) {
+            Row(Modifier.fillMaxWidth().background(SubtitleDialogColors.header).padding(top = 8.dp)) {
                 listOf("الترجمات", "تخصيص").forEachIndexed { index, name ->
-                    ChoiceRow(name, tab == index, Modifier.weight(1f).then(if (index == 0) Modifier.focusRequester(initialFocus) else Modifier)) { tab = index }
+                    val interaction = remember { MutableInteractionSource() }
+                    val focused by interaction.collectIsFocusedAsState()
+                    Column(Modifier.weight(1f)
+                        .then(if (index == 0) Modifier.focusRequester(initialFocus) else Modifier)
+                        .border(if (focused) 2.dp else 0.dp, if (focused) Gold else Color.Transparent, RoundedCornerShape(4.dp))
+                        .clickable(interactionSource = interaction, indication = null) { tab = index }
+                        .focusable(interactionSource = interaction).padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(name, color = if (tab == index) Gold else Color.Gray, fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Spacer(Modifier.height(6.dp))
+                        Box(Modifier.width(32.dp).height(2.dp).background(if (tab == index) Gold else Color.Transparent))
+                    }
                 }
             }
             HorizontalDivider(color = SubtitleDialogColors.border)
@@ -91,10 +117,12 @@ private fun ChoiceRow(label: String, selected: Boolean, modifier: Modifier = Mod
     Row(modifier.fillMaxWidth().padding(2.dp).clip(RoundedCornerShape(8.dp))
         .background(if (selected) SubtitleDialogColors.selected else Color.Transparent)
         .border(if (focused) 2.dp else 0.dp, if (focused) Gold else Color.Transparent, RoundedCornerShape(8.dp))
-        .clickable(interactionSource = interaction, indication = null, onClick = onClick).padding(14.dp),
+        .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+        .focusable(interactionSource = interaction).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = if (selected || focused) Gold else Color.White, fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (selected) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
     }
 }

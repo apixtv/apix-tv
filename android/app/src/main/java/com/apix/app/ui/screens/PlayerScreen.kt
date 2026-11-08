@@ -366,6 +366,8 @@ fun PlayerScreen(
     var subtitleAppearance by remember { mutableStateOf(com.apix.app.player.subtitles.SubtitleAppearance.load(context)) }
     var subtitleTracks by remember { mutableStateOf(Tracks.EMPTY) }
     var subtitleChosen by remember(config.title) { mutableStateOf(false) }
+    var subtitleSelecting by remember(config.title) { mutableStateOf(false) }
+    val subtitleAttempts = remember(config.title) { mutableMapOf<String, Int>() }
     var activeSubtitle by remember { mutableStateOf<String?>(null) }
     val subScope = androidx.compose.runtime.rememberCoroutineScope()
     val activity = context as? Activity
@@ -740,6 +742,7 @@ fun PlayerScreen(
             player.stop()
             player.clearMediaItems()
             val effectiveConfig = effectiveCfg.copy(url = playUrl)
+            resolvedConfig = effectiveConfig
             val mediaSource = buildMediaSourceWithDrm(context, effectiveConfig, playUrl, isForceHls)
 
             player.setMediaSource(mediaSource)
@@ -751,7 +754,12 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(config) {
+    val playbackIdentity = com.apix.app.player.PlaybackUpdates.sourceIdentity(config)
+    LaunchedEffect(config.fallbackServers, config.servers, config.audioSources, config.packageChannels, config.logoOverlay) {
+        resolvedConfig = com.apix.app.player.PlaybackUpdates.metadata(resolvedConfig, config)
+        currentFallbackIndex = config.fallbackServers.orEmpty().indexOfFirst { it.url == currentServerUrl }
+    }
+    LaunchedEffect(playbackIdentity) {
         try {
             // معالجة OK.ru: إذا كان config يحمل okruVideoId نبدأ الاستخراج في الخلفية
             val okruId = config.okruVideoId
@@ -867,9 +875,10 @@ fun PlayerScreen(
         }
     }
 
-    suspend fun selectExternalSubtitle(track: SubtitleTrack) {
+    suspend fun selectExternalSubtitle(track: SubtitleTrack): Boolean {
+        val sourceUrl = resolvedConfig.url
         val local = com.apix.app.player.subtitles.ApixSubtitles.decodeToUtf8File(context, track.url, resolvedConfig, track.headers)
-        if (local == null) { Log.w("PlayerScreen", "Subtitle download failed"); return }
+        if (local == null || sourceUrl != resolvedConfig.url) { Log.w("PlayerScreen", "Subtitle unavailable or source changed"); return false }
         val position = player.currentPosition
         val playing = player.playWhenReady
         val selected = track.copy(url = local)
@@ -882,12 +891,19 @@ fun PlayerScreen(
         player.prepare()
         player.playWhenReady = playing
         activeSubtitle = track.url
+        return true
     }
 
     LaunchedEffect(config.subtitles, isBuffering) {
-        if (!subtitleChosen && !isBuffering) {
-            val arabic = config.subtitles?.firstOrNull { it.language.startsWith("ar", true) }
-            if (arabic != null) { subtitleChosen = true; selectExternalSubtitle(arabic) }
+        if (!subtitleChosen && !subtitleSelecting && !isBuffering) {
+            val arabic = config.subtitles?.filter { it.language.startsWith("ar", true) }
+                ?.firstOrNull { (subtitleAttempts[it.url] ?: 0) < 2 }
+            if (arabic != null) subScope.launch {
+                subtitleSelecting = true
+                subtitleAttempts[arabic.url] = (subtitleAttempts[arabic.url] ?: 0) + 1
+                try { if (selectExternalSubtitle(arabic)) subtitleChosen = true }
+                finally { subtitleSelecting = false }
+            }
         }
     }
 

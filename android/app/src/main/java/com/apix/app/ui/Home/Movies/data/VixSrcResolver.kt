@@ -18,6 +18,7 @@ import com.apix.app.ui.Home.Movies.data.newExtractorLink
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONObject
 import kotlin.coroutines.resume
 
 /**
@@ -76,6 +77,7 @@ object VixSrcResolver {
 
         var playlist: String? = null
         val subtitles = LinkedHashSet<String>()
+        val languages = java.util.concurrent.ConcurrentHashMap<String, String>()
 
         withTimeoutOrNull(TIMEOUT_MS) {
             suspendCancellableCoroutine<Unit> { cont ->
@@ -113,6 +115,24 @@ object VixSrcResolver {
                             blockNetworkImage = true
                         }
                         view.webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                // Read the provider's declared HTML track language instead of inventing VixSrc 1/2.
+                                view?.evaluateJavascript("""JSON.stringify(Array.from(document.querySelectorAll('track')).map(t => ({url:t.src,language:t.srclang})))""") { value ->
+                                    runCatching {
+                                        val text = org.json.JSONTokener(value).nextValue() as? String ?: return@runCatching
+                                        val rows = org.json.JSONArray(text)
+                                        for (i in 0 until rows.length()) {
+                                            val row = rows.optJSONObject(i) ?: continue
+                                            val trackUrl = row.optString("url")
+                                            val lang = row.optString("language")
+                                            if (trackUrl.isNotBlank() && lang.isNotBlank()) {
+                                                languages[trackUrl] = lang
+                                                synchronized(subtitles) { subtitles.add(trackUrl) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             override fun shouldInterceptRequest(
                                 v: WebView?,
                                 request: WebResourceRequest?,
@@ -144,10 +164,13 @@ object VixSrcResolver {
             this.headers = mapOf("User-Agent" to UA, "Referer" to "$BASE/", "Origin" to BASE)
         }
         onLink(link)
-        synchronized(subtitles) { subtitles.toList() }.forEachIndexed { i, url ->
+        synchronized(subtitles) { subtitles.toList() }.forEach { url ->
+            val language = languages[url]?.lowercase(java.util.Locale.ROOT)
+                ?: Regex("(?i)(?:[/_.-])(ar|ara|en|eng)(?:[/_.-])").find(url.substringBefore('?'))?.groupValues?.getOrNull(1)
+            val normalized = when (language?.substringBefore('-')) { "ar", "ara" -> "ar"; "en", "eng" -> "en"; else -> language ?: "und" }
             onSub(
                 SubtitleData(
-                    originalName = "VixSrc ${i + 1}",
+                    originalName = when (normalized) { "ar" -> "العربية (VixSrc)"; "en" -> "English (VixSrc)"; "und" -> "ترجمة إضافية (لغة غير محددة)"; else -> java.util.Locale.forLanguageTag(normalized).displayLanguage },
                     nameSuffix = "",
                     url = url,
                     origin = SubtitleOrigin.URL,
@@ -157,7 +180,7 @@ object VixSrcResolver {
                         "text/vtt"
                     },
                     headers = mapOf("Referer" to "$BASE/"),
-                    languageCode = null,
+                    languageCode = normalized,
                 )
             )
         }
