@@ -77,8 +77,11 @@ object VidySubtitleExtractor {
         val id = json.optString("id").trim()
         val language = json.optString("language").trim().lowercase(Locale.ROOT)
         val format = json.optString("format").lowercase(Locale.ROOT)
-        val directUrl = json.optString("url").trim()
-        if (language !in setOf("ar", "en") || format != "srt" || !directUrl.startsWith("https://")) return null
+        val directUrl = json.optString("url").trim().ifBlank {
+            id.takeIf { it.isNotBlank() }?.let(::downloadUrl).orEmpty()
+        }
+        if (language !in setOf("ar", "en") || format !in setOf("srt", "vtt", "webvtt") ||
+            !directUrl.startsWith("https://subtitles.vidy.st/download")) return null
 
         return SubtitleCandidate(
             id = id,
@@ -104,29 +107,10 @@ object VidySubtitleExtractor {
         else -> "text/plain"
     }
 
-    private fun languageLabel(language: String): String = when (language) {
-        "ar" -> "العربية"
-        "en" -> "English"
-        else -> language
-    }
-
-    private fun displayName(candidate: SubtitleCandidate): String {
-        val rawName = candidate.release.ifBlank { candidate.fileName }
-        val cleanName = rawName
-            .replace(Regex("[\\r\\n\\t]+"), " ")
-            .replace(Regex("\\s{2,}"), " ")
-            .trim()
-        val suffix = if (candidate.hearingImpaired) " — SDH" else ""
-        return buildString {
-            append("")
-            append(languageLabel(candidate.language))
-            if (cleanName.isNotBlank()) {
-                append(" — ")
-                append(cleanName.take(110))
-            }
-            append(suffix)
-            if (candidate.trusted) append(" ✓")
-        }
+    private fun displayName(candidate: SubtitleCandidate): String = when (candidate.language) {
+        "ar" -> "عربي"
+        "en" -> "انكليزي"
+        else -> "ترجمة إضافية"
     }
 
     private fun downloadUrl(id: String): String =
@@ -147,7 +131,7 @@ object VidySubtitleExtractor {
         imdbId: String,
         season: Int? = null,
         episode: Int? = null,
-        maxPerLanguage: Int = 3,
+        maxPerLanguage: Int = 1,
     ): List<SubtitleData> = withContext(Dispatchers.IO) {
         val url = searchUrl(imdbId, season, episode)
             ?: throw IllegalArgumentException("Invalid IMDb id: $imdbId")
@@ -156,6 +140,8 @@ object VidySubtitleExtractor {
             .url(url)
             .header("User-Agent", USER_AGENT)
             .header("Accept", "*/*")
+            // Avoid Zstandard-compressed response bodies: Media3/OkHttp must receive plain SRT.
+            .header("Accept-Encoding", "identity")
             .header("Origin", ORIGIN)
             .header("Referer", REFERER)
             .get()
@@ -200,6 +186,7 @@ object VidySubtitleExtractor {
             "User-Agent" to USER_AGENT,
             "Origin" to ORIGIN,
             "Referer" to REFERER,
+            "Accept-Encoding" to "identity",
         )
 
         val subtitles = ordered.map { candidate ->
