@@ -17,21 +17,31 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
+import org.json.JSONObject
 import org.json.JSONTokener
-import java.net.URL
 import java.util.Collections
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
-/** VixSrc resolver. Captures the page's HLS entry points and expands master playlists into variants. */
+/**
+ * VixSrc resolver.
+ *
+ * IMPORTANT:
+ * VixSrc exposes a master playlist through window.masterPlaylist (url/token/expires).
+ * Keep that master playlist as ONE adaptive HLS source. ExoPlayer then discovers all video
+ * qualities and the alternate audio renditions itself. Returning the individual video/audio
+ * child playlists as independent ExtractorLinks breaks the HLS audio/video pairing.
+ */
 object VixSrcResolver {
     private const val TAG = "VixSrc"
     private const val BASE = "https://vixsrc.to"
     private const val SOURCE_NAME = "VixSrc"
-    private const val TIMEOUT_MS = 30_000L
+    private const val TIMEOUT_MS = 35_000L
     private const val UA =
         "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -46,7 +56,53 @@ object VixSrcResolver {
             .build()
     }
 
+    private data class ManifestProbe(
+        val url: String,
+        val isMaster: Boolean,
+        val videoHeights: List<Int>,
+        val audioRenditionCount: Int,
+    )
+
     private data class StreamVariant(val url: String, val height: Int)
+
+    private val MASTER_PLAYLIST_SCRIPT = """
+        (function () {
+          try {
+            var p = window.masterPlaylist;
+            var html = document.documentElement ? document.documentElement.innerHTML : "";
+            var url = "", token = "", expires = "";
+            if (typeof p === "string") url = p;
+            else if (p) {
+              url = p.url || p.src || p.playlistUrl || p.playlist || "";
+              token = p.token || "";
+              expires = p.expires == null ? "" : String(p.expires);
+            }
+            if (!url) {
+              var um = html.match(/(?:url|src)\s*[:=]\s*['\"]([^'\"]*(?:playlist|m3u8)[^'\"]*)['\"]/i);
+              if (um) url = um[1];
+            }
+            if (!token) {
+              var tm = html.match(/['\"]?token['\"]?\s*[:=]\s*['\"]([^'\"]+)['\"]/i);
+              if (tm) token = tm[1];
+            }
+            if (!expires) {
+              var em = html.match(/['\"]?expires['\"]?\s*[:=]\s*['\"]([^'\"]+)['\"]/i);
+              if (em) expires = em[1];
+            }
+            if (!url) return "";
+            return JSON.stringify({url: url, token: token, expires: expires});
+          } catch (e) { return ""; }
+        })();
+    """.trimIndent()
+
+    private val PAGE_SUBTITLE_TRACKS_SCRIPT = """
+        JSON.stringify(Array.prototype.map.call(document.querySelectorAll('track'), function (t) {
+          return {
+            url: t.src || t.getAttribute('src') || '',
+            language: t.srclang || t.getAttribute('label') || ''
+          };
+        }));
+    """.trimIndent()
 
     fun pageUrl(tmdbId: Int, isMovie: Boolean, season: Int?, episode: Int?): String? {
         if (tmdbId <= 0) return null
@@ -58,25 +114,61 @@ object VixSrcResolver {
     }
 
     private fun looksLikePlaylist(url: String): Boolean {
-        val path = url.substringBefore('?').substringBefore('#').lowercase()
-        return path.endsWith(".m3u8") || path.contains("/playlist/")
+        val normalized = url.substringBefore('#').lowercase(Locale.ROOT)
+        val path = normalized.substringBefore('?')
+        return path.endsWith(".m3u8") || path.contains("/playlist/") ||
+            normalized.contains("type=master") || normalized.contains("type=video") ||
+            normalized.contains("rendition=")
     }
 
     private fun looksLikeSubtitle(url: String): Boolean {
-        val path = url.substringBefore('?').substringBefore('#').lowercase()
-        return path.endsWith(".vtt") || path.endsWith(".srt")
+        val path = url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+        return path.endsWith(".vtt") || path.endsWith(".srt") || path.endsWith(".ass") ||
+            path.endsWith(".ssa")
+    }
+
+    private fun looksLikeAudioPlaylist(url: String): Boolean {
+        val lower = url.lowercase(Locale.ROOT)
+        return lower.contains("type=audio") ||
+            Regex("""(?:^|[/_.?&=-])(?:audio|audioonly|audio-only|sound|aac)(?:[/_.?&=-]|$)""")
+                .containsMatchIn(lower)
     }
 
     private fun qualityHeight(value: String): Int {
-        val normalized = value.lowercase()
-        val resolution = Regex("(?:^|[^0-9])(\\d{3,4})x(\\d{3,4})(?:[^0-9]|$)").find(normalized)
+        val normalized = value.lowercase(Locale.ROOT)
+        val resolution = Regex("""(?:^|[^0-9])(\d{3,4})x(\d{3,4})(?:[^0-9]|$)""").find(normalized)
         resolution?.groupValues?.getOrNull(2)?.toIntOrNull()?.let { return it }
         if (normalized.contains("4k") || normalized.contains("2160") || normalized.contains("uhd")) return 2160
-        return Regex("(4320|2160|1440|1080|720|576|540|480|360)")
+        return Regex("""(4320|2160|1440|1080|720|576|540|480|360)""")
             .find(normalized)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
     }
 
-    private fun parseMasterPlaylist(url: String, cookie: String?): List<StreamVariant> {
+    /**
+     * The inline player object is the authoritative master URL. VixSrc signs it with token and
+     * expires, then expects h=1 and lang=en. Existing query parameters (including b=1) are kept.
+     */
+    private fun buildMasterPlaylistUrl(jsValue: String): String? = runCatching {
+        val jsonText = JSONTokener(jsValue).nextValue() as? String ?: return null
+        if (jsonText.isBlank()) return null
+        val data = JSONObject(jsonText)
+        val rawUrl = data.optString("url").trim()
+        if (!rawUrl.startsWith("https://")) return null
+
+        val builder = rawUrl.toHttpUrl().newBuilder()
+        data.optString("token").takeIf { it.isNotBlank() && it != "null" }?.let {
+            builder.setQueryParameter("token", it)
+        }
+        data.optString("expires").takeIf { it.isNotBlank() && it != "null" }?.let {
+            builder.setQueryParameter("expires", it)
+        }
+        builder.setQueryParameter("h", "1")
+        builder.setQueryParameter("lang", "en")
+        builder.build().toString()
+    }.onFailure {
+        Log.d(TAG, "Could not parse window.masterPlaylist: ${it.message}")
+    }.getOrNull()
+
+    private fun inspectManifest(url: String, cookie: String?): ManifestProbe? {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", UA)
@@ -88,55 +180,101 @@ object VixSrcResolver {
             .get()
             .build()
 
-        var resolvedManifestUrl = url
         val body = manifestClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IllegalStateException("Manifest HTTP ${response.code}")
-            resolvedManifestUrl = response.request.url.toString()
+            if (!response.isSuccessful) {
+                throw IllegalStateException("Manifest HTTP ${response.code}")
+            }
             response.body?.string().orEmpty()
         }
-        if (!body.trimStart('\uFEFF', ' ', '\n', '\r', '\t').startsWith("#EXTM3U")) return emptyList()
+        if (!body.trimStart('\uFEFF', ' ', '\n', '\r', '\t').startsWith("#EXTM3U")) return null
 
-        val lines = body.lineSequence().map(String::trim).toList()
-        val variants = mutableListOf<StreamVariant>()
-        var pendingHeight = 0
-        var pendingVariant = false
-        for (line in lines) {
-            if (line.startsWith("#EXT-X-STREAM-INF", ignoreCase = true)) {
-                pendingHeight = qualityHeight(line)
-                pendingVariant = true
-                continue
-            }
-            if (pendingVariant && line.isNotBlank() && !line.startsWith("#")) {
-                val child = runCatching { URL(URL(resolvedManifestUrl), line).toString() }.getOrNull()
-                if (child != null && child.startsWith("https://")) {
-                    variants.add(StreamVariant(child, pendingHeight.takeIf { it > 0 } ?: qualityHeight(line)))
-                }
-                pendingHeight = 0
-                pendingVariant = false
+        val lines = body.lineSequence().map(String::trim).filter { it.isNotEmpty() }.toList()
+        val isMaster = lines.any { it.startsWith("#EXT-X-STREAM-INF", ignoreCase = true) }
+        val videoHeights = lines
+            .filter { it.startsWith("#EXT-X-STREAM-INF", ignoreCase = true) }
+            .map { qualityHeight(it) }
+            .filter { it > 0 }
+            .distinct()
+            .sortedDescending()
+        var audioCount = 0
+
+        lines.filter { it.startsWith("#EXT-X-MEDIA:", ignoreCase = true) }.forEach { line ->
+            val type = Regex("""(?i)(?:^|,)TYPE=([^,]+)""").find(line)?.groupValues?.getOrNull(1)
+                ?.trim('"', '\'')
+            if (type.equals("AUDIO", ignoreCase = true)) {
+                audioCount++
             }
         }
-        return variants
+
+        return ManifestProbe(
+            url = url,
+            isMaster = isMaster,
+            videoHeights = videoHeights,
+            audioRenditionCount = audioCount,
+        )
     }
 
-    private fun expandPlaylists(urls: List<String>, cookie: String?): List<StreamVariant> {
-        val result = LinkedHashMap<String, StreamVariant>()
-        urls.forEach { url ->
-            runCatching {
-                val variants = parseMasterPlaylist(url, cookie)
-                if (variants.isNotEmpty()) {
-                    variants.forEach { variant -> result.putIfAbsent(variant.url, variant) }
-                } else {
-                    result.putIfAbsent(url, StreamVariant(url, qualityHeight(url)))
-                }
-            }.onFailure { error ->
-                Log.w(TAG, "Could not expand playlist ${url.take(120)}: ${error.message}")
-                result.putIfAbsent(url, StreamVariant(url, qualityHeight(url)))
+    /**
+     * Return exactly one verified HLS master playlist. Individual child playlists are never
+     * exposed as sources: VixSrc's video renditions can be video-only, while its audio renditions
+     * are separate audio-only playlists. Media3 must receive the master to keep them paired.
+     */
+    private fun selectPlayableVariants(
+        pageMasterUrl: String?,
+        capturedUrls: List<String>,
+        cookie: String?,
+    ): List<StreamVariant> {
+        fun probe(url: String): ManifestProbe? = runCatching { inspectManifest(url, cookie) }
+            .onFailure { Log.w(TAG, "Manifest inspect failed (${url.take(100)}): ${it.message}") }
+            .getOrNull()
+
+        // The page object is the source's authoritative signed master URL. Probe it for
+        // diagnostics, but do not discard it merely because a secondary OkHttp probe is blocked;
+        // Media3 may still fetch it with the same headers and WebView session cookies.
+        if (!pageMasterUrl.isNullOrBlank()) {
+            val pageProbe = probe(pageMasterUrl)
+            if (pageProbe?.isMaster == true) {
+                Log.i(
+                    TAG,
+                    "Verified VixSrc page master: videoHeights=${pageProbe.videoHeights}, " +
+                        "audioRenditions=${pageProbe.audioRenditionCount}; returning ONE adaptive URL"
+                )
+                return listOf(StreamVariant(pageMasterUrl, 0))
             }
+            if (pageProbe == null) {
+                Log.w(TAG, "Could not probe authoritative page master; passing it to Media3 as one adaptive HLS source")
+                return listOf(StreamVariant(pageMasterUrl, 0))
+            }
+            Log.w(TAG, "window.masterPlaylist URL was not a master manifest; checking captured requests")
         }
-        return result.values.sortedByDescending { it.height }
+
+        val capturedCandidates = capturedUrls.asSequence()
+            .filter(::looksLikePlaylist)
+            .filterNot(::looksLikeAudioPlaylist)
+            .distinct()
+            .take(32)
+            .toList()
+        val checked = capturedCandidates.mapNotNull { url -> probe(url)?.let { url to it } }
+        val master = checked.firstOrNull { (_, manifest) -> manifest.isMaster }
+        if (master != null) {
+            val manifest = master.second
+            Log.i(
+                TAG,
+                "Verified captured VixSrc master: videoHeights=${manifest.videoHeights}, " +
+                    "audioRenditions=${manifest.audioRenditionCount}; returning ONE adaptive URL"
+            )
+            return listOf(StreamVariant(master.first, 0))
+        }
+
+        Log.e(
+            TAG,
+            "No HLS master playlist was found. Refusing child/audio-only renditions. " +
+                "captured=${capturedUrls.size}, checked=${checked.size}"
+        )
+        return emptyList()
     }
 
-    /** Returns every discovered video variant and any VixSrc-declared external subtitles. */
+    /** Returns one adaptive master link (preferred), plus subtitle tracks declared by VixSrc. */
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun resolve(
         context: Context,
@@ -154,6 +292,8 @@ object VixSrcResolver {
         val subtitles = Collections.synchronizedSet(LinkedHashSet<String>())
         val languages = ConcurrentHashMap<String, String>()
         val pageCookies = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val pageMaster = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val masterProbeStarted = AtomicBoolean(false)
 
         withTimeoutOrNull(TIMEOUT_MS) {
             suspendCancellableCoroutine<Unit> { cont ->
@@ -163,18 +303,61 @@ object VixSrcResolver {
 
                 fun finish() {
                     if (!finished.compareAndSet(false, true)) return
-                    finishTask?.let { task -> main.removeCallbacks(task) }
+                    finishTask?.let(main::removeCallbacks)
                     main.post {
                         runCatching { web?.stopLoading(); web?.destroy() }
                         web = null
                     }
                     if (cont.isActive) cont.resume(Unit)
                 }
-                finishTask = Runnable { finish() }
+
+                fun scheduleFinish(delayMs: Long = 2_000L) {
+                    finishTask?.let(main::removeCallbacks)
+                    finishTask = Runnable { finish() }.also { main.postDelayed(it, delayMs) }
+                }
+
+                fun collectPageSubtitleTracks(view: WebView?) {
+                    if (view == null || finished.get()) return
+                    view.evaluateJavascript(PAGE_SUBTITLE_TRACKS_SCRIPT) { raw ->
+                        runCatching {
+                            val jsonText = JSONTokener(raw).nextValue() as? String ?: return@runCatching
+                            val array = JSONArray(jsonText)
+                            for (i in 0 until array.length()) {
+                                val item = array.optJSONObject(i) ?: continue
+                                val url = item.optString("url").trim()
+                                val lang = item.optString("language").trim()
+                                if (url.isBlank()) continue
+                                subtitles.add(url)
+                                if (lang.isNotBlank()) languages[url] = lang
+                            }
+                        }.onFailure { Log.d(TAG, "Could not read page subtitle tracks: ${it.message}") }
+                    }
+                }
+
+                fun inspectPageMaster(view: WebView?, attemptsLeft: Int) {
+                    if (view == null || finished.get()) return
+                    view.evaluateJavascript(MASTER_PLAYLIST_SCRIPT) { value ->
+                        val master = buildMasterPlaylistUrl(value)
+                        if (!master.isNullOrBlank()) {
+                            pageMaster.set(master)
+                            playlistUrls.add(master)
+                            collectPageSubtitleTracks(view)
+                            Log.i(TAG, "Captured signed master playlist (window object or page script)")
+                            scheduleFinish(1_500L)
+                        } else if (attemptsLeft > 0 && !finished.get()) {
+                            // The player creates window.masterPlaylist asynchronously after the
+                            // document load. Poll briefly instead of stopping after first 2 sec.
+                            main.postDelayed({ inspectPageMaster(view, attemptsLeft - 1) }, 500L)
+                        } else {
+                            collectPageSubtitleTracks(view)
+                            scheduleFinish(1_500L)
+                        }
+                    }
+                }
 
                 cont.invokeOnCancellation {
                     if (finished.compareAndSet(false, true)) {
-                        finishTask?.let { task -> main.removeCallbacks(task) }
+                        finishTask?.let(main::removeCallbacks)
                         main.post { runCatching { web?.stopLoading(); web?.destroy() } }
                     }
                 }
@@ -193,23 +376,12 @@ object VixSrcResolver {
                         }
                         view.webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
-                                pageCookies.set(runCatching { CookieManager.getInstance().getCookie(page) }.getOrNull())
-                                view?.evaluateJavascript(
-                                    """JSON.stringify(Array.from(document.querySelectorAll('track')).map(t => ({url:t.src,language:t.srclang})))"""
-                                ) { value ->
-                                    runCatching {
-                                        val jsonText = JSONTokener(value).nextValue() as? String ?: return@runCatching
-                                        val rows = JSONArray(jsonText)
-                                        for (i in 0 until rows.length()) {
-                                            val row = rows.optJSONObject(i) ?: continue
-                                            val trackUrl = row.optString("url")
-                                            val language = row.optString("language")
-                                            if (trackUrl.startsWith("http") && language.isNotBlank()) {
-                                                languages[trackUrl] = language
-                                                subtitles.add(trackUrl)
-                                            }
-                                        }
-                                    }.onFailure { Log.d(TAG, "Could not read HTML subtitle tracks", it) }
+                                pageCookies.set(
+                                    runCatching { CookieManager.getInstance().getCookie(page) }.getOrNull()
+                                )
+                                collectPageSubtitleTracks(view)
+                                if (masterProbeStarted.compareAndSet(false, true)) {
+                                    inspectPageMaster(view, attemptsLeft = 28)
                                 }
                             }
 
@@ -217,24 +389,23 @@ object VixSrcResolver {
                                 v: WebView?,
                                 request: WebResourceRequest?,
                             ): WebResourceResponse? {
-                                val url = request?.url?.toString() ?: return null
+                                val requestUrl = request?.url?.toString() ?: return null
                                 request.requestHeaders.entries.firstOrNull { it.key.equals("Cookie", true) }
                                     ?.value?.takeIf { it.isNotBlank() }?.let(pageCookies::set)
-                                if (looksLikeSubtitle(url)) subtitles.add(url)
-                                if (looksLikePlaylist(url)) {
-                                    playlistUrls.add(url)
-                                    // Wait after the last manifest request so all page-selected variants are seen.
-                                    main.post {
-                                        finishTask?.let { task ->
-                                            main.removeCallbacks(task)
-                                            main.postDelayed(task, 2_000)
-                                        }
-                                    }
+
+                                if (looksLikeSubtitle(requestUrl)) {
+                                    subtitles.add(requestUrl)
+                                }
+                                if (looksLikePlaylist(requestUrl) && !looksLikeAudioPlaylist(requestUrl)) {
+                                    playlistUrls.add(requestUrl)
                                 }
                                 return null
                             }
                         }
                         view.loadUrl(page, mapOf("Referer" to "$BASE/"))
+                        // Hard ceiling for the WebView session. The master probe normally
+                        // finishes sooner as soon as VixSrc publishes its signed URL.
+                        scheduleFinish(22_000L)
                     } catch (t: Throwable) {
                         Log.w(TAG, "WebView failed: ${t.message}", t)
                         finish()
@@ -244,62 +415,81 @@ object VixSrcResolver {
         }
 
         val captured = synchronized(playlistUrls) { playlistUrls.toList() }
-        if (captured.isEmpty()) {
+        val masterUrl = pageMaster.get()
+        if (captured.isEmpty() && masterUrl.isNullOrBlank()) {
             Log.w(TAG, "No HLS playlist captured for $page")
             return
         }
 
         val cookies = pageCookies.get()
-        val variants = withContext(Dispatchers.IO) { expandPlaylists(captured, cookies) }
-        if (variants.isEmpty()) return
+        val variants = withContext(Dispatchers.IO) {
+            selectPlayableVariants(masterUrl, captured, cookies)
+        }
+        if (variants.isEmpty()) {
+            Log.w(TAG, "No playable video manifest found for $page")
+            return
+        }
+
         val commonHeaders = buildMap {
             put("User-Agent", UA)
             put("Referer", "$BASE/")
             put("Origin", BASE)
             cookies?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
         }
+
         variants.forEach { variant ->
-            val qualityName = when {
-                variant.height >= 2160 -> "4K"
-                variant.height > 0 -> "${variant.height}p"
-                else -> "Auto"
-            }
-            onLink(newExtractorLink(SOURCE_NAME, "$SOURCE_NAME $qualityName", variant.url, ExtractorLinkType.M3U8) {
-                quality = variant.height
-                referer = "$BASE/"
-                headers = commonHeaders
-            })
+            val qualityName = "Auto"
+            onLink(
+                newExtractorLink(
+                    SOURCE_NAME,
+                    "$SOURCE_NAME $qualityName",
+                    variant.url,
+                    ExtractorLinkType.M3U8
+                ) {
+                    quality = variant.height
+                    referer = "$BASE/"
+                    headers = commonHeaders
+                }
+            )
         }
 
         synchronized(subtitles) { subtitles.toList() }.forEach { url ->
-            val path = url.substringBefore('?').lowercase(java.util.Locale.ROOT)
-            val rawLanguage = languages[url]?.lowercase(java.util.Locale.ROOT)
-                ?: Regex("(?i)(?:[/_.-])(ar|ara|arabic|en|eng|english)(?:[/_.-])")
+            val path = url.substringBefore('?').lowercase(Locale.ROOT)
+            val rawLanguage = languages[url]?.lowercase(Locale.ROOT)
+                ?: Regex("""(?i)(?:[/_.-])(ar|ara|arabic|en|eng|english)(?:[/_.-])""")
                     .find(path)?.groupValues?.getOrNull(1)
-                ?: Regex("(?i)(?:lang(?:uage)?=)(ar|ara|arabic|en|eng|english)(?:&|$)")
+                ?: Regex("""(?i)(?:lang(?:uage)?=)(ar|ara|arabic|en|eng|english)(?:&|$)""")
                     .find(url)?.groupValues?.getOrNull(1)
+
+            val normalized = rawLanguage?.lowercase(Locale.ROOT)
             val language = when {
-                rawLanguage == null -> "und"
-                rawLanguage.substringBefore('-') in setOf("ar", "ara") || rawLanguage.contains("arabic") -> "ar"
-                rawLanguage.substringBefore('-') in setOf("en", "eng") || rawLanguage.contains("english") -> "en"
+                normalized in setOf("ar", "ara", "arabic") -> "ar"
+                normalized in setOf("en", "eng", "english") -> "en"
                 else -> "und"
             }
-            // Do not pollute the subtitle picker with an unidentified-language row.
             if (language == "und") return@forEach
-            onSub(SubtitleData(
-                originalName = when (language) {
-                    "ar" -> "عربي"
-                    "en" -> "انكليزي"
-                    else -> "ترجمة إضافية"
-                },
-                nameSuffix = "",
-                url = url,
-                origin = SubtitleOrigin.URL,
-                mimeType = if (url.substringBefore('?').lowercase().endsWith(".srt")) "application/x-subrip" else "text/vtt",
-                headers = commonHeaders,
-                languageCode = language,
-            ))
+
+            onSub(
+                SubtitleData(
+                    originalName = if (language == "ar") "عربي" else "انكليزي",
+                    nameSuffix = "",
+                    url = url,
+                    origin = SubtitleOrigin.URL,
+                    mimeType = when {
+                        path.endsWith(".srt") -> "application/x-subrip"
+                        path.endsWith(".ass") || path.endsWith(".ssa") -> "text/x-ssa"
+                        else -> "text/vtt"
+                    },
+                    headers = commonHeaders,
+                    languageCode = language,
+                )
+            )
         }
-        Log.i(TAG, "Captured ${captured.size} playlist(s); qualities=${variants.map { it.height }.distinct().sortedDescending()}")
+
+        Log.i(
+            TAG,
+            "VixSrc emitted ${variants.size} playable source link(s); " +
+                "master=${!masterUrl.isNullOrBlank()}, candidates=${captured.size}"
+        )
     }
 }
