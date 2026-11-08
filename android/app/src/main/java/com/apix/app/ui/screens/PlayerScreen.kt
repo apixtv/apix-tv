@@ -40,10 +40,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.shadow
-import androidx.media3.extractor.DefaultExtractorsFactory
-import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
-import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -504,24 +501,22 @@ fun PlayerScreen(
         )
     }
 
-    val trackSelector = remember(context, config.isLive) { buildOptimalTrackSelector(context, config.isLive) }
+    // Keep one selector for this player. Use the same adaptive selection policy for
+    // live and VOD so TV boxes are not unnecessarily restricted to a different set
+    // of tracks merely because a source is marked as live.
+    val trackSelector = remember(context) { buildOptimalTrackSelector(context) }
 
-    val player = remember(config.isLive) {
+    val player = remember {
+        // Keep Media3's standard renderer ordering. Extension renderers are not
+        // forced on for TV devices; the platform MediaCodec renderer remains primary.
+        // Decoder fallback is retained for compatibility when a codec cannot initialize.
         val renderersFactory = DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
-        val tvLoadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                if (config.isLive) 12_000 else 8_000,
-                60_000,
-                if (config.isLive) 2_500 else 1_000,
-                if (config.isLive) 8_000 else 2_000
-            )
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
+
+        // Use Media3's standard LoadControl. The previous custom live buffer policy
+        // changed startup/rebuffer thresholds and was not a decoder-performance fix.
         ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
-            .setLoadControl(tvLoadControl)
             .setTrackSelector(trackSelector)
             .build()
     }
@@ -1001,7 +996,24 @@ fun PlayerScreen(
                 initializedTimestampMs: Long,
                 initializationDurationMs: Long
             ) {
-                Log.i("APiXVideoPerf", "decoder=$decoderName model=${Build.MODEL} init=${initializationDurationMs}ms")
+                Log.i(
+                    "APiXVideoPerf",
+                    "decoder=$decoderName model=${Build.MODEL} device=${Build.DEVICE} " +
+                        "init=${initializationDurationMs}ms"
+                )
+            }
+
+            override fun onVideoInputFormatChanged(
+                eventTime: AnalyticsListener.EventTime,
+                format: Format,
+                decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?
+            ) {
+                Log.i(
+                    "APiXVideoPerf",
+                    "input mime=${format.sampleMimeType} codecs=${format.codecs} " +
+                        "size=${format.width}x${format.height} fps=${format.frameRate} " +
+                        "bitrate=${format.bitrate} decoderReuse=${decoderReuseEvaluation?.result}"
+                )
             }
 
             override fun onDroppedVideoFrames(
@@ -1010,7 +1022,28 @@ fun PlayerScreen(
                 elapsedMs: Long
             ) {
                 if (droppedFrames > 0) {
-                    Log.w("APiXVideoPerf", "dropped=$droppedFrames elapsed=${elapsedMs}ms model=${Build.MODEL}")
+                    Log.w(
+                        "APiXVideoPerf",
+                        "dropped=$droppedFrames elapsed=${elapsedMs}ms " +
+                            "position=${player.currentPosition}ms model=${Build.MODEL}"
+                    )
+                }
+            }
+
+            override fun onVideoFrameProcessingOffset(
+                eventTime: AnalyticsListener.EventTime,
+                totalProcessingOffsetUs: Long,
+                frameCount: Int
+            ) {
+                if (frameCount > 0) {
+                    val averageOffsetUs = totalProcessingOffsetUs / frameCount
+                    if (averageOffsetUs < 0) {
+                        Log.w(
+                            "APiXVideoPerf",
+                            "lateFrames=$frameCount avgProcessingOffset=${averageOffsetUs}us " +
+                                "position=${player.currentPosition}ms model=${Build.MODEL}"
+                        )
+                    }
                 }
             }
         }
@@ -2079,16 +2112,17 @@ private fun buildDataSourceFactory(
 
 // بناء وإعداد الـ TrackSelector لدعم الـ 4K والـ 120fps على نطاق محرك الميديا بالكامل تلقائياً
 @OptIn(UnstableApi::class)
-private fun buildOptimalTrackSelector(context: Context, conservativeForLive: Boolean): DefaultTrackSelector {
+private fun buildOptimalTrackSelector(context: Context): DefaultTrackSelector {
+    // Preserve the adaptive-track behavior from the previously working player.
+    // 120 is a maximum selection constraint, not a request to render at 120 fps.
     val params = DefaultTrackSelector.Parameters.Builder(context)
-        .setMaxVideoSize(3840, 2160) // فك قفل دقة 4K
-        .setMaxVideoFrameRate(if (conservativeForLive) 60 else 120)
+        .setMaxVideoSize(3840, 2160)
+        .setMaxVideoFrameRate(120)
         .setMaxVideoBitrate(Int.MAX_VALUE)
         .setForceHighestSupportedBitrate(false)
-        .setAllowVideoMixedMimeTypeAdaptiveness(false)
-        .setAllowVideoNonSeamlessAdaptiveness(false)
-        .setTunnelingEnabled(false)
-        .setExceedRendererCapabilitiesIfNecessary(!conservativeForLive) // للبث المباشر لا نتجاوز قدرات Decoder المعلنة
+        .setAllowVideoMixedMimeTypeAdaptiveness(true)
+        .setAllowVideoNonSeamlessAdaptiveness(true)
+        .setExceedRendererCapabilitiesIfNecessary(true)
         .build()
     return DefaultTrackSelector(context, params)
 }
@@ -2122,12 +2156,10 @@ private fun buildMediaSourceWithDrm(
     forceHls: Boolean = false
 ): MediaSource {
     val dataSourceFactory = buildDataSourceFactory(config)
-    val extractorsFactory = DefaultExtractorsFactory()
-        .setTsExtractorFlags(
-            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
-        )
-    val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
+    // Use Media3's default extractors. In particular, do not force TS access-unit
+    // detection for every stream: it adds CPU-side parsing work and is unnecessary
+    // for streams that already carry access-unit delimiters.
+    val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
     val jsonKeys = resolveClearKeySync(config)
     if (jsonKeys != null) {
@@ -2139,13 +2171,9 @@ private fun buildMediaSourceWithDrm(
         mediaSourceFactory.setDrmSessionManagerProvider { drmSessionManager }
     }
 
+    // Restore the older player's default live configuration instead of imposing
+    // the new explicit +/-2% speed window on every source.
     val mediaItemBuilder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
-        .setLiveConfiguration(
-            MediaItem.LiveConfiguration.Builder()
-                .setMaxPlaybackSpeed(1.02f)
-                .setMinPlaybackSpeed(0.98f)
-                .build()
-        )
     val format = if (forceHls) "hls" else detectStreamFormat(streamUrl)
 
     val drm = config.drm
@@ -2157,13 +2185,10 @@ private fun buildMediaSourceWithDrm(
     }
 
     val videoSource: MediaSource = if (format == "hls") {
-        val hlsExtractorFactory = DefaultHlsExtractorFactory(
-            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
-            true
-        )
+        // Keep explicit HLS routing (including extensionless HLS URLs), but let
+        // Media3 choose its standard HLS extractor. The playlist parser first tries
+        // the original playlist and sanitizes only if the default parser rejects it.
         val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
-            .setExtractorFactory(hlsExtractorFactory)
             .setPlaylistParserFactory(SanitizingHlsPlaylistParserFactory())
             .setAllowChunklessPreparation(true)
 
@@ -2210,14 +2235,21 @@ private fun detectStreamFormat(url: String): String {
     val pathWithoutQuery = lower.substringBefore("?")
     
     return when {
-        lower.endsWith("#hls") || lower.contains(".png") || lower.contains(".jpg") || lower.contains(".webp") || lower.contains(".json") -> "hls"
-        pathWithoutQuery.endsWith(".m3u8") || lower.contains(".m3u8") || lower.contains("/hls/") || lower.contains("format=m3u8") -> "hls"
-        lower.contains("/playlist") || lower.contains("vixsrc") || lower.contains("rendition=") || (lower.contains("type=video") && lower.contains("token=")) -> "hls"
-        pathWithoutQuery.endsWith(".html") || pathWithoutQuery.endsWith(".htm") || pathWithoutQuery.endsWith(".php")
-            || lower.contains(".html") || lower.contains(".htm") || lower.contains(".php")
-            || lower.contains("centerfastai") || lower.contains("/index.") || lower.contains("/hd/")
-            || lower.contains("apiforyourbusiness") || lower.contains("/pages/") -> "hls"
-        pathWithoutQuery.endsWith(".mpd") || lower.contains(".mpd") || lower.contains("/dash/") || lower.contains("format=mpd") || lower.contains("/pltv/") || lower.contains("manifest(format=mpd") -> "dash"
+        lower.endsWith("#hls") || lower.contains(".png") ||
+            lower.contains(".jpg") || lower.contains(".webp") -> "hls"
+        pathWithoutQuery.endsWith(".m3u8") || lower.contains(".m3u8") ||
+            lower.contains("/hls/") || lower.contains("format=m3u8") -> "hls"
+        lower.contains("/playlist") || lower.contains("vixsrc") ||
+            lower.contains("rendition=") ||
+            (lower.contains("type=video") && lower.contains("token=")) ||
+            lower.contains("centerfastai") || lower.contains("/index.") ||
+            lower.contains("/hd/") || lower.contains("apiforyourbusiness") ||
+            lower.contains("/pages/") -> "hls"
+        pathWithoutQuery.endsWith(".mpd") || lower.contains(".mpd") ||
+            lower.contains("/dash/") || lower.contains("format=mpd") ||
+            lower.contains("/pltv/") || lower.contains("manifest(format=mpd") -> "dash"
+        // .html/.php/.json are not HLS manifests by themselves. They must first
+        // resolve to an actual .m3u8 URL or be explicitly marked forceHls.
         else -> "progressive"
     }
 }
