@@ -620,7 +620,7 @@ class ApixRepository(private val context: Context) {
             imdb,
             if (item.kind == ApixKind.MOVIE) null else (season ?: 1),
             if (item.kind == ApixKind.MOVIE) null else (episode ?: 1),
-            maxPerLanguage = 1
+            maxPerLanguage = 2_000
         )
     }
 
