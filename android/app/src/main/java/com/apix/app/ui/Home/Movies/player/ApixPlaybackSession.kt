@@ -67,8 +67,10 @@ object ApixLinkPolicy {
 
     /** Arabic subtitles come first so the player can auto-select one instantly. */
     fun isArabic(sub: SubtitleData): Boolean {
-        val n = (sub.originalName + " " + (sub.languageCode ?: "")).lowercase(Locale.ROOT)
-        return n.contains("ar") && (n.contains("arab") || n.contains("عرب") || n.startsWith("ar"))
+        val code = sub.languageCode.orEmpty().substringBefore('-').lowercase(Locale.ROOT)
+        if (code == "ar" || code == "ara") return true
+        val name = sub.originalName.lowercase(Locale.ROOT)
+        return name.contains("عرب") || name.contains("arab")
     }
 
     // ------------------------------------------------------- provider memory
