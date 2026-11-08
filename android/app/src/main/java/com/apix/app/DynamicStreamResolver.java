@@ -17,13 +17,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Smart Stream Resolver — Aggressive Edition.
- *
- * - Retries up to 4 times with exponential backoff before giving up.
- * - Performs deep recursive JSON parsing to find the playable URL anywhere
- *   inside the response (any nested object/array).
- * - Extracts headers (Referer, User-Agent, Cookie, Origin) from any depth.
- * - Only after all retries fail does the caller fall back to backupUrl.
+ * Smart Stream Resolver.
+ * Resolves JSON/API wrapper URLs while preserving the first playable URL found.
+ * Nested subtitle, logo, poster or thumbnail URLs must never replace the stream URL.
  */
 public final class DynamicStreamResolver {
 
@@ -34,10 +30,12 @@ public final class DynamicStreamResolver {
     private static final String DEFAULT_UA =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile";
 
+    // Specific media keys rank ahead of generic "url"/"src" keys, which are
+    // frequently also used for poster, logo, thumbnail and subtitle resources.
     private static final String[] URL_KEYS = {
-            "url", "stream", "stream_url", "streamUrl", "src", "source",
-            "playUrl", "play_url", "link", "manifest", "manifestUrl",
-            "hls", "dash", "file", "video", "videoUrl", "media", "mediaUrl"
+            "stream_url", "streamUrl", "play_url", "playUrl", "manifestUrl",
+            "mediaUrl", "videoUrl", "hls", "dash", "stream", "manifest",
+            "media", "file", "video", "source", "src", "link", "url"
     };
     private static final String[] UA_KEYS = { "userAgent", "user_agent", "User-Agent", "ua" };
     private static final String[] REF_KEYS = { "Referer", "referer", "referrer", "Referrer" };
@@ -49,8 +47,20 @@ public final class DynamicStreamResolver {
         public String referer;
         public Map<String, String> headers = new HashMap<>();
         public boolean forceHls;
-        /** True if probing/JSON parsing actually succeeded. False = unchanged passthrough. */
         public boolean resolved;
+        private int selectedUrlRank = Integer.MAX_VALUE;
+    }
+
+    private static final class UrlCandidate {
+        final String key;
+        final String value;
+        final int rank;
+
+        UrlCandidate(String key, String value, int rank) {
+            this.key = key;
+            this.value = value;
+            this.rank = rank;
+        }
     }
 
     private DynamicStreamResolver() {}
@@ -61,15 +71,20 @@ public final class DynamicStreamResolver {
             out.url = "";
             return out;
         }
+
         String workingUrl = rawUrl.contains("|") ? rawUrl.split("\\|", 2)[0] : rawUrl;
         out.url = workingUrl;
         if (looksLikeHls(workingUrl)) out.forceHls = true;
-
         if (!shouldProbe(workingUrl)) return out;
 
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             if (attempt > 0) {
-                try { Thread.sleep(BACKOFF_MS[attempt]); } catch (InterruptedException ignore) {}
+                try {
+                    Thread.sleep(BACKOFF_MS[attempt]);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return out;
+                }
             }
             try {
                 if (probeOnce(workingUrl, out)) {
@@ -80,6 +95,7 @@ public final class DynamicStreamResolver {
                 Log.w(TAG, "attempt " + (attempt + 1) + " failed: " + e.getMessage());
             }
         }
+
         Log.w(TAG, "all " + MAX_ATTEMPTS + " resolver attempts failed for: " + workingUrl);
         return out;
     }
@@ -87,8 +103,7 @@ public final class DynamicStreamResolver {
     private static boolean probeOnce(String url, Resolved out) throws Exception {
         HttpURLConnection conn = null;
         try {
-            URL u = new URL(url);
-            conn = (HttpURLConnection) u.openConnection();
+            conn = (HttpURLConnection) new URL(url).openConnection();
             conn.setConnectTimeout(TIMEOUT_MS);
             conn.setReadTimeout(TIMEOUT_MS);
             conn.setInstanceFollowRedirects(true);
@@ -99,7 +114,8 @@ public final class DynamicStreamResolver {
             if (code < 200 || code >= 400) return false;
 
             String contentType = conn.getContentType();
-            boolean jsonHinted = contentType != null && contentType.toLowerCase().contains("json");
+            boolean jsonHinted = contentType != null &&
+                    contentType.toLowerCase().contains("json");
 
             String body = readBoundedBody(conn.getInputStream(), 128 * 1024);
             if (body == null || body.isEmpty()) return false;
@@ -113,124 +129,167 @@ public final class DynamicStreamResolver {
                 return false;
             }
 
-            JsonElement el = JsonParser.parseString(trimmed);
-            // Deep-walk to find URL + headers anywhere in the tree.
-            boolean foundUrl = walkAndExtract(el, out, 0);
-            return foundUrl;
+            JsonElement element = JsonParser.parseString(trimmed);
+            boolean[] urlFound = { false };
+            return walkAndExtract(element, out, 0, urlFound, null);
         } finally {
             if (conn != null) conn.disconnect();
         }
     }
 
-    /** Recursive deep walk — returns true once a URL is found. */
-    private static boolean walkAndExtract(JsonElement el, Resolved out, int depth) {
-        if (el == null || depth > 8) return false;
+    /** Walk all nodes for headers, but only the first valid URL may become the stream URL. */
+    private static boolean walkAndExtract(
+            JsonElement element,
+            Resolved out,
+            int depth,
+            boolean[] urlFound,
+            String parentKey) {
+        if (element == null || depth > 8) return false;
         boolean found = false;
 
-        if (el.isJsonObject()) {
-            JsonObject obj = el.getAsJsonObject();
-            // Try direct URL keys first.
-            String candidate = firstNonEmpty(obj, URL_KEYS);
-            if (candidate != null && looksLikeStreamUrl(candidate)) {
-                out.url = candidate;
-                if (looksLikeHls(candidate)) out.forceHls = true;
+        if (element.isJsonObject()) {
+            JsonObject object = element.getAsJsonObject();
+            UrlCandidate candidate = findUrlCandidate(object);
+            if (!isNonStreamContainer(parentKey) && candidate != null &&
+                    looksLikeStreamUrl(candidate.value) && candidate.rank < out.selectedUrlRank) {
+                out.url = candidate.value;
+                out.selectedUrlRank = candidate.rank;
+                out.forceHls = looksLikeHls(candidate.value);
+                urlFound[0] = true;
                 found = true;
             }
-            // Headers / UA / Referer at this level.
-            String ua = firstNonEmpty(obj, UA_KEYS);
-            if (ua != null && out.userAgent == null) out.userAgent = ua;
-            String ref = firstNonEmpty(obj, REF_KEYS);
-            if (ref != null && out.referer == null) out.referer = ref;
-            JsonElement hdrsEl = pickElement(obj, HDR_KEYS);
-            if (hdrsEl != null) extractHeaders(hdrsEl, out.headers);
 
-            // Recurse into all children regardless.
-            for (Map.Entry<String, JsonElement> e : obj.entrySet()) {
-                if (walkAndExtract(e.getValue(), out, depth + 1)) found = true;
-            }
-        } else if (el.isJsonArray()) {
-            JsonArray arr = el.getAsJsonArray();
-            for (JsonElement child : arr) {
-                if (walkAndExtract(child, out, depth + 1)) found = true;
-            }
-        }
-        return found;
-    }
+            String userAgent = firstNonEmpty(object, UA_KEYS);
+            if (userAgent != null && out.userAgent == null) out.userAgent = userAgent;
+            String referer = firstNonEmpty(object, REF_KEYS);
+            if (referer != null && out.referer == null) out.referer = referer;
 
-    private static void extractHeaders(JsonElement hdrsEl, Map<String, String> headers) {
-        if (hdrsEl.isJsonPrimitive()) {
-            parseEncodedHeaders(hdrsEl.getAsString(), headers);
-        } else if (hdrsEl.isJsonObject()) {
-            for (Map.Entry<String, JsonElement> e : hdrsEl.getAsJsonObject().entrySet()) {
-                if (e.getValue().isJsonPrimitive()) {
-                    headers.put(e.getKey(), e.getValue().getAsString());
+            JsonElement headersElement = pickElement(object, HDR_KEYS);
+            if (headersElement != null) extractHeaders(headersElement, out.headers);
+
+            for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
+                if (walkAndExtract(entry.getValue(), out, depth + 1, urlFound, entry.getKey())) {
+                    found = true;
                 }
             }
-        } else if (hdrsEl.isJsonArray()) {
-            for (JsonElement child : hdrsEl.getAsJsonArray()) {
+        } else if (element.isJsonArray()) {
+            JsonArray array = element.getAsJsonArray();
+            for (JsonElement child : array) {
+                if (walkAndExtract(child, out, depth + 1, urlFound, parentKey)) {
+                    found = true;
+                }
+            }
+        }
+        return found || urlFound[0];
+    }
+
+    private static void extractHeaders(JsonElement element, Map<String, String> headers) {
+        if (element.isJsonPrimitive()) {
+            parseEncodedHeaders(element.getAsString(), headers);
+        } else if (element.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
+                if (entry.getValue().isJsonPrimitive()) {
+                    if (!headers.containsKey(entry.getKey())) {
+                        headers.put(entry.getKey(), entry.getValue().getAsString());
+                    }
+                }
+            }
+        } else if (element.isJsonArray()) {
+            for (JsonElement child : element.getAsJsonArray()) {
                 if (child.isJsonObject()) extractHeaders(child, headers);
             }
         }
     }
 
-    private static boolean looksLikeStreamUrl(String s) {
-        if (s == null || s.length() < 8) return false;
-        String l = s.toLowerCase();
-        return l.startsWith("http://") || l.startsWith("https://");
+    private static boolean isNonStreamContainer(String key) {
+        if (key == null) return false;
+        String lower = key.toLowerCase();
+        return lower.contains("subtitle") || lower.contains("caption") ||
+                lower.contains("poster") || lower.contains("thumbnail") ||
+                lower.contains("thumb") || lower.contains("logo") ||
+                lower.contains("image") || lower.contains("avatar") ||
+                lower.contains("cover") || lower.contains("icon") ||
+                lower.contains("preview");
+    }
+
+    private static boolean looksLikeStreamUrl(String value) {
+        if (value == null || value.length() < 8) return false;
+        String lower = value.toLowerCase();
+        return lower.startsWith("http://") || lower.startsWith("https://");
     }
 
     private static boolean shouldProbe(String url) {
         if (url == null) return false;
         String lower = url.toLowerCase();
-        int queryIdx = lower.indexOf('?');
-        int hashIdx = lower.indexOf('#');
-        int cutIdx = -1;
-        if (queryIdx != -1 && hashIdx != -1) cutIdx = Math.min(queryIdx, hashIdx);
-        else if (queryIdx != -1) cutIdx = queryIdx;
-        else if (hashIdx != -1) cutIdx = hashIdx;
+        int queryIndex = lower.indexOf('?');
+        int hashIndex = lower.indexOf('#');
+        int cutIndex = -1;
+        if (queryIndex != -1 && hashIndex != -1) cutIndex = Math.min(queryIndex, hashIndex);
+        else if (queryIndex != -1) cutIndex = queryIndex;
+        else if (hashIndex != -1) cutIndex = hashIndex;
 
-        String pathOnly = cutIdx != -1 ? lower.substring(0, cutIdx) : lower;
-
-        if (lower.contains(".m3u8") || pathOnly.endsWith(".m3u8")) return false;
-        if (lower.contains(".mpd") || pathOnly.endsWith(".mpd")) return false;
-        if (pathOnly.endsWith(".ts") || lower.contains(".ts?") || lower.contains(".ts&") || pathOnly.endsWith(".mp4")) return false;
+        String pathOnly = cutIndex != -1 ? lower.substring(0, cutIndex) : lower;
+        if (pathOnly.endsWith(".m3u8") || lower.contains(".m3u8")) return false;
+        if (pathOnly.endsWith(".mpd") || lower.contains(".mpd")) return false;
+        if (pathOnly.endsWith(".ts") || lower.contains(".ts?") ||
+                lower.contains(".ts&") || pathOnly.endsWith(".mp4") ||
+                pathOnly.endsWith(".m4s") || pathOnly.endsWith(".aac")) return false;
         return true;
     }
 
     private static boolean looksLikeHls(String url) {
-        String l = url.toLowerCase();
-        return l.contains(".m3u8") || l.contains("#hls") || l.contains("/hls/");
+        String lower = url.toLowerCase();
+        return lower.contains(".m3u8") || lower.contains("#hls") || lower.contains("/hls/");
     }
 
-    private static String readBoundedBody(InputStream in, int max) throws Exception {
-        BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-        StringBuilder sb = new StringBuilder();
-        char[] buf = new char[2048];
-        int total = 0, n;
-        while ((n = r.read(buf)) > 0) {
-            sb.append(buf, 0, n);
-            total += n;
-            if (total >= max) break;
+    private static String readBoundedBody(InputStream input, int maxChars) throws Exception {
+        BufferedReader reader = new BufferedReader(
+                new InputStreamReader(input, StandardCharsets.UTF_8));
+        StringBuilder builder = new StringBuilder();
+        char[] buffer = new char[2048];
+        int total = 0;
+        int count;
+        while ((count = reader.read(buffer)) > 0) {
+            int remaining = maxChars - total;
+            if (remaining <= 0) break;
+            int appendCount = Math.min(count, remaining);
+            builder.append(buffer, 0, appendCount);
+            total += appendCount;
+            if (total >= maxChars) break;
         }
-        return sb.toString();
+        return builder.toString();
     }
 
-    private static String firstNonEmpty(JsonObject obj, String... keys) {
-        for (String k : keys) {
-            if (obj.has(k) && !obj.get(k).isJsonNull()) {
-                JsonElement e = obj.get(k);
-                if (e.isJsonPrimitive()) {
-                    String s = e.getAsString();
-                    if (s != null && !s.isEmpty()) return s;
+    private static UrlCandidate findUrlCandidate(JsonObject object) {
+        for (int i = 0; i < URL_KEYS.length; i++) {
+            String key = URL_KEYS[i];
+            if (!object.has(key) || object.get(key).isJsonNull()) continue;
+            JsonElement value = object.get(key);
+            if (value.isJsonPrimitive()) {
+                String text = value.getAsString();
+                if (text != null && !text.isEmpty()) {
+                    return new UrlCandidate(key, text, i);
                 }
             }
         }
         return null;
     }
 
-    private static JsonElement pickElement(JsonObject obj, String... keys) {
-        for (String k : keys) {
-            if (obj.has(k) && !obj.get(k).isJsonNull()) return obj.get(k);
+    private static String firstNonEmpty(JsonObject object, String... keys) {
+        for (String key : keys) {
+            if (!object.has(key) || object.get(key).isJsonNull()) continue;
+            JsonElement value = object.get(key);
+            if (value.isJsonPrimitive()) {
+                String stringValue = value.getAsString();
+                if (stringValue != null && !stringValue.isEmpty()) return stringValue;
+            }
+        }
+        return null;
+    }
+
+    private static JsonElement pickElement(JsonObject object, String... keys) {
+        for (String key : keys) {
+            if (object.has(key) && !object.get(key).isJsonNull()) return object.get(key);
         }
         return null;
     }
@@ -240,12 +299,12 @@ public final class DynamicStreamResolver {
         String[] pairs = raw.contains("|") ? raw.split("\\|") : raw.split("&");
         for (String pair : pairs) {
             if (pair == null || pair.isEmpty()) continue;
-            int sep = pair.indexOf(':');
-            if (sep < 0) sep = pair.indexOf('=');
-            if (sep <= 0 || sep >= pair.length() - 1) continue;
-            String k = pair.substring(0, sep).trim();
-            String v = pair.substring(sep + 1).trim();
-            if (!k.isEmpty()) out.put(k, v);
+            int separator = pair.indexOf(':');
+            if (separator < 0) separator = pair.indexOf('=');
+            if (separator <= 0 || separator >= pair.length() - 1) continue;
+            String key = pair.substring(0, separator).trim();
+            String value = pair.substring(separator + 1).trim();
+            if (!key.isEmpty() && !out.containsKey(key)) out.put(key, value);
         }
     }
 }
