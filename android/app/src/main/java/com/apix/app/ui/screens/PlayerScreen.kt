@@ -76,6 +76,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
@@ -503,14 +504,19 @@ fun PlayerScreen(
         )
     }
 
-    val trackSelector = remember { buildOptimalTrackSelector(context) }
+    val trackSelector = remember(context, config.isLive) { buildOptimalTrackSelector(context, config.isLive) }
 
-    val player = remember {
+    val player = remember(config.isLive) {
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
         val tvLoadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(8_000, 60_000, 1_000, 2_000)
+            .setBufferDurationsMs(
+                if (config.isLive) 12_000 else 8_000,
+                60_000,
+                if (config.isLive) 2_500 else 1_000,
+                if (config.isLive) 8_000 else 2_000
+            )
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         ExoPlayer.Builder(context)
@@ -519,7 +525,7 @@ fun PlayerScreen(
             .setTrackSelector(trackSelector)
             .build()
     }
-    val externalAudioPlayer = remember {
+    val externalAudioPlayer = remember(config.isLive) {
         val audioTrackSelector = DefaultTrackSelector(context).apply {
             setParameters(
                 buildUponParameters()
@@ -539,7 +545,12 @@ fun PlayerScreen(
                 for (i in 0 until mediaGroup.length) {
                     val format = mediaGroup.getFormat(i)
                     val lang = format.language ?: "und"
-                    val label = format.label ?: if (lang == "ar") "عربي (مدمج)" else if (lang == "en") "English (Embedded)" else "$lang (Embedded)"
+                    val languageTag = lang.substringBefore('-').lowercase()
+                    val label = when (languageTag) {
+                        "ar", "ara" -> "عربي"
+                        "en", "eng" -> "انكليزي"
+                        else -> "ترجمة إضافية"
+                    }
                     list.add(com.apix.app.data.SubtitleTrack(url = "embedded:$groupIndex:$i", language = lang, label = label))
                 }
             }
@@ -876,16 +887,20 @@ fun PlayerScreen(
     }
 
     suspend fun selectExternalSubtitle(track: SubtitleTrack): Boolean {
-        val sourceUrl = resolvedConfig.url
-        val local = com.apix.app.player.subtitles.ApixSubtitles.decodeToUtf8File(context, track.url, resolvedConfig, track.headers)
-        if (local == null || sourceUrl != resolvedConfig.url) { Log.w("PlayerScreen", "Subtitle unavailable or source changed"); return false }
+        if (track.url.isBlank()) {
+            Log.w("PlayerScreen", "Subtitle URL is empty")
+            return false
+        }
+        // Keep the provider's direct HTTP(S) URL. Do not download it into cache or convert it
+        // to file://; the subtitle DataSource below applies Vidy's own request headers.
         val position = player.currentPosition
         val playing = player.playWhenReady
-        val selected = track.copy(url = local)
-        val next = resolvedConfig.copy(subtitleUrl = local, subtitles = listOf(selected))
+        val next = resolvedConfig.copy(subtitleUrl = track.url)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            .setPreferredTextLanguage(track.language).build()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setPreferredTextLanguage(track.language)
+            .build()
         resolvedConfig = next
         player.setMediaSource(buildMediaSourceWithDrm(context, next, next.url), position)
         player.prepare()
@@ -979,9 +994,31 @@ fun PlayerScreen(
                 }
             }
         }
+        val videoAnalytics = object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long
+            ) {
+                Log.i("APiXVideoPerf", "decoder=$decoderName model=${Build.MODEL} init=${initializationDurationMs}ms")
+            }
+
+            override fun onDroppedVideoFrames(
+                eventTime: AnalyticsListener.EventTime,
+                droppedFrames: Int,
+                elapsedMs: Long
+            ) {
+                if (droppedFrames > 0) {
+                    Log.w("APiXVideoPerf", "dropped=$droppedFrames elapsed=${elapsedMs}ms model=${Build.MODEL}")
+                }
+            }
+        }
         player.addListener(listener)
+        player.addAnalyticsListener(videoAnalytics)
         onDispose {
             player.removeListener(listener)
+            player.removeAnalyticsListener(videoAnalytics)
             externalAudioPlayer.release()
             player.stop()
             player.clearMediaItems()
@@ -2007,47 +2044,51 @@ private fun formatTime(ms: Long): String {
 // ===== Player utilities =====
 
 @OptIn(UnstableApi::class)
-private fun buildDataSourceFactory(config: PlayerConfig): DefaultHttpDataSource.Factory {
+private fun buildDataSourceFactory(
+    config: PlayerConfig,
+    extraHeaders: Map<String, String> = emptyMap()
+): DefaultHttpDataSource.Factory {
     val factory = DefaultHttpDataSource.Factory()
-    factory.setConnectTimeoutMs(30000)
-    factory.setReadTimeoutMs(30000)
-    factory.setAllowCrossProtocolRedirects(true)
+        .setConnectTimeoutMs(30_000)
+        .setReadTimeoutMs(30_000)
+        .setAllowCrossProtocolRedirects(true)
 
-    val headers = mutableMapOf<String, String>()
-    
-    config.headers?.let { h ->
-        h.userAgent?.let { factory.setUserAgent(it) } ?: factory.setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-        h.referer?.let { headers["Referer"] = it }
-        h.cookie?.let { headers["Cookie"] = it }
-        h.origin?.let { headers["Origin"] = it }
-    } ?: factory.setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+    val requestHeaders = linkedMapOf<String, String>()
+    val fallbackUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    var userAgent = config.headers?.userAgent ?: fallbackUserAgent
 
-    config.customHeaders?.forEach { (k, v) -> 
-        if (k.equals("referer", ignoreCase = true)) {
-            headers["Referer"] = v
-        } else if (k.equals("user-agent", ignoreCase = true)) {
-            factory.setUserAgent(v)
-        } else {
-            headers[k] = v 
-        }
+    config.headers?.let { headers ->
+        headers.referer?.let { requestHeaders["Referer"] = it }
+        headers.cookie?.let { requestHeaders["Cookie"] = it }
+        headers.origin?.let { requestHeaders["Origin"] = it }
     }
-    
-    if (headers.isNotEmpty()) factory.setDefaultRequestProperties(headers)
+    config.customHeaders?.forEach { (key, value) ->
+        if (key.equals("User-Agent", ignoreCase = true)) userAgent = value
+        else requestHeaders[key] = value
+    }
+    // Subtitle endpoints may require a different Origin/Referer/User-Agent than the video.
+    extraHeaders.forEach { (key, value) ->
+        if (key.equals("User-Agent", ignoreCase = true)) userAgent = value
+        else requestHeaders[key] = value
+    }
+
+    factory.setUserAgent(userAgent)
+    if (requestHeaders.isNotEmpty()) factory.setDefaultRequestProperties(requestHeaders)
     return factory
 }
 
 // بناء وإعداد الـ TrackSelector لدعم الـ 4K والـ 120fps على نطاق محرك الميديا بالكامل تلقائياً
 @OptIn(UnstableApi::class)
-private fun buildOptimalTrackSelector(context: Context): DefaultTrackSelector {
+private fun buildOptimalTrackSelector(context: Context, conservativeForLive: Boolean): DefaultTrackSelector {
     val params = DefaultTrackSelector.Parameters.Builder(context)
         .setMaxVideoSize(3840, 2160) // فك قفل دقة 4K
-        .setMaxVideoFrameRate(120)  // دعم 120 إطار في الثانية
+        .setMaxVideoFrameRate(if (conservativeForLive) 60 else 120)
         .setMaxVideoBitrate(Int.MAX_VALUE)
         .setForceHighestSupportedBitrate(false)
         .setAllowVideoMixedMimeTypeAdaptiveness(false)
         .setAllowVideoNonSeamlessAdaptiveness(false)
         .setTunnelingEnabled(false)
-        .setExceedRendererCapabilitiesIfNecessary(true)
+        .setExceedRendererCapabilitiesIfNecessary(!conservativeForLive) // للبث المباشر لا نتجاوز قدرات Decoder المعلنة
         .build()
     return DefaultTrackSelector(context, params)
 }
@@ -2074,15 +2115,20 @@ private fun getTrackLabel(format: Format): String {
 }
 
 @OptIn(UnstableApi::class)
-private fun buildMediaSourceWithDrm(context: Context, config: PlayerConfig, streamUrl: String, forceHls: Boolean = false): MediaSource {
+private fun buildMediaSourceWithDrm(
+    context: Context,
+    config: PlayerConfig,
+    streamUrl: String,
+    forceHls: Boolean = false
+): MediaSource {
     val dataSourceFactory = buildDataSourceFactory(config)
     val extractorsFactory = DefaultExtractorsFactory()
         .setTsExtractorFlags(
             DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+                DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
         )
     val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
-    
+
     val jsonKeys = resolveClearKeySync(config)
     if (jsonKeys != null) {
         val callback = LocalMediaDrmCallback(jsonKeys.toByteArray(StandardCharsets.UTF_8))
@@ -2102,10 +2148,18 @@ private fun buildMediaSourceWithDrm(context: Context, config: PlayerConfig, stre
         )
     val format = if (forceHls) "hls" else detectStreamFormat(streamUrl)
 
-    if (format == "hls") {
+    val drm = config.drm
+    if (drm != null && drm.scheme?.lowercase() == "widevine" && !drm.licenseUrl.isNullOrEmpty()) {
+        val drmBuilder = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
+            .setLicenseUri(drm.licenseUrl)
+        config.drmLicenseHeaders?.let { drmBuilder.setLicenseRequestHeaders(it) }
+        mediaItemBuilder.setDrmConfiguration(drmBuilder.build())
+    }
+
+    val videoSource: MediaSource = if (format == "hls") {
         val hlsExtractorFactory = DefaultHlsExtractorFactory(
             DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
+                DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
             true
         )
         val hlsFactory = HlsMediaSource.Factory(dataSourceFactory)
@@ -2121,48 +2175,34 @@ private fun buildMediaSourceWithDrm(context: Context, config: PlayerConfig, stre
                 .build(callback)
             hlsFactory.setDrmSessionManagerProvider { drmSessionManager }
         }
-
-        val drm = config.drm
-        if (drm != null && drm.scheme?.lowercase() == "widevine" && !drm.licenseUrl.isNullOrEmpty()) {
-            val drmBuilder = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
-                .setLicenseUri(drm.licenseUrl)
-            if (!config.drmLicenseHeaders.isNullOrEmpty()) {
-                drmBuilder.setLicenseRequestHeaders(config.drmLicenseHeaders!!)
-            }
-            mediaItemBuilder.setDrmConfiguration(drmBuilder.build())
+        hlsFactory.createMediaSource(mediaItemBuilder.build())
+    } else {
+        when (format) {
+            "dash" -> mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
         }
-
-        val videoSource = hlsFactory.createMediaSource(mediaItemBuilder.build())
-        val subtitleUrl = config.subtitleUrl?.takeIf { it.isNotBlank() } ?: return videoSource
-        val track = config.subtitles?.firstOrNull { it.url == subtitleUrl }
-        val subtitle = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrl))
-            .setMimeType(track?.mimeType?.takeIf { it.isNotBlank() }
-                ?: if (subtitleUrl.contains(".srt", true)) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT)
-            .setLanguage(track?.language ?: "ar").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
-        val textSource = androidx.media3.exoplayer.source.SingleSampleMediaSource.Factory(dataSourceFactory)
-            .createMediaSource(subtitle, C.TIME_UNSET)
-        return androidx.media3.exoplayer.source.MergingMediaSource(videoSource, textSource)
+        mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
     }
 
-    when (format) {
-        "dash" -> mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_MPD)
-        "hls" -> mediaItemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
-    }
-    val drm = config.drm
-    if (drm != null && drm.scheme?.lowercase() == "widevine" && !drm.licenseUrl.isNullOrEmpty()) {
-        val drmBuilder = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setLicenseUri(drm.licenseUrl)
-        config.drmLicenseHeaders?.let { drmBuilder.setLicenseRequestHeaders(it) }
-        mediaItemBuilder.setDrmConfiguration(drmBuilder.build())
-    }
-    config.subtitleUrl?.takeIf { it.isNotBlank() }?.let { url ->
-        val track = config.subtitles?.firstOrNull { it.url == url }
-        val subtitle = MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
-            .setMimeType(track?.mimeType?.takeIf { it.isNotBlank() } ?: if (url.contains(".srt", true)) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT)
-            .setLanguage(track?.language ?: "ar").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
-        mediaItemBuilder.setSubtitleConfigurations(listOf(subtitle))
-    }
+    // External subtitles are always loaded as a separate HTTP sidecar source. This supports
+    // direct SRT/VTT URLs with per-track headers for both HLS and progressive/DASH video.
+    val subtitleUrl = config.subtitleUrl?.takeIf { it.isNotBlank() } ?: return videoSource
+    val subtitleTrack = config.subtitles?.firstOrNull { it.url == subtitleUrl }
+    val subtitleMime = subtitleTrack?.mimeType?.takeIf { it.isNotBlank() }
+        ?: if (subtitleUrl.substringBefore('?').endsWith(".srt", true)) {
+            MimeTypes.APPLICATION_SUBRIP
+        } else {
+            MimeTypes.TEXT_VTT
+        }
+    val subtitleConfiguration = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrl))
+        .setMimeType(subtitleMime)
+        .setLanguage(subtitleTrack?.language?.takeIf { it.isNotBlank() } ?: "ar")
+        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+        .build()
+    val subtitleDataSource = buildDataSourceFactory(config, subtitleTrack?.headers.orEmpty())
+    val subtitleSource = androidx.media3.exoplayer.source.SingleSampleMediaSource.Factory(subtitleDataSource)
+        .createMediaSource(subtitleConfiguration, C.TIME_UNSET)
 
-    return mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
+    return androidx.media3.exoplayer.source.MergingMediaSource(videoSource, subtitleSource)
 }
 
 private fun detectStreamFormat(url: String): String {
