@@ -14,7 +14,14 @@ class HomeComposeActivity : ComponentActivity() {
             APiXTheme(darkTheme = true) {
                 HomeRoot(
                     onOpenLive = {
-                        startActivity(Intent(this, ComposeActivity::class.java))
+                        val isAuthorized = GateActivity.isBypassed(this) || com.apix.app.iptv.IptvAccount.isActive(this)
+                        if (!isAuthorized) {
+                            com.apix.app.security.Enforcement.wipeChannelCache(this)
+                            android.widget.Toast.makeText(this, "يرجى إدخال كود التفعيل للوصول إلى قنوات البث", android.widget.Toast.LENGTH_LONG).show()
+                            startActivity(Intent(this, GateActivity::class.java))
+                        } else {
+                            startActivity(Intent(this, ComposeActivity::class.java))
+                        }
                     }
                 )
             }

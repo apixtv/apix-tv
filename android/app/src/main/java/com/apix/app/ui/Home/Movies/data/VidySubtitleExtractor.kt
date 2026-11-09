@@ -226,8 +226,8 @@ object VidySubtitleExtractor {
     }
 
     private fun displayName(candidate: SubtitleCandidate, indexForLanguage: Int): String = when (candidate.language) {
-        "ar" -> if (indexForLanguage <= 1) "عربي" else "عربي $indexForLanguage"
-        "en" -> if (indexForLanguage <= 1) "انكليزي" else "انكليزي $indexForLanguage"
+        "ar" -> if (indexForLanguage <= 1) "عربي (Vidy)" else "عربي $indexForLanguage (Vidy)"
+        "en" -> if (indexForLanguage <= 1) "انكليزي (Vidy)" else "انكليزي $indexForLanguage (Vidy)"
         else -> "ترجمة إضافية"
     }
 

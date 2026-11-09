@@ -115,6 +115,8 @@ data class ApixEpisode(
     val overview: String = "",
     val stillUrl: String = "",
     val playbackUrl: String = "",
+    val airDate: String = "",
+    val isLocked: Boolean = false,
 )
 
 data class ApixUiState(

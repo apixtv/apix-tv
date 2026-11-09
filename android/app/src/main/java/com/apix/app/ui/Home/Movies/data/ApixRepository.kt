@@ -187,7 +187,13 @@ class ApixRepository(private val context: Context) {
 
         val cachedAt = prefs.getLong(KEY_CACHED_AT, 0L)
         val cachedJson = prefs.getString(KEY_CATALOG, null)
-        val fresh = !forceRefresh &&
+        val calNow = java.util.Calendar.getInstance()
+        val calCached = java.util.Calendar.getInstance().apply { timeInMillis = cachedAt }
+        val isNewDay = cachedAt <= 0L ||
+            calNow.get(java.util.Calendar.DAY_OF_YEAR) != calCached.get(java.util.Calendar.DAY_OF_YEAR) ||
+            calNow.get(java.util.Calendar.YEAR) != calCached.get(java.util.Calendar.YEAR)
+
+        val fresh = !forceRefresh && !isNewDay &&
             cachedJson != null &&
             System.currentTimeMillis() - cachedAt < CACHE_TTL_MS
 
@@ -204,15 +210,29 @@ class ApixRepository(private val context: Context) {
             ?: ApixCatalog(workerUrl = workerUrl)
         if (!gateway.config().enabled) return ApixCatalog(workerUrl = workerUrl)
         val token = tmdbToken(catalog.tmdbToken)
-        if ((!catalog.sections.any { it.items.isNotEmpty() } || catalog.categorySections().isEmpty()) && gateway.config().timpdEnabled) {
-            onProgress(0.65f, "جلب المحتوى من TIMPD")
-            val fetched = runCatching { fetchTmdbSections(token, page = 1) }.getOrDefault(emptyList())
+        val shouldFetchSections = (!catalog.sections.any { it.items.isNotEmpty() } ||
+            catalog.categorySections().isEmpty() || isNewDay || forceRefresh) && gateway.config().timpdEnabled
+        if (shouldFetchSections) {
+            onProgress(0.65f, "جلب وتحديث المحتوى اليومي")
+            val daySeed = calNow.get(java.util.Calendar.DAY_OF_YEAR)
+            val dynamicPage = (daySeed % 3) + 1
+            val fetched = runCatching { fetchTmdbSections(token, page = dynamicPage) }.getOrDefault(emptyList())
             if (fetched.isNotEmpty()) {
+                val trendingMovies = runCatching {
+                    val res = tmdbCall(token, "/3/trending/movie/day")?.optJSONArray("results")
+                    mapTmdb(res, ApixKind.MOVIE, "trend_m").filter { it.backdropUrl.isNotBlank() }
+                }.getOrDefault(emptyList())
+                val trendingTv = runCatching {
+                    val res = tmdbCall(token, "/3/trending/tv/day")?.optJSONArray("results")
+                    mapTmdb(res, ApixKind.SERIES, "trend_tv").filter { it.backdropUrl.isNotBlank() }
+                }.getOrDefault(emptyList())
+                val hotItems = (trendingMovies + trendingTv).distinctBy { it.id }
+                val newFeatured = (hotItems.take(8).map { it.id } + fetched.flatMap { it.items }.take(6).map { it.id }).distinct().take(8)
+
                 catalog = catalog.copy(
                     sections = fetched,
                     studios = if (catalog.studios.isEmpty() || catalog.studios.all { it.id == "tmdb" }) GLOBAL_STUDIOS else catalog.studios,
-                    featuredIds = if (catalog.featuredIds.isEmpty())
-                        fetched.flatMap { it.items }.take(6).map { it.id } else catalog.featuredIds,
+                    featuredIds = if (newFeatured.isNotEmpty()) newFeatured else catalog.featuredIds,
                     tmdbToken = token,
                     hasTmdb = true,
                 )
@@ -506,11 +526,18 @@ class ApixRepository(private val context: Context) {
             .mapNotNull { seasonsArr.optJSONObject(it)?.optInt("season_number", -1) }
             .filter { it >= 0 }
             .sorted()
-            .take(12)
 
         return numbers.mapNotNull { n ->
             val s = tmdbCall(token, "/3/tv/$id/season/$n") ?: return@mapNotNull null
             val eps = s.optJSONArray("episodes").orEmpty().objList { e ->
+                val airDate = e.optString("air_date")
+                val isLocked = if (airDate.isNotBlank()) {
+                    runCatching {
+                        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                        val parsed = sdf.parse(airDate)
+                        parsed != null && parsed.after(java.util.Date())
+                    }.getOrDefault(false)
+                } else false
                 ApixEpisode(
                     id = "${item.id}_s${n}e${e.optInt("episode_number")}",
                     number = e.optInt("episode_number", 1),
@@ -520,6 +547,8 @@ class ApixRepository(private val context: Context) {
                     overview = e.optString("overview"),
                     stillUrl = e.optString("still_path").takeIf { it.isNotBlank() && it != "null" }
                         ?.let { "https://image.tmdb.org/t/p/w300$it" }.orEmpty(),
+                    airDate = airDate,
+                    isLocked = isLocked,
                 )
             }
             if (eps.isEmpty()) null
@@ -615,13 +644,27 @@ class ApixRepository(private val context: Context) {
             Log.w(TAG, "Subtitle lookup skipped: no IMDb id for title='${item.title}', TMDB=$tmdb, kind=${item.kind}")
             return emptyList()
         }
-        Log.i(TAG, "Searching Vidy subtitles: title='${item.title}', imdb=$imdb, season=$season, episode=$episode")
-        return VidySubtitleExtractor.resolve(
-            imdb,
-            if (item.kind == ApixKind.MOVIE) null else (season ?: 1),
-            if (item.kind == ApixKind.MOVIE) null else (episode ?: 1),
-            maxPerLanguage = 2_000
-        )
+        val sNum = if (item.kind == ApixKind.MOVIE) null else (season ?: 1)
+        val eNum = if (item.kind == ApixKind.MOVIE) null else (episode ?: 1)
+        Log.i(TAG, "Searching Vidy + Stremio subtitles: title='${item.title}', imdb=$imdb, season=$sNum, episode=$eNum")
+        return kotlinx.coroutines.coroutineScope {
+            val vidyJob = async {
+                runCatching {
+                    VidySubtitleExtractor.resolve(imdb, sNum, eNum, maxPerLanguage = 20)
+                }.getOrDefault(emptyList())
+            }
+            val stremioJob = async {
+                runCatching {
+                    StremioSubtitleExtractor.resolve(imdb, sNum, eNum, maxPerLanguage = 20)
+                }.getOrDefault(emptyList())
+            }
+            val list1 = vidyJob.await()
+            val list2 = stremioJob.await()
+            val combined = (list1 + list2).distinctBy { it.url }
+                .sortedByDescending { if (ApixLinkPolicy.isArabic(it)) 1 else 0 }
+            Log.i(TAG, "Combined subtitles for $imdb: total=${combined.size} (Vidy=${list1.size}, Stremio=${list2.size})")
+            combined
+        }
     }
 
     suspend fun resolvePlayback(item: ApixItem, season: Int? = null, episode: Int? = null,
@@ -722,6 +765,8 @@ class ApixRepository(private val context: Context) {
                         overview = ep.optString("overview"),
                         stillUrl = ep.optString("stillUrl"),
                         playbackUrl = ep.optString("playbackUrl"),
+                        airDate = ep.optString("airDate"),
+                        isLocked = ep.optBoolean("isLocked", false),
                     )
                 },
             )
@@ -798,6 +843,7 @@ class ApixRepository(private val context: Context) {
                                 put("title", e.title); put("duration", e.duration)
                                 put("overview", e.overview); put("stillUrl", e.stillUrl)
                                 put("playbackUrl", e.playbackUrl)
+                                put("airDate", e.airDate); put("isLocked", e.isLocked)
                             })
                         }
                     })

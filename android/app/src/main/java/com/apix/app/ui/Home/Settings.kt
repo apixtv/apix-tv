@@ -39,21 +39,49 @@ fun SettingsScreen(onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
         TextButton(onClick = onBack) { Text("رجوع") }
         Text("الإعدادات", style = MaterialTheme.typography.headlineMedium)
+        var showNotificationsDialog by remember { mutableStateOf(false) }
+        var showProfileDialog by remember { mutableStateOf(false) }
+
         Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("حساب VIP / كود التفعيل", color = Gold, style = MaterialTheme.typography.titleLarge)
                 Text(code.ifBlank { "لا يوجد كود تفعيل" })
                 Text(if (checked && active) "مفعل" else if (checked) "غير مفعل" else "الحالة غير مؤكدة", color = if (active) Gold else MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (count >= 0 && max > 0) "$count من $max أجهزة" else "عدد الأجهزة غير متاح")
-                Button(onClick = {
-                    prefs.edit().clear().commit()
-                    com.apix.app.vip.VipCache(context).clear()
-                    com.apix.app.security.Enforcement.wipeChannelCache(context)
-                    context.startActivity(Intent(context, GateActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-                    (context as? Activity)?.finish()
-                }) { Text("تغيير الكود / تسجيل الخروج") }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = { showProfileDialog = true }) { Text("معلومات الجهاز") }
+                    Button(onClick = { showNotificationsDialog = true }) { Text("الإشعارات الذكية") }
+                }
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    onClick = {
+                        prefs.edit().clear().commit()
+                        com.apix.app.vip.VipCache(context).clear()
+                        com.apix.app.security.Enforcement.wipeChannelCache(context)
+                        context.startActivity(Intent(context, GateActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                        (context as? Activity)?.finish()
+                    }
+                ) { Text("تغيير الكود / تسجيل الخروج") }
             }
+        }
+
+        if (showProfileDialog) {
+            ProfileDialog(onDismiss = { showProfileDialog = false })
+        }
+        if (showNotificationsDialog) {
+            SmartNotificationsDialog(
+                onDismiss = { showNotificationsDialog = false },
+                onOpenItem = { targetItemId ->
+                    runCatching {
+                        context.startActivity(
+                            Intent(context, com.apix.app.ui.Home.Movies.ApixLauncherActivity::class.java).apply {
+                                putExtra("open_item_id", targetItemId)
+                            }
+                        )
+                    }
+                }
+            )
         }
     }
 }

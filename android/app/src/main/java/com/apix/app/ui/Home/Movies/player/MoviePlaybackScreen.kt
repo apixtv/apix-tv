@@ -123,8 +123,14 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
     val tracks = root.optJSONArray("subtitleTracks")
     val subtitles = (0 until (tracks?.length() ?: 0)).mapNotNull { i ->
         tracks?.optJSONObject(i)?.let {
-            SubtitleTrack(it.optString("url"), it.optString("language", "und"), it.optString("name"), it.optString("mimeType"), headers(it.optJSONObject("headers")))
+            val u = it.optString("url")
+            if (u.isBlank()) null
+            else SubtitleTrack(u, it.optString("language", "und"), it.optString("name"), it.optString("mimeType"), headers(it.optJSONObject("headers")))
         }
+    }
+    val autoSubUrl = root.optString("subtitleUrl").ifBlank {
+        subtitles.firstOrNull { it.language.lowercase().startsWith("ar") }?.url
+            ?: subtitles.firstOrNull()?.url.orEmpty()
     }
 
     val rootUrl = root.optString("url").ifBlank { fallbacks.firstOrNull()?.url.orEmpty() }
@@ -136,6 +142,7 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
         customHeaders = common,
         drm = root.optJSONObject("drm")?.let { PlayerDrm(it.optString("licenseUrl"), it.optString("scheme"), it.optString("keyId"), it.optString("key")) },
         fallbackServers = fallbacks,
+        subtitleUrl = autoSubUrl.ifBlank { null },
         subtitles = subtitles,
         videoQualities = defaultQualityTracks,
         startPositionMs = root.optLong("startPositionMs"),

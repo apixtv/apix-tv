@@ -174,11 +174,15 @@ public class GateActivity extends AppCompatActivity {
                             : "تم التحقق بنجاح";
                         android.widget.Toast.makeText(this, welcomeMsg, android.widget.Toast.LENGTH_LONG).show();
 
+                        String expiresAt = result.optString("expires_at", "");
+                        String telegramUrl = result.optString("telegram", "https://t.me/apix_tv");
                         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
                         sp.edit()
                             .putBoolean(KEY_BYPASS_OK, true)
                             .putString(KEY_BYPASS_CODE, code)
                             .putString("vip_username", username)
+                            .putString("vip_expires_at", expiresAt)
+                            .putString("vip_telegram", telegramUrl)
                             .putInt("vip_device_count", result.has("device_count") ? count : -1)
                             .putInt("vip_max_devices", result.has("max_devices") ? max : -1)
                             .putLong("bypass_at", System.currentTimeMillis())

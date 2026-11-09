@@ -114,6 +114,19 @@ class ComposeActivity : ComponentActivity() {
             setContent { APiXTheme { com.apix.app.ui.Home.Movies.player.MoviePlaybackScreen(initialJson = incomingStream.value ?: intent.getStringExtra("streamConfig")) { finish() } } }
             return
         }
+        if (!intent.getBooleanExtra("moviePlayback", false)) {
+            val isAuthorized = GateActivity.isBypassed(this) || com.apix.app.iptv.IptvAccount.isActive(this)
+            if (!isAuthorized) {
+                com.apix.app.security.Enforcement.wipeChannelCache(this)
+                android.widget.Toast.makeText(this, "يرجى إدخال كود التفعيل للوصول إلى قنوات البث المباشر", android.widget.Toast.LENGTH_LONG).show()
+                val gateIntent = Intent(this, GateActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                }
+                startActivity(gateIntent)
+                finish()
+                return
+            }
+        }
         SupabaseRepository.init(application)
         WindowCompat.setDecorFitsSystemWindows(window, true)
 

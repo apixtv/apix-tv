@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -126,7 +127,7 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 ApixActionButton(text = "شاهد الآن", icon = Icons.Default.PlayArrow, onClick = onPlay)
                 ApixActionButton(
-                    text = if (favorite) "في المفضلة" else "أضف للمفضلة",
+                    text = if (favorite) "في المفضلة" else "المفضلة",
                     icon = if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     onClick = onFav,
                     highlighted = favorite,
@@ -474,11 +475,20 @@ fun LoadMoreButton(loading: Boolean, onClick: () -> Unit, modifier: Modifier = M
 /** A single episode row with a thumbnail and a play button. */
 @Composable
 fun EpisodeRow(episode: ApixEpisode, onPlay: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (focused) 1.02f else 1f, label = "ep_scale")
     val border by animateColorAsState(if (focused) ApixGold else Color(0xFF262626), label = "ep_border")
     val borderWidth = if (focused) 2.5.dp else 1.dp
+    val rowClick: () -> Unit = {
+        if (episode.isLocked) {
+            val dateMsg = if (episode.airDate.isNotBlank()) "موعد النزول: ${episode.airDate}" else "قريباً"
+            android.widget.Toast.makeText(context, "الحلقة لم تنزل بعد ($dateMsg)", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            onPlay()
+        }
+    }
     Row(
         modifier = modifier
             .scale(scale)
@@ -487,7 +497,7 @@ fun EpisodeRow(episode: ApixEpisode, onPlay: () -> Unit, modifier: Modifier = Mo
             .clip(RoundedCornerShape(16.dp))
             .border(borderWidth, border, RoundedCornerShape(16.dp))
             .background(ApixSurface2)
-            .clickable(interactionSource = interaction, indication = null, onClick = onPlay)
+            .clickable(interactionSource = interaction, indication = null, onClick = rowClick)
             .focusable(interactionSource = interaction)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -505,15 +515,36 @@ fun EpisodeRow(episode: ApixEpisode, onPlay: () -> Unit, modifier: Modifier = Mo
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            Icon(Icons.Default.PlayArrow, null, tint = ApixGold)
+            if (episode.isLocked) {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(Color(0x99000000)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = "مقفلة", tint = ApixGold, modifier = Modifier.size(24.dp))
+                }
+            } else {
+                Icon(Icons.Default.PlayArrow, null, tint = ApixGold)
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                "${episode.number}. ${episode.title}",
-                color = Color.White, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${episode.number}. ${episode.title}",
+                    color = Color.White, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (episode.isLocked) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (episode.airDate.isNotBlank()) "تنزل بتاريخ ${episode.airDate}" else "قريباً",
+                        color = ApixGold,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
             if (episode.overview.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(episode.overview, color = ApixGray, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -26,6 +26,13 @@ object SupabaseRepository {
 
     fun observeCategories(): Flow<List<Category>> = flow {
         val ctx = appContext ?: throw IllegalStateException("Repository not initialized")
+        val isAuthorized = com.apix.app.GateActivity.isBypassed(ctx) || com.apix.app.iptv.IptvAccount.isActive(ctx)
+        if (!isAuthorized) {
+            Log.w(TAG, "Access denied: Gate code not active. Wiping channel cache immediately.")
+            com.apix.app.security.Enforcement.wipeChannelCache(ctx)
+            emit(emptyList())
+            return@flow
+        }
         // IPTV mode: same original UI, data comes from the Xtream account.
         if (com.apix.app.iptv.IptvManager.isActive(ctx)) {
             emit(runCatching { com.apix.app.iptv.IptvManager.load(ctx)?.categories }.getOrNull() ?: emptyList())
