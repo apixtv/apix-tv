@@ -206,7 +206,7 @@ internal class ProviderHttpSession(private val budget: ProviderBudget = Provider
     private fun String.toHttpUrlOrNullSafe(): HttpUrl? = runCatching {
         val uri = java.net.URI(this)
         if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank() || uri.userInfo != null) return null
-        okhttp3.HttpUrl.get(this)
+        HttpUrl.Companion.get(this)
     }.getOrNull()
 
     private fun String.toRequestBodySafe(type: okhttp3.MediaType?): RequestBody =
