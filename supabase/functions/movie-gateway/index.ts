@@ -1,6 +1,27 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-device-id" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
+// Public-safe subtitle engine settings: only switches, HTTPS root Worker URLs, languages, limits.
+const safeSubtitleEngines = (raw: any) => {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const urls: string[] = [];
+  for (const u of Array.isArray(r.worker?.urls) ? r.worker.urls : []) {
+    try {
+      const x = new URL(String(u).trim());
+      if (x.protocol !== "https:" || x.username || x.password || x.search || x.hash) continue;
+      const v = `${x.origin}${x.pathname.replace(/\/+$/, "")}`;
+      if (!urls.includes(v)) urls.push(v);
+    } catch { /* skip */ }
+  }
+  const langs = (Array.isArray(r.requiredLanguages) ? r.requiredLanguages : []).map((l: unknown) => String(l).trim().toLowerCase()).filter((l: string) => /^[a-z]{2,3}$/.test(l));
+  const max = Number(r.maxPerLanguage);
+  return {
+    internal: { enabled: r.internal?.enabled !== false },
+    worker: { enabled: r.worker?.enabled === true, urls: urls.slice(0, 5) },
+    requiredLanguages: langs.length ? [...new Set(langs)] : ["ar", "en"],
+    maxPerLanguage: Number.isFinite(max) && max >= 1 ? Math.min(Math.floor(max), 40) : 20,
+  };
+};
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return reply({});
   if (req.method !== "POST") return reply({ error: "method" }, 405);
@@ -41,7 +62,7 @@ Deno.serve(async req => {
     const config = configRow?.value || {};
     if (body.action === "config") return reply({ config: { enabled: config.enabled !== false, timpdEnabled: config.timpdEnabled !== false,
       vidyEnabled: config.vidyEnabled !== false,
-      vixsrcEnabled: config.vixsrcEnabled !== false, playerType: config.playerType || config.player_type || "engine1", timpdKeys: [], providers: config.providers || [] } });
+      vixsrcEnabled: config.vixsrcEnabled !== false, playerType: config.playerType || config.player_type || "engine1", timpdKeys: [], providers: config.providers || [], subtitleEngines: safeSubtitleEngines(config.subtitleEngines) } });
     if (body.action === "metadata") {
       if (config.enabled === false || config.timpdEnabled === false) return reply({ error: "disabled" }, 403);
       const path = typeof body.path === "string" ? body.path : "";

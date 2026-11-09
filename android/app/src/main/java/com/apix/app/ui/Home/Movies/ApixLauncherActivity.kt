@@ -132,7 +132,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         return true
     }
 
-    fun startPlayback(item: ApixItem, season: Int?, episode: Int?) {
+    fun startPlayback(item: ApixItem, season: Int?, episode: Int?, inPlayer: Boolean = false) {
         requestGeneration++
         val generation = requestGeneration
         resolveJob?.cancel()
@@ -151,7 +151,24 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         }
         val progressKey = "${item.id}_s${season ?: 0}_e${episode ?: 0}"
         ApixUnifiedPlayback.onCancel = { requestGeneration++; resolveJob?.cancel() }
-        val playerOpened = ApixUnifiedPlayback.launchWaiting(context, label, progressKey)
+        if (item.kind != ApixKind.MOVIE && season != null && episode != null && item.seasons.isNotEmpty()) {
+            com.apix.app.ui.screens.EpisodeNavigator.set(
+                com.apix.app.ui.screens.EpisodeNavState(
+                    seasons = item.seasons.map { s ->
+                        com.apix.app.ui.screens.NavSeason(s.number, s.title,
+                            s.episodes.map { com.apix.app.ui.screens.NavEpisode(it.number, it.title, it.isLocked) })
+                    },
+                    season = season,
+                    episode = episode,
+                    onPlay = { se, ep -> startPlayback(item, se, ep, inPlayer = true) },
+                )
+            )
+        } else {
+            com.apix.app.ui.screens.EpisodeNavigator.clear()
+        }
+        val playerOpened = if (inPlayer) {
+            ApixUnifiedPlayback.switchWaiting(label, progressKey); true
+        } else ApixUnifiedPlayback.launchWaiting(context, label, progressKey)
         if (!playerOpened) {
             resolving = false
             Toast.makeText(context, "تعذر فتح مشغل الفيديو", Toast.LENGTH_LONG).show()

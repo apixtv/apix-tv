@@ -315,7 +315,7 @@ class ApixRepository(private val context: Context) {
         val t = tmdbToken(token)
         if (!gateway.config().timpdEnabled) return emptyList()
         val path = when (studioId.lowercase()) {
-            "netflix" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=17846&sort_by=popularity.desc&vote_count.gte=10" else "/3/discover/tv?with_networks=213&sort_by=popularity.desc&vote_count.gte=10"
+            "netflix" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=178464&sort_by=popularity.desc" else "/3/discover/tv?with_networks=213&sort_by=popularity.desc&vote_count.gte=10"
             "prime" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=20580&sort_by=popularity.desc&vote_count.gte=10" else "/3/discover/tv?with_networks=1024&sort_by=popularity.desc&vote_count.gte=10"
             "disney" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=2&sort_by=popularity.desc&vote_count.gte=10" else "/3/discover/tv?with_networks=2739&sort_by=popularity.desc&vote_count.gte=10"
             "hbo" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=3268&sort_by=popularity.desc&vote_count.gte=10" else "/3/discover/tv?with_networks=49&sort_by=popularity.desc&vote_count.gte=10"
@@ -644,27 +644,31 @@ class ApixRepository(private val context: Context) {
             Log.w(TAG, "Subtitle lookup skipped: no IMDb id for title='${item.title}', TMDB=$tmdb, kind=${item.kind}")
             return emptyList()
         }
-        val sNum = if (item.kind == ApixKind.MOVIE) null else (season ?: 1)
-        val eNum = if (item.kind == ApixKind.MOVIE) null else (episode ?: 1)
-        Log.i(TAG, "Searching Vidy + Stremio subtitles: title='${item.title}', imdb=$imdb, season=$sNum, episode=$eNum")
-        return kotlinx.coroutines.coroutineScope {
-            val vidyJob = async {
-                runCatching {
-                    VidySubtitleExtractor.resolve(imdb, sNum, eNum, maxPerLanguage = 20)
-                }.getOrDefault(emptyList())
-            }
-            val stremioJob = async {
-                runCatching {
-                    StremioSubtitleExtractor.resolve(imdb, sNum, eNum, maxPerLanguage = 20)
-                }.getOrDefault(emptyList())
-            }
-            val list1 = vidyJob.await()
-            val list2 = stremioJob.await()
-            val combined = (list1 + list2).distinctBy { it.url }
-                .sortedByDescending { if (ApixLinkPolicy.isArabic(it)) 1 else 0 }
-            Log.i(TAG, "Combined subtitles for $imdb: total=${combined.size} (Vidy=${list1.size}, Stremio=${list2.size})")
-            combined
-        }
+        // Gson may leave nested objects null for partial/old panel JSON; normalize safely.
+        val rawSubs = (gateway.config().subtitleEngines as com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig?)
+            ?: com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig()
+        val rawWorker = (rawSubs.worker as com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig?)
+            ?: com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig()
+        val subtitleSettings = com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig(
+            internalEngine = (rawSubs.internalEngine as com.apix.app.ui.Home.Movies.engine.SubtitleInternalConfig?)
+                ?: com.apix.app.ui.Home.Movies.engine.SubtitleInternalConfig(),
+            worker = com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig(
+                enabled = rawWorker.enabled,
+                urls = (rawWorker.urls as List<String>?).orEmpty(),
+            ),
+            requiredLanguages = (rawSubs.requiredLanguages as List<String>?).orEmpty().ifEmpty { listOf("ar", "en") },
+            maxPerLanguage = rawSubs.maxPerLanguage.takeIf { it > 0 } ?: 20,
+        )
+        Log.i(TAG, "Resolving subtitles: imdb=$imdb, season=$season, episode=$episode, internal=${subtitleSettings.internalEngine.enabled}, worker=${subtitleSettings.worker.enabled}, workers=${subtitleSettings.worker.urls.size}")
+        return runCatching {
+            SubtitleProviderEngine.resolve(
+                settings = subtitleSettings,
+                imdbId = imdb,
+                isMovie = item.kind == ApixKind.MOVIE,
+                season = if (item.kind == ApixKind.MOVIE) null else (season ?: 1),
+                episode = if (item.kind == ApixKind.MOVIE) null else (episode ?: 1),
+            )
+        }.getOrElse { Log.w(TAG, "subtitle engine failed: ${it.message}"); emptyList() }
     }
 
     suspend fun resolvePlayback(item: ApixItem, season: Int? = null, episode: Int? = null,

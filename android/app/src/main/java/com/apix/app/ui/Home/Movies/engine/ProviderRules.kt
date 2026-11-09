@@ -12,6 +12,26 @@ data class MoviesConfig(
     @SerializedName("playerType") val playerType: String = "kt",
     @SerializedName("timpdKeys") val timpdKeys: List<String> = emptyList(),
     @SerializedName("providers") val providers: List<ProviderRule> = emptyList(),
+    /** Independent subtitle engines controlled by the same remote config. */
+    @SerializedName("subtitleEngines") val subtitleEngines: SubtitleEnginesConfig = SubtitleEnginesConfig(),
+)
+
+/** Subtitle-engine switches and fallback configuration delivered by the Control Panel. */
+data class SubtitleEnginesConfig(
+    @SerializedName("internal") val internalEngine: SubtitleInternalConfig = SubtitleInternalConfig(),
+    @SerializedName("worker") val worker: SubtitleWorkerConfig = SubtitleWorkerConfig(),
+    @SerializedName("requiredLanguages") val requiredLanguages: List<String> = listOf("ar", "en"),
+    @SerializedName("maxPerLanguage") val maxPerLanguage: Int = 20,
+)
+
+data class SubtitleInternalConfig(
+    @SerializedName("enabled") val enabled: Boolean = true,
+)
+
+data class SubtitleWorkerConfig(
+    @SerializedName("enabled") val enabled: Boolean = false,
+    /** Base URLs only; the app appends /v1/subtitles automatically. */
+    @SerializedName("urls") val urls: List<String> = emptyList(),
 )
 
 /** A declarative provider. Remote JSON describes data transformations; it never supplies code. */

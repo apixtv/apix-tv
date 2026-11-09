@@ -10,6 +10,8 @@ import { Switch } from '@/components/ui/switch';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Plus, Trash2, Save, Upload, Check, PlaySquare, Tv } from 'lucide-react';
 import { toast } from 'sonner';
+import SubtitleEnginesSection from './SubtitleEnginesSection';
+import { DEFAULT_SUBTITLE_ENGINES, normalizeSubtitleEngines, type SubtitleEnginesConfig } from '@/lib/subtitleEngines';
 
 interface MoviesConfig {
   enabled: boolean;
@@ -19,6 +21,7 @@ interface MoviesConfig {
   playerType: 'kt' | 'engine2';
   timpdKeys: string[];
   providers: MovieProvider[];
+  subtitleEngines: SubtitleEnginesConfig;
 }
 
 const EMPTY: MoviesConfig = {
@@ -28,7 +31,8 @@ const EMPTY: MoviesConfig = {
   vixsrcEnabled: true,
   playerType: 'kt',
   timpdKeys: [''],
-  providers: []
+  providers: [],
+  subtitleEngines: DEFAULT_SUBTITLE_ENGINES
 };
 
 export default function MoviesManager() {
@@ -55,7 +59,8 @@ export default function MoviesManager() {
           vixsrcEnabled: value.vixsrcEnabled !== false,
           playerType: value.playerType === 'engine2' ? 'engine2' : 'kt',
           timpdKeys: value.timpdKeys?.length ? value.timpdKeys : [''],
-          providers
+          providers,
+          subtitleEngines: normalizeSubtitleEngines((value as Record<string, unknown>).subtitleEngines)
         });
         setText(JSON.stringify(providers, null, 2));
       } catch (e) {
@@ -87,6 +92,7 @@ export default function MoviesManager() {
           value: {
             ...config,
             providers,
+            subtitleEngines: normalizeSubtitleEngines(config.subtitleEngines),
             timpdKeys: config.timpdKeys.map(k => k.trim()).filter(Boolean)
           },
           description: 'Universal JSON movie providers and player configuration'
@@ -173,6 +179,11 @@ export default function MoviesManager() {
           </div>
         </RadioGroup>
       </section>
+
+      <SubtitleEnginesSection
+        value={config.subtitleEngines}
+        onChange={subtitleEngines => setConfig(c => ({ ...c, subtitleEngines }))}
+      />
 
       <section className="space-y-3 border-b border-border pb-5">
         <div className="flex items-center justify-between">

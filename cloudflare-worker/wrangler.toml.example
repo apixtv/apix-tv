@@ -1,0 +1,7 @@
+name = "apix-subtitle-worker"
+main = "index.js"
+compatibility_date = "2026-11-09"
+
+# Optional secret. Set with:
+# npx wrangler secret put SUBDL_STREMIO_MANIFEST_URL
+# Do NOT put the private SubDL manifest or API key in this file.

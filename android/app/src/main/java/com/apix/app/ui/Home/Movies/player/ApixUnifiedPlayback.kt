@@ -148,11 +148,13 @@ object ApixUnifiedPlayback {
     private fun subtitleLabel(sub: SubtitleData): String {
         val code = sub.languageCode.orEmpty().substringBefore('-').lowercase(Locale.ROOT)
         val raw = sub.originalName.lowercase(Locale.ROOT)
-        return when {
+        val base = when {
             code == "ar" || code == "ara" || raw.contains("عرب") || raw.contains("arab") -> "عربي"
             code == "en" || code == "eng" || raw.contains("english") -> "انكليزي"
-            else -> "ترجمة إضافية"
+            else -> sub.originalName.takeIf { it.isNotBlank() } ?: "ترجمة إضافية"
         }
+        val suffix = sub.nameSuffix.trim()
+        return if (suffix.isBlank()) base else "$base $suffix"
     }
 
     private fun subtitleMime(sub: SubtitleData): String {
@@ -264,6 +266,12 @@ object ApixUnifiedPlayback {
                 .putExtra("streamConfig", json).putExtra("moviePlayback", true))
             true
         }.getOrDefault(false)
+    }
+    /** Switch to another episode inside the already-open player (no new screen). */
+    fun switchWaiting(title: String, progressKey: String?) {
+        activeKey = progressKey
+        updates.value = JSONObject().put("title", title).put("actionType", "native")
+            .put("isVod", true).put("waitingForSources", true).put("progressKey", progressKey).toString()
     }
     fun closeWaiting(context: Context): Boolean {
         updates.value = JSONObject().put("sourceError", "لم يتم العثور على مصدر مشاهدة متاح").toString()

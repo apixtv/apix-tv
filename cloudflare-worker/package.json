@@ -1,0 +1,9 @@
+{
+  "name": "apix-subtitle-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check index.js",
+    "test": "node test-worker.mjs"
+  }
+}

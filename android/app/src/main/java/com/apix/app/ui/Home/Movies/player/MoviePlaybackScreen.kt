@@ -18,12 +18,19 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
     val update by ApixUnifiedPlayback.streamUpdates.collectAsState()
     var config by remember { mutableStateOf<PlayerConfig?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var currentKey by remember { mutableStateOf<String?>(null) }
     BackHandler { onBack() }
-    DisposableEffect(Unit) { onDispose { ApixUnifiedPlayback.cancel() } }
+    DisposableEffect(Unit) { onDispose { ApixUnifiedPlayback.cancel(); com.apix.app.ui.screens.EpisodeNavigator.clear() } }
     LaunchedEffect(update, initialJson) {
         val payload = update ?: initialJson ?: return@LaunchedEffect
         runCatching {
             val root = JSONObject(payload)
+            val key = root.optString("progressKey").takeIf { it.isNotBlank() && it != "null" }
+            if (key != null && key != currentKey) {
+                // A different episode was requested from inside the player: start fresh.
+                if (currentKey != null) config = null
+                currentKey = key
+            }
             when {
                 root.has("sourceError") -> error = root.optString("sourceError")
                 root.optBoolean("waitingForSources") -> Unit
@@ -39,7 +46,7 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
     }
     val active = config
     if (active != null) {
-        PlayerScreen(config = active, onBack = onBack)
+        key(currentKey) { PlayerScreen(config = active, onBack = onBack) }
     } else {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {

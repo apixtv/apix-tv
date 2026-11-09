@@ -362,6 +362,9 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     var showChannelsDrawer by remember { mutableStateOf(false) }
+    val episodeNav by EpisodeNavigator.state.collectAsState()
+    var showEpisodesDrawer by remember { mutableStateOf(false) }
+    var playbackEnded by remember(config.url) { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
 
     var subtitleAppearance by remember { mutableStateOf(com.apix.app.player.subtitles.SubtitleAppearance.load(context)) }
@@ -945,6 +948,7 @@ fun PlayerScreen(
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
                 playerReady = state == Player.STATE_READY
+                playbackEnded = state == Player.STATE_ENDED
                 if (state == Player.STATE_READY) {
                     errorMessage = null
                 }
@@ -1325,6 +1329,10 @@ fun PlayerScreen(
                                     PlayerControlButton(icon = Icons.Default.Tv, contentDescription = "Channels", size = 32) { showChannelsDrawer = true }
                                 }
 
+                                if (episodeNav != null) {
+                                    PlayerControlButton(icon = Icons.Default.Tv, contentDescription = "Episodes", size = 32) { showEpisodesDrawer = true }
+                                }
+
                                 if (!config.subtitles.isNullOrEmpty() || !config.subtitleUrl.isNullOrEmpty() || hasEmbeddedSubtitles) {
                                     PlayerControlButton(icon = Icons.Default.ClosedCaption, contentDescription = "Subtitles", size = 32) { showSubtitleDialog = true }
                                 }
@@ -1344,6 +1352,28 @@ fun PlayerScreen(
                         }
                     }
                 }
+            }
+
+            val navState = episodeNav
+            if (showEpisodesDrawer && navState != null) {
+                EpisodesDrawer(
+                    state = navState,
+                    onSelect = { se, ep ->
+                        showEpisodesDrawer = false
+                        if (se != navState.season || ep != navState.episode) navState.onPlay(se, ep)
+                    },
+                    onDismiss = { showEpisodesDrawer = false }
+                )
+            }
+            val nextEp = navState?.next()
+            if (playbackEnded && navState != null && nextEp != null) {
+                LaunchedEffect(Unit) { showControls = false; showEpisodesDrawer = false }
+                NextEpisodeOverlay(
+                    nextSeason = nextEp.first,
+                    nextEpisode = nextEp.second,
+                    onPlayNow = { playbackEnded = false; navState.onPlay(nextEp.first, nextEp.second) },
+                    onBackToSeries = onBack,
+                )
             }
 
             if (showChannelsDrawer && !config.packageChannels.isNullOrEmpty()) {
