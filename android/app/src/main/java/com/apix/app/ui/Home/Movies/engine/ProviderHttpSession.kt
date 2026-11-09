@@ -7,6 +7,7 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.FormBody
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -206,7 +207,7 @@ internal class ProviderHttpSession(private val budget: ProviderBudget = Provider
     private fun String.toHttpUrlOrNullSafe(): HttpUrl? = runCatching {
         val uri = java.net.URI(this)
         if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank() || uri.userInfo != null) return null
-        HttpUrl.Companion.get(this)
+        this.toHttpUrlOrNull()
     }.getOrNull()
 
     private fun String.toRequestBodySafe(type: okhttp3.MediaType?): RequestBody =
