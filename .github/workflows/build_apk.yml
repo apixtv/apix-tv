@@ -116,7 +116,7 @@ jobs:
               "-Pandroid.injected.signing.key.password=$KEY_PASSWORD" \
             )
           fi
-          ./gradlew --no-daemon assembleDebug --stacktrace --console=plain "${SIGN_ARGS[@]}" 2>&1 | tee -a build.log
+          ./gradlew --no-daemon :app:testDebugUnitTest assembleDebug --stacktrace --console=plain "${SIGN_ARGS[@]}" 2>&1 | tee -a build.log
           echo "=== DEBUG BUILD COMPLETED (signed with release keystore when provided) ==="
 
       - name: Show errors on failure

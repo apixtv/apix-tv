@@ -254,11 +254,11 @@ class ApixRepository(private val context: Context) {
     }
 
     /** Fetches the next TIMPD page for one kind (the "المزيد" button). */
-    suspend fun loadMore(sectionId: String, page: Int, catalog: ApixCatalog): List<ApixItem> {
+    suspend fun loadMore(sectionId: String, page: Int, catalog: ApixCatalog, sort: ApixSort = ApixSort.POPULAR): List<ApixItem> {
         val token = tmdbToken(catalog.tmdbToken)
         if (!gateway.config().timpdEnabled) return emptyList()
         val category = ApixSectionCategory.fromKey(sectionId) ?: return emptyList()
-        return runCatching { fetchTmdbSection(token, category, page) }.getOrDefault(emptyList())
+        return fetchTmdbSection(token, category, page, sort)
     }
 
     /** Persists a catalog snapshot (used after "load more" / episode enrichment). */
@@ -311,7 +311,7 @@ class ApixRepository(private val context: Context) {
         return list
     }
 
-    suspend fun fetchStudioItems(studioId: String, kind: ApixKind, token: String = ""): List<ApixItem> {
+    suspend fun fetchStudioItems(studioId: String, kind: ApixKind, token: String = "", page: Int = 1, sort: ApixSort = ApixSort.POPULAR): List<ApixItem> {
         val t = tmdbToken(token)
         if (!gateway.config().timpdEnabled) return emptyList()
         val path = when (studioId.lowercase()) {
@@ -325,9 +325,9 @@ class ApixRepository(private val context: Context) {
             else -> if (kind == ApixKind.MOVIE) "/3/discover/movie?sort_by=popularity.desc&vote_count.gte=20" else "/3/discover/tv?sort_by=popularity.desc&vote_count.gte=20"
         }
         // tmdbCall applies one canonical language parameter to every request.
-        val json = tmdbCall(t, path) ?: return emptyList()
+        val json = tmdbCall(t, BrowseRules.orderedPath(path, sort, page)) ?: error("تعذر تحميل محتوى الشركة")
         val results = json.optJSONArray("results") ?: return emptyList()
-        return mapTmdb(results, kind, "studio_" + studioId.lowercase()).map { it.copy(studioId = studioId) }
+        return mapTmdb(results, kind, "studio_${studioId.lowercase()}_${kind.name.lowercase()}").map { it.copy(studioId = studioId) }
     }
 
     fun persist(catalog: ApixCatalog) {
@@ -398,7 +398,7 @@ class ApixRepository(private val context: Context) {
         }
     }
 
-    private fun fetchTmdbSection(token: String, category: ApixSectionCategory, page: Int): List<ApixItem> {
+    private fun fetchTmdbSection(token: String, category: ApixSectionCategory, page: Int, sort: ApixSort = ApixSort.POPULAR): List<ApixItem> {
         val path = when (category) {
             ApixSectionCategory.MOVIES_ARABIC -> "/3/discover/movie?with_original_language=ar&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.MOVIES_FOREIGN -> "/3/discover/movie?without_original_language=ar,ko&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
@@ -417,7 +417,8 @@ class ApixRepository(private val context: Context) {
             ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN -> ApixKind.SERIES
             ApixSectionCategory.ANIME_FOREIGN, ApixSectionCategory.ANIME_JAPANESE, ApixSectionCategory.ANIME_KOREAN -> ApixKind.ANIME
         }
-        return mapTmdb(tmdbCall(token, path)?.optJSONArray("results"), kind, category.key)
+        val json = tmdbCall(token, BrowseRules.orderedPath(path, sort, page)) ?: error("تعذر تحميل المحتوى")
+        return mapTmdb(json.optJSONArray("results"), kind, category.key)
     }
 
     private fun fetchTmdbKind(token: String, kind: ApixKind, page: Int): List<ApixItem> {

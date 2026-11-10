@@ -7,6 +7,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +33,7 @@ fun DetailScreen(
     onLoadEpisodes: (ApixItem) -> Unit,
     onFavorite: (String) -> Unit,
     onLoadItem: (String) -> Unit = {},
+    onNotifications: (ApixItem, Boolean) -> Unit = { _, _ -> },
 ) {
     val item = state.catalog.itemById(itemId)
         ?: state.searchResults.firstOrNull { it.id == itemId }
@@ -69,6 +73,17 @@ fun DetailScreen(
                             onPlay = { onPlay(item) },
                             onFav = { onFavorite(item.id) },
                         )
+                        if (item.kind != ApixKind.MOVIE && item.tmdbId > 0) {
+                            val enabled = item.tmdbId in state.followedSeries
+                            Spacer(Modifier.height(12.dp))
+                            ApixActionButton(
+                                text = if (enabled) "إيقاف إشعارات المسلسل" else "تفعيل إشعارات المسلسل",
+                                icon = if (enabled) Icons.Default.NotificationsOff else Icons.Default.Notifications,
+                                onClick = { onNotifications(item, !enabled) },
+                                highlighted = enabled,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             item {

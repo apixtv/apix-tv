@@ -146,5 +146,8 @@ data class ApixUiState(
     val searchPage: Int = 1,
     val searchDone: Boolean = false,
     val dynamicItems: List<ApixItem> = emptyList(),
+    val browsePages: Map<String, BrowsePage> = emptyMap(),
+    val sectionSorts: Map<String, ApixSort> = emptyMap(),
+    val followedSeries: Set<Int> = emptySet(),
 )
 

@@ -14,7 +14,11 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
     var state = androidx.compose.runtime.mutableStateOf(ApixUiState())
         private set
 
-    init { reload() }
+    init {
+        state.value = state.value.copy(followedSeries = com.apix.app.ui.Home.Movies.notifications.SeriesNotifications.followed(app))
+        com.apix.app.ui.Home.Movies.notifications.SeriesNotifications.schedule(app)
+        reload()
+    }
 
     fun reload(force: Boolean = false) {
         viewModelScope.launch {
@@ -105,32 +109,61 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    /** "المزيد" — appends the next TIMPD page to every section of [kind]. */
+    private val browseVersions = mutableMapOf<String, Int>()
+
+    fun ensureBrowse(key: String, sort: ApixSort = ApixSort.POPULAR) {
+        val old = state.value.browsePages[key]
+        if (old != null && old.sort == sort && (old.loading || old.page > 0)) return
+        fetchBrowse(key, sort, reset = true)
+    }
+
+    fun sortSections(kind: ApixKind, sectionId: String?, sort: ApixSort) {
+        val selectorKey = sectionId ?: kind.name
+        state.value = state.value.copy(sectionSorts = state.value.sectionSorts + (selectorKey to sort))
+        val keys = if (sectionId != null) listOf(sectionId) else state.value.catalog.categorySections(kind)
+            .filter { it.id != ApixSectionCategory.MOVIE_COLLECTIONS.key }.map { it.id }
+        keys.forEach { fetchBrowse(it, sort, reset = true) }
+    }
+
     fun loadMore(sectionId: String) {
-        if (state.value.loadingMore) return
-        val catalog = state.value.catalog
-        val next = (catalog.pages[sectionId] ?: 1) + 1
-        state.value = state.value.copy(loadingMore = true)
+        val old = state.value.browsePages[sectionId]
+        if (old?.loading == true || old?.exhausted == true) return
+        fetchBrowse(sectionId, old?.sort ?: ApixSort.POPULAR, reset = false)
+    }
+
+    private fun fetchBrowse(key: String, sort: ApixSort, reset: Boolean) {
+        val old = state.value.browsePages[key] ?: BrowsePage()
+        val next = if (reset) 1 else old.page.coerceAtLeast(1) + 1
+        val version = (browseVersions[key] ?: 0) + 1
+        browseVersions[key] = version
+        val pending = if (reset) BrowsePage(sort = sort, loading = true) else old.copy(loading = true, error = null)
+        state.value = state.value.copy(browsePages = state.value.browsePages + (key to pending))
         viewModelScope.launch {
-            val more = withContext(Dispatchers.IO) { repo.loadMore(sectionId, next, catalog) }
-            if (more.isEmpty()) {
-                state.value = state.value.copy(loadingMore = false)
-                return@launch
+            try {
+                val more = withContext(Dispatchers.IO) {
+                    if (key.startsWith("studio:")) {
+                        val parts = key.split(':')
+                        repo.fetchStudioItems(parts[1], ApixKind.valueOf(parts[2]), page = next, sort = sort)
+                    } else repo.loadMore(key, next, state.value.catalog, sort)
+                }
+                if (browseVersions[key] != version) return@launch
+                val current = state.value.browsePages[key] ?: pending
+                val items = BrowseRules.append(current.items, more) { it.id }
+                state.value = state.value.copy(browsePages = state.value.browsePages + (key to
+                    current.copy(items = items, page = next, loading = false, exhausted = more.isEmpty(), error = null)))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                if (browseVersions[key] == version) {
+                    val current = state.value.browsePages[key] ?: pending
+                    state.value = state.value.copy(browsePages = state.value.browsePages + (key to current.copy(loading = false, error = "تعذر التحميل؛ أعد المحاولة")))
+                }
             }
-            val existing = catalog.allItems().map { it.id }.toSet()
-            val fresh = more.filterNot { it.id in existing }
-            var appended = false
-            val sections = catalog.sections.map { sec ->
-                if (sec.id == sectionId) {
-                    appended = true
-                    sec.copy(items = sec.items + fresh)
-                } else sec
-            }.toMutableList()
-            if (!appended) { state.value = state.value.copy(loadingMore = false); return@launch }
-            val updated = catalog.copy(sections = sections, pages = catalog.pages + (sectionId to next))
-            withContext(Dispatchers.IO) { repo.persist(updated) }
-            state.value = state.value.copy(catalog = updated, loadingMore = false)
         }
+    }
+
+    fun setSeriesNotifications(item: ApixItem, enabled: Boolean) {
+        com.apix.app.ui.Home.Movies.notifications.SeriesNotifications.set(getApplication(), item, enabled)
+        state.value = state.value.copy(followedSeries = com.apix.app.ui.Home.Movies.notifications.SeriesNotifications.followed(getApplication()))
     }
 
     /** Fetches seasons/episodes for a series or anime the first time its detail page opens. */
@@ -211,6 +244,7 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         val item = state.value.catalog.itemById(id)
             ?: state.value.searchResults.firstOrNull { it.id == id }
             ?: state.value.favoriteItems.firstOrNull { it.id == id }
+            ?: state.value.dynamicItems.firstOrNull { it.id == id }
             ?: run {
                 val tmdb = id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
                 val kind = when {

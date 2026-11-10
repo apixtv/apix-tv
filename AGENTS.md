@@ -10,3 +10,6 @@
 - Playback initialization excludes discovered server/subtitle lists; metadata updates preserve the active source and subtitle, because discovery is not user selection.
 - Server switches adopt that provider's quality variants; discoveries refresh the active provider rather than resetting its quality menu.
 - Minimal favorite JSON is parsed into explicit Kotlin constructors and account-snapshot requests; Gson bypasses default fields and mutable credentials can cross accounts.
+
+- Browse pages live in the movie ViewModel, keyed by category or studio and content kind; versioned requests isolate ordering and pagination and preserve lists on detail navigation.
+- Series follows store typed TMDB IDs in account-partitioned preferences and use WorkManager with the existing metadata gateway; episode coordinates deduplicate alerts and the initial check establishes a baseline.

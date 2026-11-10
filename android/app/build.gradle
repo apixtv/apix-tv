@@ -160,6 +160,7 @@ kotlin {
 }
 
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
 
     // One Compose baseline for live TV and movie UI.

@@ -27,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import com.apix.app.ui.Home.Movies.data.*
@@ -47,6 +49,8 @@ fun SectionScreen(
     onOpenSection: (String) -> Unit = {},
     sectionId: String? = null,
     onRegisterItem: (ApixItem) -> Unit = {},
+    onEnsureBrowse: (String, ApixSort) -> Unit = { _, _ -> },
+    onSort: (ApixKind, String?, ApixSort) -> Unit = { _, _, _ -> },
 ) {
     // Retain scroll position across navigation
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
@@ -77,29 +81,55 @@ fun SectionScreen(
 
     // For studio view: 0 = Movies, 1 = Series
     var studioTab by rememberSaveable(studioId) { mutableIntStateOf(0) }
-    var studioItems by remember(studioId, studioTab) { mutableStateOf<List<ApixItem>>(emptyList()) }
-    var studioLoading by remember(studioId, studioTab) { mutableStateOf(isStudio) }
+    val studioKind = if (studioTab == 0) ApixKind.MOVIE else ApixKind.SERIES
+    val browseKey = if (studioId != null) BrowseRules.studioKey(studioId, studioKind) else sectionId
+    val selectorKey = sectionId ?: kind.name
+    val sort = if (isStudio) state.browsePages[browseKey]?.sort ?: ApixSort.POPULAR
+        else state.sectionSorts[selectorKey] ?: state.sectionSorts[kind.name] ?: ApixSort.POPULAR
+    val studioPage = state.browsePages[browseKey]
+    var sortExpanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(studioId, studioTab) {
-        if (studioId != null) {
-            studioLoading = true
-            val targetKind = if (studioTab == 0) ApixKind.MOVIE else ApixKind.SERIES
-            val items = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ApixRepository(context).fetchStudioItems(studioId, targetKind) } }.getOrDefault(emptyList())
-            studioItems = if (items.isNotEmpty()) items else {
-                val all = state.catalog.itemsOf(targetKind)
-                all.filter { it.studioId.equals(studioId, true) || it.tags.any { t -> t.contains(studioId, true) } }
-            }
-            studioLoading = false
+    LaunchedEffect(browseKey, sort) {
+        if (browseKey != null && !isCollectionDetail && browseKey != ApixSectionCategory.MOVIE_COLLECTIONS.key) {
+            onEnsureBrowse(browseKey, sort)
         }
     }
-
-    
+    var scrollSort by rememberSaveable { mutableStateOf(sort.name) }
+    var scrollStudioTab by rememberSaveable { mutableIntStateOf(studioTab) }
+    LaunchedEffect(sort, studioTab) {
+        if (scrollSort != sort.name || scrollStudioTab != studioTab) {
+            gridState.scrollToItem(0)
+            listState.scrollToItem(0)
+            scrollSort = sort.name
+            scrollStudioTab = studioTab
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         AppTopBar(
             title = studio?.name ?: collectionItem?.title ?: title,
             onBack = if (sectionId != null) onBack else null,
         )
+
+        if (!isCollectionDetail && sectionId != ApixSectionCategory.MOVIE_COLLECTIONS.key) {
+            // Absolute left placement even though the surrounding screen is RTL.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)) {
+                    Box {
+                        OutlinedButton(onClick = { sortExpanded = true }) { Text("نوع المحتوى: ${sort.label} ▾") }
+                        DropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
+                            ApixSort.entries.forEach { option ->
+                                DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                                    sortExpanded = false
+                                    if (isStudio && browseKey != null) onEnsureBrowse(browseKey, option)
+                                    else onSort(kind, sectionId, option)
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         if (isStudio && studio != null) {
             // Dedicated Studio Screen split into Movies and Series
@@ -129,15 +159,8 @@ fun SectionScreen(
                 }
             }
 
-            val displayItems = if (studioItems.isNotEmpty()) studioItems else {
-                val targetKind = if (studioTab == 0) ApixKind.MOVIE else ApixKind.SERIES
-                state.catalog.itemsOf(targetKind).filter {
-                    it.studioId.equals(studio.id, ignoreCase = true) ||
-                    it.tags.any { t -> t.contains(studio.id, ignoreCase = true) }
-                }
-            }
-
-            if (studioLoading) {
+            val displayItems = studioPage?.items.orEmpty()
+            if (studioPage == null || (studioPage.loading && displayItems.isEmpty())) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = ApixGold)
                 }
@@ -152,6 +175,18 @@ fun SectionScreen(
                 ) {
                     itemsIndexed(displayItems, key = { _, item -> item.id }) { _, item ->
                         PosterCard(item = item, onClick = { onRegisterItem(item); onOpenItem(item.id) })
+                    }
+                    if (!studioPage.exhausted) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                studioPage.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                LoadMoreButton(loading = studioPage.loading, onClick = {
+                                    if (browseKey != null) {
+                                        if (studioPage.page == 0) onEnsureBrowse(browseKey, sort) else onLoadMore(browseKey)
+                                    }
+                                })
+                            }
+                        }
                     }
                 }
             }
@@ -235,10 +270,9 @@ fun SectionScreen(
             }
 } else if (sectionId != null) {
             val isCollections = sectionId == ApixSectionCategory.MOVIE_COLLECTIONS.key
-            val sectionItems = state.catalog.sectionById(sectionId)?.items.orEmpty()
-            val loadedPages = (state.catalog.pages[sectionId] ?: 1).coerceAtLeast(1)
-            val visibleCount = loadedPages * 20
-            val visibleItems = sectionItems.take(visibleCount)
+            val page = state.browsePages[sectionId]
+            val visibleItems = if (isCollections) state.catalog.sectionById(sectionId)?.items.orEmpty()
+                else page?.items.orEmpty()
 
             if (isCollections) {
                 // Collections with wide banner and golden numbered circles
@@ -253,11 +287,6 @@ fun SectionScreen(
                     itemsIndexed(visibleItems, key = { _, item -> item.id }) { idx, item ->
                         CollectionCard(item = item, index = idx + 1, onClick = { onOpenSection("collection:${item.id.removePrefix("collection:")}") })
                     }
-                    if (visibleItems.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            LoadMoreButton(loading = state.loadingMore, onClick = { onLoadMore(sectionId) })
-                        }
-                    }
                 }
             } else {
                 LazyVerticalGrid(
@@ -271,15 +300,23 @@ fun SectionScreen(
                     itemsIndexed(visibleItems, key = { _, item -> item.id }) { _, item ->
                         PosterCard(item = item, onClick = { onRegisterItem(item); onOpenItem(item.id) })
                     }
-                    if (visibleItems.isNotEmpty()) {
+                    if (page?.exhausted != true) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            LoadMoreButton(loading = state.loadingMore, onClick = { onLoadMore(sectionId) })
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                page?.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                LoadMoreButton(loading = page == null || page.loading, onClick = {
+                                    if (page == null || page.page == 0) onEnsureBrowse(sectionId, sort) else onLoadMore(sectionId)
+                                })
+                            }
                         }
                     }
                 }
             }
         } else {
-            val rawSections = state.catalog.categorySections(kind).filter { it.items.isNotEmpty() }
+            val rawSections = state.catalog.categorySections(kind).map { section ->
+                val page = state.browsePages[section.id]
+                if (page != null && page.sort == sort) section.copy(items = page.items) else section
+            }
             val sections = if (kind == ApixKind.MOVIE) {
                 val preferredOrder = listOf(
                     ApixSectionCategory.MOVIES_FOREIGN.key,
@@ -331,7 +368,7 @@ fun SectionScreen(
                                         modifier = Modifier.focusProperties {
                                             if (nextMoreFocus != null) down = nextMoreFocus
                                         },
-                                        onClick = { onOpenItem(item.id) },
+                                        onClick = { onRegisterItem(item); onOpenItem(item.id) },
                                     )
                                 }
                             }
