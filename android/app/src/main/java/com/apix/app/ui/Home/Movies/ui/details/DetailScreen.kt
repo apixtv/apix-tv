@@ -70,10 +70,22 @@ fun DetailScreen(
                         HeroCard(
                             item = item,
                             favorite = state.favorites.contains(item.id),
-                            onPlay = { onPlay(item) },
+                            onPlay = { if (!item.isUnreleased()) onPlay(item) },
                             onFav = { onFavorite(item.id) },
+                            lockedUntil = if (item.isUnreleased())
+                                "${if (item.kind == ApixKind.MOVIE) "الفيلم" else "المسلسل"} سينزل بتاريخ ${ReleaseDates.display(item.releaseDate)}" else null,
                         )
-                        if (item.kind != ApixKind.MOVIE && item.tmdbId > 0) {
+                        if (item.isUnreleased() && item.tmdbId > 0) {
+                            val enabled = (if (item.kind == ApixKind.MOVIE) "movie:" else "tv:") + item.tmdbId in state.followedReleases
+                            Spacer(Modifier.height(12.dp))
+                            ApixActionButton(
+                                text = if (enabled) "إيقاف تنبيه النزول" else "نبّهني عند النزول",
+                                icon = if (enabled) Icons.Default.NotificationsOff else Icons.Default.Notifications,
+                                onClick = { onNotifications(item, !enabled) },
+                                highlighted = enabled,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else if (item.kind != ApixKind.MOVIE && item.tmdbId > 0) {
                             val enabled = item.tmdbId in state.followedSeries
                             Spacer(Modifier.height(12.dp))
                             ApixActionButton(

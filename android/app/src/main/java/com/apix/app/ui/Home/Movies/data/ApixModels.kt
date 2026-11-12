@@ -36,8 +36,10 @@ data class ApixCatalog(
     val tmdbToken: String = "",
     /** Last loaded TIMPD page per category/section id, used by the "المزيد" button. */
     val pages: Map<String, Int> = emptyMap(),
+    /** Titles releasing later this year ("سينزل قريباً"). Kept outside category sections. */
+    val upcoming: List<ApixItem> = emptyList(),
 ) {
-    fun allItems(): List<ApixItem> = sections.flatMap { it.items }
+    fun allItems(): List<ApixItem> = sections.flatMap { it.items } + upcoming
     fun itemById(id: String): ApixItem? = allItems().firstOrNull { it.id == id }
     fun featuredItems(): List<ApixItem> {
         val map = allItems().associateBy { it.id }
@@ -96,7 +98,19 @@ data class ApixItem(
     val originalLanguage: String = "",
     val imdbId: String = "",
     val aniListId: Int = 0,
-)
+    /** Full TIMPD release date (yyyy-MM-dd); a future date locks playback. */
+    val releaseDate: String = "",
+) {
+    fun isUnreleased(today: String = ReleaseDates.today()): Boolean = releaseDate.length >= 10 && releaseDate > today
+}
+
+object ReleaseDates {
+    fun today(): String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+    fun display(date: String): String = runCatching {
+        val d = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(date)!!
+        java.text.SimpleDateFormat("d MMMM yyyy", java.util.Locale("ar")).format(d)
+    }.getOrDefault(date)
+}
 
 @Immutable
 data class ApixSeason(
@@ -149,5 +163,6 @@ data class ApixUiState(
     val browsePages: Map<String, BrowsePage> = emptyMap(),
     val sectionSorts: Map<String, ApixSort> = emptyMap(),
     val followedSeries: Set<Int> = emptySet(),
+    val followedReleases: Set<String> = emptySet(),
 )
 

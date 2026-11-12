@@ -97,6 +97,19 @@ fun DashboardScreen(
             }
         }
         Spacer(Modifier.height(6.dp))
+        val upcoming = state.catalog.upcoming.filter { "upcoming" in it.tags && it.isUnreleased() }
+        if (upcoming.isNotEmpty()) {
+            SectionHeader("سينزل قريباً")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
+                items(upcoming) { item ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        PosterCard(item = item, onClick = { onOpen(ApixRoute.Detail(item.id)) })
+                        Text(ReleaseDates.display(item.releaseDate), color = ApixGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
         SectionHeader("سلاسل الأفلام", onMore = { onOpen(ApixRoute.Browse(ApixSectionCategory.MOVIE_COLLECTIONS.key)) })
         LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
             val collections = state.catalog.sectionById(ApixSectionCategory.MOVIE_COLLECTIONS.key)?.items.orEmpty().ifEmpty { com.apix.app.ui.Home.Movies.data.FAMOUS_COLLECTIONS }

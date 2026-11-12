@@ -97,7 +97,7 @@ fun ApixActionButton(
 }
 
 @Composable
-fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () -> Unit, modifier: Modifier = Modifier) {
+fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () -> Unit, modifier: Modifier = Modifier, lockedUntil: String? = null) {
     val shape = RoundedCornerShape(28.dp)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -123,9 +123,14 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
                 Text(item.title, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(10.dp))
                 Text(item.overview, color = Color(0xFFE6E6E6), fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (lockedUntil != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(lockedUntil, color = ApixGold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                ApixActionButton(text = "شاهد الآن", icon = Icons.Default.PlayArrow, onClick = onPlay)
+                if (lockedUntil != null) ApixActionButton(text = "المشاهدة مقفلة", icon = Icons.Default.Lock, onClick = {})
+                else ApixActionButton(text = "شاهد الآن", icon = Icons.Default.PlayArrow, onClick = onPlay)
                 ApixActionButton(
                     text = if (favorite) "في المفضلة" else "المفضلة",
                     icon = if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,

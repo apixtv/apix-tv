@@ -111,7 +111,8 @@ fun SectionScreen(
             onBack = if (sectionId != null) onBack else null,
         )
 
-        if (!isCollectionDetail && sectionId != ApixSectionCategory.MOVIE_COLLECTIONS.key) {
+        // Sort lives only inside sub-sections (a category, studio…), never on the main tab screens.
+        if (sectionId != null && !isCollectionDetail && sectionId != ApixSectionCategory.MOVIE_COLLECTIONS.key) {
             // Absolute left placement even though the surrounding screen is RTL.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)) {

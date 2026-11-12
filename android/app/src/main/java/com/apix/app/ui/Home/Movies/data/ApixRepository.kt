@@ -189,9 +189,14 @@ class ApixRepository(private val context: Context) {
         val cachedJson = prefs.getString(KEY_CATALOG, null)
         val calNow = java.util.Calendar.getInstance()
         val calCached = java.util.Calendar.getInstance().apply { timeInMillis = cachedAt }
-        val isNewDay = cachedAt <= 0L ||
-            calNow.get(java.util.Calendar.DAY_OF_YEAR) != calCached.get(java.util.Calendar.DAY_OF_YEAR) ||
-            calNow.get(java.util.Calendar.YEAR) != calCached.get(java.util.Calendar.YEAR)
+        // Daily refresh boundary is 12:00: refresh once the cache predates the latest 12 o'clock.
+        val lastBoundary = (calNow.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 12); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            if (after(calNow)) add(java.util.Calendar.DAY_OF_YEAR, -1)
+        }.timeInMillis
+        @Suppress("UNUSED_VARIABLE") val unusedCached = calCached
+        val isNewDay = cachedAt <= 0L || cachedAt < lastBoundary
 
         val fresh = !forceRefresh && !isNewDay &&
             cachedJson != null &&
@@ -226,11 +231,23 @@ class ApixRepository(private val context: Context) {
                     val res = tmdbCall(token, "/3/trending/tv/day")?.optJSONArray("results")
                     mapTmdb(res, ApixKind.SERIES, "trend_tv").filter { it.backdropUrl.isNotBlank() }
                 }.getOrDefault(emptyList())
+                // Merge the most popular with new-and-popular releases (now playing / on the air).
+                val newPopular = runCatching {
+                    mapTmdb(tmdbCall(token, "/3/movie/now_playing?page=1")?.optJSONArray("results"), ApixKind.MOVIE, "trend_m")
+                        .filter { it.backdropUrl.isNotBlank() && !it.isUnreleased() }
+                }.getOrDefault(emptyList())
                 val hotItems = (trendingMovies + trendingTv).distinctBy { it.id }
-                val newFeatured = (hotItems.take(8).map { it.id } + fetched.flatMap { it.items }.take(6).map { it.id }).distinct().take(8)
+                val mixed = buildList {
+                    val a = hotItems.iterator(); val b = newPopular.iterator()
+                    while (a.hasNext() || b.hasNext()) { if (a.hasNext()) add(a.next()); if (b.hasNext()) add(b.next()) }
+                }.distinctBy { it.id }
+                val newFeatured = (mixed.take(8).map { it.id } + fetched.flatMap { it.items }.take(6).map { it.id }).distinct().take(8)
+                val featuredPool = mixed.filter { it.id in newFeatured }
 
+                val upcoming = runCatching { fetchUpcoming() }.getOrDefault(emptyList())
                 catalog = catalog.copy(
                     sections = fetched,
+                    upcoming = upcoming.ifEmpty { catalog.upcoming } + featuredPool.filter { p -> upcoming.none { it.id == p.id } && fetched.none { s -> s.items.any { it.id == p.id } } }.map { it.copy(tags = it.tags + "featured") },
                     studios = if (catalog.studios.isEmpty() || catalog.studios.all { it.id == "tmdb" }) GLOBAL_STUDIOS else catalog.studios,
                     featuredIds = if (newFeatured.isNotEmpty()) newFeatured else catalog.featuredIds,
                     tmdbToken = token,
@@ -251,6 +268,20 @@ class ApixRepository(private val context: Context) {
             .apply()
         onProgress(1.0f, "جاهز")
         return catalog
+    }
+
+    /** Movies and series releasing after today and before the end of the current year. */
+    private fun fetchUpcoming(): List<ApixItem> {
+        val today = ReleaseDates.today()
+        val end = "${today.take(4)}-12-31"
+        if (today >= end) return emptyList()
+        val movies = mapTmdb(tmdbCall("", "/3/discover/movie?primary_release_date.gte=$today&primary_release_date.lte=$end&sort_by=popularity.desc&without_genres=$BLOCKED_GENRES&without_keywords=$BLOCKED_KEYWORDS&page=1")?.optJSONArray("results"), ApixKind.MOVIE, "soon_movie")
+        val series = mapTmdb(tmdbCall("", "/3/discover/tv?first_air_date.gte=$today&first_air_date.lte=$end&sort_by=popularity.desc&without_genres=$BLOCKED_GENRES&without_keywords=$BLOCKED_KEYWORDS&page=1")?.optJSONArray("results"), ApixKind.SERIES, "soon_tv")
+        val merged = buildList {
+            val a = movies.iterator(); val b = series.iterator()
+            while (a.hasNext() || b.hasNext()) { if (a.hasNext()) add(a.next()); if (b.hasNext()) add(b.next()) }
+        }
+        return merged.filter { it.isUnreleased(today) && it.posterUrl.isNotBlank() }.map { it.copy(tags = it.tags + "upcoming") }.take(20)
     }
 
     /** Fetches the next TIMPD page for one kind (the "المزيد" button). */
@@ -394,6 +425,7 @@ class ApixRepository(private val context: Context) {
                     if (o.optJSONArray("genre_ids")?.let { arr -> (0 until arr.length()).any { arr.optInt(it) == 16 } } == true) add("animation")
                 },
                 originalLanguage = o.optString("original_language"),
+                releaseDate = date,
             )
         }
     }
@@ -599,7 +631,7 @@ class ApixRepository(private val context: Context) {
                         // video qualities and audio languages in their own native tabs.
                         quality = 0; referer = link.referer; headers = link.headers
                     })
-                }, onSub) }
+                }, { /* server subtitles ignored: only the independent subtitle engine feeds the player */ }) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "VixSrc resolution failed", e) }
         }
@@ -742,6 +774,7 @@ class ApixRepository(private val context: Context) {
             featuredIds = root.optJSONArray("featuredIds").orEmpty().stringList(),
             studios = studios,
             sections = sections,
+            upcoming = root.optJSONArray("upcoming").orEmpty().objList { parseItem(it) },
             hasTmdb = tmdbObject?.optBoolean("hasToken", false) ?: root.optBoolean("hasTmdb", false),
             tmdbToken = tmdbObject?.optString("token").orEmpty(),
             pages = root.optJSONObject("pages")?.let { p ->
@@ -799,6 +832,7 @@ class ApixRepository(private val context: Context) {
             seasons = seasons,
             trailerQuery = obj.optString("trailerQuery").takeIf { it.isNotBlank() },
             originalLanguage = obj.optString("originalLanguage"),
+            releaseDate = obj.optString("releaseDate"),
         )
     }
 
@@ -816,6 +850,7 @@ class ApixRepository(private val context: Context) {
                 })
             }
         })
+        put("upcoming", JSONArray().apply { catalog.upcoming.forEach { put(serializeItem(it)) } })
         put("sections", JSONArray().apply {
             catalog.sections.forEach { sec ->
                 put(JSONObject().apply {
@@ -837,6 +872,7 @@ class ApixRepository(private val context: Context) {
         put("altTitles", JSONArray(item.altTitles))
         put("playbackUrl", item.playbackUrl)
         put("originalLanguage", item.originalLanguage)
+        put("releaseDate", item.releaseDate)
         put("seasons", JSONArray().apply {
             item.seasons.forEach { s ->
                 put(JSONObject().apply {

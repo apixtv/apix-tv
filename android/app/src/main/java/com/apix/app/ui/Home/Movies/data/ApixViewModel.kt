@@ -17,6 +17,8 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
     init {
         state.value = state.value.copy(followedSeries = com.apix.app.ui.Home.Movies.notifications.SeriesNotifications.followed(app))
         com.apix.app.ui.Home.Movies.notifications.SeriesNotifications.schedule(app)
+        state.value = state.value.copy(followedReleases = com.apix.app.ui.Home.Movies.notifications.ReleaseNotifications.followed(app))
+        com.apix.app.ui.Home.Movies.notifications.ReleaseNotifications.schedule(app)
         reload()
     }
 
@@ -162,6 +164,11 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setSeriesNotifications(item: ApixItem, enabled: Boolean) {
+        if (item.isUnreleased()) {
+            com.apix.app.ui.Home.Movies.notifications.ReleaseNotifications.set(getApplication(), item, enabled)
+            state.value = state.value.copy(followedReleases = com.apix.app.ui.Home.Movies.notifications.ReleaseNotifications.followed(getApplication()))
+            return
+        }
         com.apix.app.ui.Home.Movies.notifications.SeriesNotifications.set(getApplication(), item, enabled)
         state.value = state.value.copy(followedSeries = com.apix.app.ui.Home.Movies.notifications.SeriesNotifications.followed(getApplication()))
     }
