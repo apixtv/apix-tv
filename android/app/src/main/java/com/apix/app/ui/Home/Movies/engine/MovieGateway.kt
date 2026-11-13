@@ -22,8 +22,15 @@ class MovieGateway(private val context: Context) {
         val value = post(JSONObject().put("action", "config"))
         val json = value.getJSONObject("config").toString()
         val config = gson.fromJson(json, MoviesConfig::class.java)
-        prefs.edit().putString("config", json).apply()
+        prefs.edit().putString("config", json).putLong("config_at", System.currentTimeMillis()).apply()
         return config
+    }
+
+    /** Panel switches (subtitle engines, servers) must apply without waiting for the daily catalog refresh. */
+    fun refreshConfigIfStale(maxAgeMs: Long = 60_000L): MoviesConfig {
+        val age = System.currentTimeMillis() - prefs.getLong("config_at", 0L)
+        if (age in 0 until maxAgeMs) return config()
+        return runCatching { refreshConfig() }.getOrElse { config() }
     }
 
     fun post(body: JSONObject, accountCode: String? = null): JSONObject {

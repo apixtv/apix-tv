@@ -163,6 +163,19 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun unfollowNotification(series: Boolean, key: String) {
+        val app = getApplication<android.app.Application>()
+        if (series) {
+            val e = com.apix.app.ui.Home.Movies.notifications.SeriesNotifications.entries(app)
+            e.remove(key); com.apix.app.ui.Home.Movies.notifications.SeriesNotifications.save(app, e)
+            state.value = state.value.copy(followedSeries = com.apix.app.ui.Home.Movies.notifications.SeriesNotifications.followed(app))
+        } else {
+            val e = com.apix.app.ui.Home.Movies.notifications.ReleaseNotifications.entries(app)
+            e.remove(key); com.apix.app.ui.Home.Movies.notifications.ReleaseNotifications.save(app, e)
+            state.value = state.value.copy(followedReleases = com.apix.app.ui.Home.Movies.notifications.ReleaseNotifications.followed(app))
+        }
+    }
+
     fun setSeriesNotifications(item: ApixItem, enabled: Boolean) {
         if (item.isUnreleased()) {
             com.apix.app.ui.Home.Movies.notifications.ReleaseNotifications.set(getApplication(), item, enabled)
@@ -261,14 +274,25 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 ApixItem(id = id, tmdbId = tmdb, title = "", kind = kind)
             }
+        // Optimistic: the heart and the favorites list change instantly; the VIP account sync runs after.
+        val wasFavorite = id in state.value.favorites
+        state.value = state.value.copy(
+            favorites = if (wasFavorite) state.value.favorites - id else state.value.favorites + id,
+            favoriteItems = if (wasFavorite) state.value.favoriteItems.filterNot { it.id == id || (item.tmdbId > 0 && it.tmdbId == item.tmdbId && it.kind == item.kind) }
+                else state.value.favoriteItems,
+        )
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { repo.toggleFavorite(item) }
-                state.value = state.value.copy(error = null)
+                val local = repo.favoriteItems()
+                state.value = state.value.copy(error = null, favorites = favoriteIds(local), favoriteItems = local)
+                val synced = withContext(Dispatchers.IO) { repo.pushFavorites(); repo.syncFavorites() }
+                state.value = state.value.copy(favorites = favoriteIds(synced), favoriteItems = synced)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { state.value = state.value.copy(error = e.message ?: "تعذر حفظ المفضلة") }
-            val items = repo.favoriteItems()
-            state.value = state.value.copy(favorites = favoriteIds(items), favoriteItems = items)
+            catch (e: Exception) {
+                val items = runCatching { repo.favoriteItems() }.getOrDefault(state.value.favoriteItems)
+                state.value = state.value.copy(error = e.message ?: "تعذر حفظ المفضلة", favorites = favoriteIds(items), favoriteItems = items)
+            }
         }
     }
 

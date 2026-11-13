@@ -209,7 +209,8 @@ class ApixRepository(private val context: Context) {
         if (!gateway.config().enabled) return ApixCatalog(workerUrl = workerUrl)
         val token = tmdbToken(catalog.tmdbToken)
         val shouldFetchSections = (!catalog.sections.any { it.items.isNotEmpty() } ||
-            catalog.categorySections().isEmpty() || isNewDay || forceRefresh) && gateway.config().timpdEnabled
+            catalog.categorySections().isEmpty() || isNewDay || forceRefresh ||
+            catalog.sections.none { it.id.startsWith("upcoming_") }) && gateway.config().timpdEnabled
         if (shouldFetchSections) {
             onProgress(0.65f, "جلب وتحديث المحتوى اليومي")
             val daySeed = calNow.get(java.util.Calendar.DAY_OF_YEAR)
@@ -436,14 +437,24 @@ class ApixRepository(private val context: Context) {
             ApixSectionCategory.ANIME_JAPANESE -> "/3/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.ANIME_KOREAN -> "/3/discover/tv?with_genres=16&with_original_language=ko&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.MOVIE_COLLECTIONS -> return FAMOUS_COLLECTIONS
+            ApixSectionCategory.UPCOMING_MOVIES -> "/3/discover/movie?primary_release_date.gte=${upcomingStart()}&primary_release_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.UPCOMING_SERIES -> "/3/discover/tv?first_air_date.gte=${upcomingStart()}&first_air_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES,16"
+            ApixSectionCategory.UPCOMING_ANIME -> "/3/discover/tv?with_genres=16&first_air_date.gte=${upcomingStart()}&first_air_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES"
         } + "&without_keywords=$BLOCKED_KEYWORDS&page=$page"
         val kind = when (category) {
             ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIES_ARABIC, ApixSectionCategory.MOVIE_COLLECTIONS -> ApixKind.MOVIE
             ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN -> ApixKind.SERIES
             ApixSectionCategory.ANIME_FOREIGN, ApixSectionCategory.ANIME_JAPANESE, ApixSectionCategory.ANIME_KOREAN -> ApixKind.ANIME
+            ApixSectionCategory.UPCOMING_MOVIES -> ApixKind.MOVIE
+            ApixSectionCategory.UPCOMING_SERIES -> ApixKind.SERIES
+            ApixSectionCategory.UPCOMING_ANIME -> ApixKind.ANIME
         }
         val json = tmdbCall(token, BrowseRules.orderedPath(path, sort, page)) ?: error("تعذر تحميل المحتوى")
-        return mapTmdb(json.optJSONArray("results"), kind, category.key)
+        val items = mapTmdb(json.optJSONArray("results"), kind, category.key)
+        return if (category.key.startsWith("upcoming_")) {
+            val today = ReleaseDates.today()
+            items.filter { it.isUnreleased(today) && it.posterUrl.isNotBlank() }.map { it.copy(tags = it.tags + "upcoming") }
+        } else items
     }
 
     private fun fetchTmdbKind(token: String, kind: ApixKind, page: Int): List<ApixItem> {
@@ -454,6 +465,9 @@ class ApixRepository(private val context: Context) {
         }
         return categories.flatMap { fetchTmdbSection(token, it, page) }
     }
+
+    private fun upcomingStart(): String = ReleaseDates.today()
+    private fun upcomingEnd(): String = "${ReleaseDates.today().take(4)}-12-31"
 
     private fun fetchTmdbSections(token: String, page: Int): List<ApixSection> = buildList {
         val categories = listOf(
@@ -468,6 +482,12 @@ class ApixRepository(private val context: Context) {
                 ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN -> ApixKind.SERIES
                 else -> ApixKind.ANIME
             }, items))
+        }
+        // "سينزل قريباً" rail at the end of the Movies / Series / Anime screens (always page 1).
+        listOf(ApixSectionCategory.UPCOMING_MOVIES to ApixKind.MOVIE, ApixSectionCategory.UPCOMING_SERIES to ApixKind.SERIES,
+            ApixSectionCategory.UPCOMING_ANIME to ApixKind.ANIME).forEach { (category, kind) ->
+            val items = runCatching { fetchTmdbSection(token, category, 1) }.getOrDefault(emptyList())
+            if (items.isNotEmpty()) add(ApixSection(category.key, category.title, kind, items))
         }
         val collections = fetchTmdbSection(token, ApixSectionCategory.MOVIE_COLLECTIONS, page)
         if (collections.isNotEmpty()) add(ApixSection(ApixSectionCategory.MOVIE_COLLECTIONS.key, ApixSectionCategory.MOVIE_COLLECTIONS.title, ApixKind.MOVIE, collections))
@@ -550,7 +570,7 @@ class ApixRepository(private val context: Context) {
         val seasonsArr = detail.optJSONArray("seasons") ?: return emptyList()
         val numbers = (0 until seasonsArr.length())
             .mapNotNull { seasonsArr.optJSONObject(it)?.optInt("season_number", -1) }
-            .filter { it >= 0 }
+            .filter { it >= 1 } // season 0 = TMDB "Specials"; only real seasons are shown
             .sorted()
 
         return numbers.mapNotNull { n ->
@@ -605,7 +625,7 @@ class ApixRepository(private val context: Context) {
                 subtitleFetch.videoAvailable()
             }
         }
-        val config = gateway.config()
+        val config = gateway.refreshConfigIfStale()
         if (com.apix.app.iptv.IptvAccount.isActive(context)) {
             launch {
                 try {
@@ -669,7 +689,7 @@ class ApixRepository(private val context: Context) {
         // Vidy accepts TMDB directly: do not delay first captions behind metadata HTTP.
         val imdb = SubtitleLookupRules.contentId(item.imdbId, tmdb) ?: return emptyList()
         // Gson may leave nested objects null for partial/old panel JSON; normalize safely.
-        val rawSubs = (gateway.config().subtitleEngines as com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig?)
+        val rawSubs = (gateway.refreshConfigIfStale().subtitleEngines as com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig?)
             ?: com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig()
         val rawWorker = (rawSubs.worker as com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig?)
             ?: com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig()
@@ -711,21 +731,29 @@ class ApixRepository(private val context: Context) {
         val id = entry.tmdbId
         if (entry.id.startsWith("collection:")) return FAMOUS_COLLECTIONS.firstOrNull { it.id == entry.id } ?: entry
         val media = if (entry.kind == ApixKind.MOVIE) "movie" else "tv"
-        val json = if (id > 0) tmdbCall("", "/3/$media/$id") else null
+        val json = if (id > 0) tmdbCall(tmdbToken(), "/3/$media/$id") else null
         val item = json?.let { mapTmdb(JSONArray().put(it), entry.kind, "favorite").firstOrNull() }
-            ?.copy(id = entry.id) ?: entry.copy(title = "TIMPD #$id")
+            ?.copy(id = entry.id, kind = entry.kind) ?: return entry // retried on next sync; never cached as a placeholder
         favoriteMetadata[entry.id] = item
         return item
     }
     fun readFavorites(): Set<String> = favoriteStore.items().map { it.id }.toSet()
-    fun favoriteItems(): List<ApixItem> = favoriteStore.items().map { favoriteMetadata[it.id] ?: it }
-    suspend fun syncFavorites(): List<ApixItem> = favoriteStore.sync().map(::hydrateFavorite)
+    /** Only titles with real metadata (name + poster) are shown; unresolved ids stay stored and retry. */
+    fun favoriteItems(): List<ApixItem> = favoriteStore.items().mapNotNull { e ->
+        (favoriteMetadata[e.id] ?: e).takeIf { e.id.startsWith("collection:") || (it.title.isNotBlank() && it.posterUrl.isNotBlank()) }
+    }
+    suspend fun syncFavorites(): List<ApixItem> {
+        favoriteStore.sync().forEach { hydrateFavorite(it) }
+        return favoriteItems()
+    }
     suspend fun toggleFavorite(item: ApixItem): Set<String> {
         val entry = item.copy(id = com.apix.app.ui.Home.Movies.engine.FavoriteIdentity.canonicalId(item.tmdbId, item.kind.name, item.id))
-        favoriteMetadata[entry.id] = entry
-        favoriteStore.toggle(item)
+        if (entry.title.isNotBlank() && entry.posterUrl.isNotBlank()) favoriteMetadata[entry.id] = entry
+        favoriteStore.toggleLocal(item)
         return readFavorites()
     }
+    /** Pushes queued favorite changes to the VIP account in the background. */
+    suspend fun pushFavorites() { favoriteStore.sync() }
 
     fun getLanguage(): String = prefs.getString(KEY_LANGUAGE, "ar") ?: "ar"
     fun setLanguage(value: String) { prefs.edit().putString(KEY_LANGUAGE, value).apply() }

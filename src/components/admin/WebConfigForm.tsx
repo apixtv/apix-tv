@@ -33,7 +33,7 @@ const WebConfigForm: React.FC<WebConfigFormProps> = ({
       <div className="space-y-2">
         <Label>محرك التشغيل</Label>
         <Select
-          value={playerType}
+          value={playerType === 'player_activity' ? 'default' : playerType}
           onValueChange={(value: WebPlayerType) => onPlayerTypeChange(value)}
         >
           <SelectTrigger className="bg-secondary border-border">
@@ -44,12 +44,6 @@ const WebConfigForm: React.FC<WebConfigFormProps> = ({
               <div className="flex items-center gap-2">
                 <Play className="w-4 h-4 text-green-500" />
                 <span>المشغل الافتراضي (Native)</span>
-              </div>
-            </SelectItem>
-            <SelectItem value="player_activity">
-              <div className="flex items-center gap-2">
-                <Monitor className="w-4 h-4 text-primary" />
-                <span>المشغل الثاني (ExoPlayer - PlayerActivity)</span>
               </div>
             </SelectItem>
             <SelectItem value="custom">

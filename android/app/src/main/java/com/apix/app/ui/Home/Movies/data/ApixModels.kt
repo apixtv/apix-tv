@@ -17,7 +17,10 @@ enum class ApixSectionCategory(val key: String, val title: String) {
     ANIME_FOREIGN("anime_foreign", "أنميشن أجنبي"),
     ANIME_JAPANESE("anime_ja", "أنمي ياباني"),
     ANIME_KOREAN("anime_ko", "أنمي كوري"),
-    MOVIE_COLLECTIONS("movie_collections", "سلاسل الأفلام");
+    MOVIE_COLLECTIONS("movie_collections", "سلاسل الأفلام"),
+    UPCOMING_MOVIES("upcoming_movies", "سينزل قريباً"),
+    UPCOMING_SERIES("upcoming_series", "سينزل قريباً"),
+    UPCOMING_ANIME("upcoming_anime", "سينزل قريباً");
 
     companion object {
         fun fromKey(value: String): ApixSectionCategory? = entries.firstOrNull { it.key == value }
@@ -51,7 +54,7 @@ data class ApixCatalog(
     fun sectionById(id: String): ApixSection? = sections.firstOrNull { it.id == id }
     fun categorySections(kind: ApixKind): List<ApixSection> = sections.filter { it.kind == kind && ApixSectionCategory.fromKey(it.id) != null }
     fun categorySections(): List<ApixSection> = sections.filter { ApixSectionCategory.fromKey(it.id) != null }
-    fun itemsOf(kind: ApixKind): List<ApixItem> = sections.filter { it.kind == kind }.flatMap { it.items }
+    fun itemsOf(kind: ApixKind): List<ApixItem> = sections.filter { it.kind == kind && !it.id.startsWith("upcoming_") }.flatMap { it.items }
     fun studioById(id: String): ApixStudio? = studios.firstOrNull { it.id == id }
 }
 

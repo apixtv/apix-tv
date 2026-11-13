@@ -41,6 +41,14 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
     private fun read(key: String): List<ApixItem> = parseItems(prefs.getString(key, "[]").orEmpty())
 
     suspend fun toggle(item: ApixItem) = mutex.withLock {
+        val (code, key) = applyLocal(item)
+        syncLocked(code, key)
+    }
+
+    /** Instant local add/remove; the queued operation is pushed later by [sync]. */
+    suspend fun toggleLocal(item: ApixItem) = mutex.withLock { applyLocal(item); Unit }
+
+    private fun applyLocal(item: ApixItem): Pair<String, String> {
         val code = account()
         val key = if (code.isNotBlank()) key(code) else "guest_favorites"
         val entry = minimal(item)
@@ -52,7 +60,7 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
             .put("item", minimalJson(entry)))
         prefs.edit().putString(key, JSONArray(current.map(::minimalJson)).toString())
             .putString("pending:$key", pending.toString()).apply()
-        syncLocked(code, key)
+        return code to key
     }
 
     suspend fun sync(): List<ApixItem> = mutex.withLock {
@@ -89,15 +97,19 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
 }
 
 enum class FavoriteGroup(val title: String) {
-    MOVIES("الأفلام"), SERIES("المسلسلات"), ANIMATION("الأنيميشن"), COLLECTIONS("سلاسل الأفلام");
+    MOVIES("الأفلام"), SERIES("المسلسلات"), ANIME("الأنمي"), ANIMATION("الأنيميشن"), COLLECTIONS("سلاسل الأفلام");
     fun matches(item: ApixItem): Boolean {
         val collection = item.id.startsWith("collection:")
-        val animation = item.kind == ApixKind.MOVIE && item.tags.any { it.equals("animation", true) || it.contains("أنمي") || it.contains("كرتون") }
+        val animation = item.kind == ApixKind.MOVIE && animation(item)
         return when (this) {
             COLLECTIONS -> collection
-            SERIES -> !collection && item.kind != ApixKind.MOVIE
+            SERIES -> !collection && item.kind == ApixKind.SERIES && !animation(item)
+            ANIME -> !collection && (item.kind == ApixKind.ANIME || (item.kind == ApixKind.SERIES && animation(item)))
             ANIMATION -> !collection && animation
             MOVIES -> !collection && item.kind == ApixKind.MOVIE && !animation
         }
+    }
+    private fun animation(item: ApixItem): Boolean = item.tags.any {
+        it.equals("animation", true) || it.contains("أنمي") || it.contains("كرتون") || it.contains("أنميشن") || it.contains("رسوم")
     }
 }

@@ -409,28 +409,17 @@ const ChannelManager: React.FC<ChannelManagerProps> = ({ categoryId, categoryNam
                       streamConfig={formData.stream || { url: '' }}
                       playerType={formData.preferredPlayer || 'default'}
                       onStreamChange={(stream) => setFormData((p: any) => ({ ...p, stream }))}
-                      onPlayerTypeChange={(playerType) => setFormData((p: any) => ({ ...p, preferredPlayer: playerType }))}
+                      onPlayerTypeChange={(PT) => setFormData((p: any) => ({ ...p, preferredPlayer: p.preferredPlayer === 'player_activity' && PT === 'default' ? 'player_activity' : PT }))}
                     />
                   </TabsContent>
                   <TabsContent value="android" className="mt-4">
-                    <div className="space-y-2 mb-4">
-                      <Label>المشغل المفضل</Label>
-                      <Select value={formData.preferredPlayer || 'default'}
-                        onValueChange={preferredPlayer => setFormData((p: any) => ({ ...p, preferredPlayer }))}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="default">المشغل الافتراضي</SelectItem>
-                          <SelectItem value="player_activity">المشغل الثاني (ExoPlayer - PlayerActivity)</SelectItem>
-                          {!['default', 'player_activity'].includes(formData.preferredPlayer || 'default') &&
-                            <SelectItem value={formData.preferredPlayer}>{formData.preferredPlayer}</SelectItem>}
-                        </SelectContent>
-                      </Select>
-                    </div>
                     <AndroidConfigForm
                       config={formData.androidStream || { url: '' }}
                       actionType={formData.androidActionType || 'native'}
                       onChange={(config) => setFormData((p: any) => ({ ...p, androidStream: config as AndroidStreamConfig }))}
                       onActionTypeChange={(actionType) => setFormData((p: any) => ({ ...p, androidActionType: actionType }))}
+                      preferredPlayer={formData.preferredPlayer || 'default'}
+                      onPreferredPlayerChange={(preferredPlayer) => setFormData((p: any) => ({ ...p, preferredPlayer }))}
                     />
                   </TabsContent>
                   <TabsContent value="ios" className="mt-4">

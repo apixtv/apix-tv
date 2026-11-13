@@ -42,7 +42,7 @@ Deno.serve(async req => {
     const devices = Array.isArray(account?.linked_devices) ? account.linked_devices : [];
     const linked = devices.find((d: Record<string, unknown>) => String(d.device_id || "").toLowerCase() === device);
     if (!account?.active || (Number.isFinite(expires) && expires < Date.now()) || !linked || linked.banned) return reply({ error: "unauthorized" }, 403);
-    if (body.action === "account") return reply({ active: true, device_count: devices.length, max_devices: account.max_devices });
+    if (body.action === "account") return reply({ active: true, device_count: devices.length, max_devices: account.max_devices, expires_at: Number.isFinite(expires) ? new Date(expires).toISOString() : null });
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
     const accountKey = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
     if (body.action === "favorites") {

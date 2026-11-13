@@ -52,6 +52,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private const val PRIMARY_SOURCE_LABEL = "يتم جلب السيرفرات من المصدر الأساسي…"
+
 sealed class ApixRoute {
     data object Home : ApixRoute()
     data object Movies : ApixRoute()
@@ -60,6 +62,8 @@ sealed class ApixRoute {
     data object Favorites : ApixRoute()
     data object Settings : ApixRoute()
     data object Search : ApixRoute()
+    data object Notifications : ApixRoute()
+    data object Account : ApixRoute()
     data class Browse(val sectionId: String) : ApixRoute()
     data class Detail(val id: String) : ApixRoute()
 }
@@ -191,7 +195,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         resolveJob = scope.launch {
             val requestScope = this
             try {
-                resolveLabel = "جاري جلب المصادر…"
+                resolveLabel = PRIMARY_SOURCE_LABEL
                 vm.resolvePlaybackStreaming(
                     item, season, episode,
                     onLink = { link ->
@@ -219,8 +223,9 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                                 label, synchronized(links) { links.toList() }, synchronized(subs) { subs.toList() }, progressKey)
                         }
                     },
-                    onProgress = { progress -> requestScope.launch(Dispatchers.Main) {
-                        if (generation == requestGeneration) resolveLabel = progress
+                    // Internal extractor stages (Vidy/VixSrc/API checks) are never shown to viewers.
+                    onProgress = { _ -> requestScope.launch(Dispatchers.Main) {
+                        if (generation == requestGeneration && resolving) resolveLabel = PRIMARY_SOURCE_LABEL
                     } },
                 )
             } catch (e: CancellationException) { throw e
@@ -311,7 +316,9 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                     ApixRoute.Movies -> SectionScreen("الأفلام", ApixKind.MOVIE, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
                     ApixRoute.Series -> SectionScreen("المسلسلات", ApixKind.SERIES, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
                     ApixRoute.Anime -> SectionScreen("الأنمي", ApixKind.ANIME, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
-                    ApixRoute.Settings -> SettingsScreen(state, onBack = { popOne() }, onToggleLanguage = vm::setLanguage, onToggleDownloads = vm::setDownloadsEnabled, onToggleBypass = vm::setBypassIsp, onReload = { vm.reload(true) }, onFavorites = { push(ApixRoute.Favorites) })
+                    ApixRoute.Settings -> SettingsScreen(state, onBack = { popOne() }, onToggleLanguage = vm::setLanguage, onToggleDownloads = vm::setDownloadsEnabled, onToggleBypass = vm::setBypassIsp, onReload = { vm.reload(true) }, onFavorites = { push(ApixRoute.Favorites) }, onNotifications = { push(ApixRoute.Notifications) }, onAccount = { push(ApixRoute.Account) })
+                    ApixRoute.Notifications -> com.apix.app.ui.Home.Movies.ui.settings.NotificationsScreen(state, onBack = { popOne() }, onOpen = { push(ApixRoute.Detail(it)) }, onUnfollow = vm::unfollowNotification)
+                    ApixRoute.Account -> com.apix.app.ui.Home.Movies.ui.settings.AccountScreen(onBack = { popOne() })
                     ApixRoute.Favorites -> FavoritesScreen(state, onBack = { popOne() }, onOpen = { push(ApixRoute.Detail(it)) }, onCollection = { push(ApixRoute.Browse(it)) }, onFavorite = vm::toggleFavorite)
                     ApixRoute.Search -> SearchScreen(state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = vm::search, onLoadMore = vm::searchMore)
                     is ApixRoute.Browse -> {
@@ -370,6 +377,8 @@ private fun routeKey(route: ApixRoute): String = when (route) {
     ApixRoute.Favorites -> "favorites"
     ApixRoute.Settings -> "settings"
     ApixRoute.Search -> "search"
+    ApixRoute.Notifications -> "notifications"
+    ApixRoute.Account -> "account"
     is ApixRoute.Browse -> "browse:${route.sectionId}"
     is ApixRoute.Detail -> "detail:${route.id}"
 }
@@ -381,6 +390,8 @@ private fun parseRoute(key: String?): ApixRoute = when {
     key == "favorites" -> ApixRoute.Favorites
     key == "settings" -> ApixRoute.Settings
     key == "search" -> ApixRoute.Search
+    key == "notifications" -> ApixRoute.Notifications
+    key == "account" -> ApixRoute.Account
     key?.startsWith("browse:") == true -> ApixRoute.Browse(key.removePrefix("browse:"))
     key?.startsWith("detail:") == true -> ApixRoute.Detail(key.removePrefix("detail:"))
     else -> ApixRoute.Home

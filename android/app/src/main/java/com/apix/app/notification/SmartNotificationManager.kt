@@ -106,13 +106,13 @@ object SmartNotificationManager {
 
     // Settings
     fun isEpisodeNotificationsEnabled(context: Context): Boolean =
-        sp(context).getBoolean(KEY_NOTIFY_EPISODES, true)
+        true // always on; not user-controlled
 
     fun setEpisodeNotificationsEnabled(context: Context, enabled: Boolean) =
         sp(context).edit().putBoolean(KEY_NOTIFY_EPISODES, enabled).apply()
 
     fun isExpiryNotificationsEnabled(context: Context): Boolean =
-        sp(context).getBoolean(KEY_NOTIFY_EXPIRY, true)
+        true // always on; not user-controlled
 
     fun setExpiryNotificationsEnabled(context: Context, enabled: Boolean) =
         sp(context).edit().putBoolean(KEY_NOTIFY_EXPIRY, enabled).apply()

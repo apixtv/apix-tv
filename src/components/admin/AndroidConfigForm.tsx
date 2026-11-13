@@ -15,14 +15,30 @@ interface AndroidConfigFormProps {
   actionType: AndroidActionType;
   onChange: (config: Partial<AndroidStreamConfig>) => void;
   onActionTypeChange: (actionType: AndroidActionType) => void;
+  /** Android-only player engine (stored in preferred_player). When provided, ExoPlayer 2 is offered in the player list. */
+  preferredPlayer?: string;
+  onPreferredPlayerChange?: (value: string) => void;
 }
 
 const AndroidConfigForm: React.FC<AndroidConfigFormProps> = ({
   config,
   actionType,
   onChange,
-  onActionTypeChange
+  onActionTypeChange,
+  preferredPlayer,
+  onPreferredPlayerChange,
 }) => {
+  const exo2Supported = !!onPreferredPlayerChange;
+  const selectedAction = exo2Supported && preferredPlayer === 'player_activity' ? 'exo2' : actionType;
+  const handleActionSelect = (value: string) => {
+    if (value === 'exo2') {
+      onActionTypeChange('native');
+      onPreferredPlayerChange?.('player_activity');
+      return;
+    }
+    onActionTypeChange(value as AndroidActionType);
+    if (exo2Supported && preferredPlayer === 'player_activity') onPreferredPlayerChange?.('default');
+  };
   const [clearKeyMode, setClearKeyMode] = useState<ClearKeyMode>(
     config.drmClearKeyMode || 'combined'
   );
@@ -103,8 +119,8 @@ const AndroidConfigForm: React.FC<AndroidConfigFormProps> = ({
       <div className="space-y-2">
         <Label>نوع الإجراء في التطبيق</Label>
         <Select
-          value={actionType}
-          onValueChange={(value: AndroidActionType) => onActionTypeChange(value)}
+          value={selectedAction}
+          onValueChange={handleActionSelect}
         >
           <SelectTrigger className="bg-secondary border-border">
             <SelectValue placeholder="اختر نوع الإجراء" />
@@ -116,6 +132,14 @@ const AndroidConfigForm: React.FC<AndroidConfigFormProps> = ({
                 <span>مشغل أصلي (Native Player)</span>
               </div>
             </SelectItem>
+            {exo2Supported && (
+              <SelectItem value="exo2">
+                <div className="flex items-center gap-2">
+                  <Play className="w-4 h-4 text-primary" />
+                  <span>المشغل الثاني (ExoPlayer 2)</span>
+                </div>
+              </SelectItem>
+            )}
             <SelectItem value="youtube">
               <div className="flex items-center gap-2">
                 <Play className="w-4 h-4 text-red-500" />

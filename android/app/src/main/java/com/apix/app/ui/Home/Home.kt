@@ -471,49 +471,6 @@ fun SmartNotificationsDialog(
 
                 Spacer(Modifier.height(10.dp))
 
-                // Settings Box
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1A14)),
-                    border = BorderStroke(1.dp, Color(0xFF33291A)),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
-                ) {
-                    Column(Modifier.padding(10.dp)) {
-                        Text("إعدادات الإشعارات", color = HomeGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("إشعارات الحلقات الجديدة للمسلسلات المتابعة", color = Color.White, fontSize = 11.sp)
-                            Switch(
-                                checked = notifyEpisodes,
-                                onCheckedChange = {
-                                    notifyEpisodes = it
-                                    SmartNotificationManager.setEpisodeNotificationsEnabled(context, it)
-                                },
-                                colors = SwitchDefaults.colors(checkedThumbColor = HomeGold, checkedTrackColor = HomeGold.copy(alpha = 0.5f))
-                            )
-                        }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("تنبيهات اقتراب انتهاء الاشتراك (قبل 5 أيام)", color = Color.White, fontSize = 11.sp)
-                            Switch(
-                                checked = notifyExpiry,
-                                onCheckedChange = {
-                                    notifyExpiry = it
-                                    SmartNotificationManager.setExpiryNotificationsEnabled(context, it)
-                                },
-                                colors = SwitchDefaults.colors(checkedThumbColor = HomeGold, checkedTrackColor = HomeGold.copy(alpha = 0.5f))
-                            )
-                        }
-                    }
-                }
-
                 // Notification list
                 if (notifications.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

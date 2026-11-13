@@ -396,12 +396,14 @@ const SideMenuManager: React.FC = () => {
                 <TabsContent value="web" className="mt-4">
                   <WebConfigForm streamConfig={channelForm.stream} playerType={channelForm.preferredPlayer}
                     onStreamChange={(stream) => setChannelForm((p: any) => ({ ...p, stream }))}
-                    onPlayerTypeChange={(pt) => setChannelForm((p: any) => ({ ...p, preferredPlayer: pt }))} />
+                    onPlayerTypeChange={(PT) => setChannelForm((p: any) => ({ ...p, preferredPlayer: p.preferredPlayer === 'player_activity' && PT === 'default' ? 'player_activity' : PT }))} />
                 </TabsContent>
                 <TabsContent value="android" className="mt-4">
                   <AndroidConfigForm config={channelForm.androidStream} actionType={channelForm.androidActionType}
                     onChange={(config) => setChannelForm((p: any) => ({ ...p, androidStream: config }))}
-                    onActionTypeChange={(at) => setChannelForm((p: any) => ({ ...p, androidActionType: at }))} />
+                    onActionTypeChange={(at) => setChannelForm((p: any) => ({ ...p, androidActionType: at }))}
+                    preferredPlayer={channelForm.preferredPlayer || 'default'}
+                    onPreferredPlayerChange={(preferredPlayer) => setChannelForm((p: any) => ({ ...p, preferredPlayer }))} />
                 </TabsContent>
                 <TabsContent value="ios" className="mt-4">
                   <IOSConfigForm
