@@ -413,6 +413,19 @@ const ChannelManager: React.FC<ChannelManagerProps> = ({ categoryId, categoryNam
                     />
                   </TabsContent>
                   <TabsContent value="android" className="mt-4">
+                    <div className="space-y-2 mb-4">
+                      <Label>المشغل المفضل</Label>
+                      <Select value={formData.preferredPlayer || 'default'}
+                        onValueChange={preferredPlayer => setFormData((p: any) => ({ ...p, preferredPlayer }))}>
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="default">المشغل الافتراضي</SelectItem>
+                          <SelectItem value="player_activity">المشغل الثاني (ExoPlayer - PlayerActivity)</SelectItem>
+                          {!['default', 'player_activity'].includes(formData.preferredPlayer || 'default') &&
+                            <SelectItem value={formData.preferredPlayer}>{formData.preferredPlayer}</SelectItem>}
+                        </SelectContent>
+                      </Select>
+                    </div>
                     <AndroidConfigForm
                       config={formData.androidStream || { url: '' }}
                       actionType={formData.androidActionType || 'native'}

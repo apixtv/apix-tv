@@ -238,7 +238,8 @@ fun AppNavigation(
                             ?.sortedBy { it.sortOrder }
                             ?.map { sc ->
                                 Channel(
-                                    id = sc.id, name = sc.name, imageUrl = sc.imageUrl,
+                                    id = sc.id, name = sc.name, imageUrl = sc.imageUrl, preferredPlayer = sc.preferredPlayer,
+                                    useLocalProxy = sc.useLocalProxy,
                                     sortOrder = sc.sortOrder, actionType = "direct_play",
                                     stream = sc.stream, androidStream = sc.androidStream,
                                     androidActionType = sc.androidActionType,
@@ -261,6 +262,11 @@ fun AppNavigation(
             }
             "external_link" -> Unit
             else -> {
+                if (com.apix.app.player.PlayerSelection.useActivity(channel.preferredPlayer)) {
+                    val cfg = viewModel.buildPlayerConfig(channel)
+                    if (cfg != null) com.apix.app.player.LivePlayerLaunch.launch(context, cfg)
+                    return@openChannelAfterGate
+                }
                 val actionType = channel.androidActionType ?: "native"
                 if (actionType.equals("intent", ignoreCase = true) || !channel.androidStream?.intentUri.isNullOrBlank()) {
                     val hostCtx = context
@@ -558,7 +564,7 @@ fun AppNavigation(
                     val menu = sideMenus[targetId]
                     if (menu != null) {
                         val subChannels = menu.channels?.values?.filter { !it.hidden }?.sortedBy { it.sortOrder }?.map { sc ->
-                            Channel(id = sc.id, name = sc.name, imageUrl = sc.imageUrl, sortOrder = sc.sortOrder, actionType = "direct_play", stream = sc.stream, androidStream = sc.androidStream, androidActionType = sc.androidActionType, forcedAspectRatio = sc.forcedAspectRatio, lockAspectRatio = sc.lockAspectRatio)
+                            Channel(id = sc.id, preferredPlayer = sc.preferredPlayer, useLocalProxy = sc.useLocalProxy, name = sc.name, imageUrl = sc.imageUrl, sortOrder = sc.sortOrder, actionType = "direct_play", stream = sc.stream, androidStream = sc.androidStream, androidActionType = sc.androidActionType, forcedAspectRatio = sc.forcedAspectRatio, lockAspectRatio = sc.lockAspectRatio)
                         } ?: emptyList()
                         navigateTo(Screen.SubChannels(menu.name, subChannels))
                     }
@@ -566,7 +572,7 @@ fun AppNavigation(
                 "sub_channel" -> {
                     val targetId = action.optString("targetId")
                     val channel = sideMenus.values.asSequence().flatMap { it.channels?.values?.asSequence() ?: emptySequence() }.firstOrNull { it.id == targetId }
-                    if (channel != null) handleChannelClick(Channel(id = channel.id, name = channel.name, imageUrl = channel.imageUrl, sortOrder = channel.sortOrder, actionType = "direct_play", stream = channel.stream, androidStream = channel.androidStream, androidActionType = channel.androidActionType, forcedAspectRatio = channel.forcedAspectRatio, lockAspectRatio = channel.lockAspectRatio), true)
+                    if (channel != null) handleChannelClick(Channel(id = channel.id, preferredPlayer = channel.preferredPlayer, useLocalProxy = channel.useLocalProxy, name = channel.name, imageUrl = channel.imageUrl, sortOrder = channel.sortOrder, actionType = "direct_play", stream = channel.stream, androidStream = channel.androidStream, androidActionType = channel.androidActionType, forcedAspectRatio = channel.forcedAspectRatio, lockAspectRatio = channel.lockAspectRatio), true)
                 }
                 "external_link" -> {
                     val externalUrl = action.optString("externalUrl")
@@ -693,36 +699,7 @@ fun AppNavigation(
             is Screen.Search -> {
                 SearchScreen(
                     onSearch = { viewModel.searchChannels(it) },
-                    onChannelClick = { ch ->
-                        val actionType = ch.androidActionType ?: "native"
-                        if (actionType.equals("intent", ignoreCase = true) || !ch.androidStream?.intentUri.isNullOrBlank()) {
-                            val hostCtx = context
-                            if (tryLaunchIntent(hostCtx, ch)) {
-                                return@SearchScreen
-                            }
-                        }
-                        val config = viewModel.buildPlayerConfig(ch)
-                        if (config != null) {
-                            when (actionType) {
-                                "shaka_web", "jw_web" -> {
-                                    navigateTo(Screen.HybridPlayer(config))
-                                }
-                                "webview" -> {
-                                    val url = ch.androidStream?.url ?: ch.stream?.url ?: return@SearchScreen
-                                    navigateTo(Screen.WebViewPlayer(url, ch.name, config.webViewOrientation))
-                                }
-                                "youtube" -> {
-                                    val url = ch.androidStream?.url ?: ch.stream?.url ?: return@SearchScreen
-                                    navigateTo(Screen.YouTubeSniffer(url, config))
-                                }
-                                "intent" -> {
-                                    val hostCtx = context
-                                    tryLaunchIntent(hostCtx, ch)
-                                }
-                                else -> navigateTo(Screen.Player(config))
-                            }
-                        }
-                    },
+                    onChannelClick = { ch -> handleChannelClick(ch, false) },
                     onClose = { goBack() }
                 )
             }

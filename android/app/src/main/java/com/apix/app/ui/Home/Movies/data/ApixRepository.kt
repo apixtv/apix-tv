@@ -588,13 +588,22 @@ class ApixRepository(private val context: Context) {
         onLink: (ExtractorLink) -> Unit, onSub: (SubtitleData) -> Unit,
         onProgress: (String) -> Unit = {},
     ) = kotlinx.coroutines.coroutineScope {
+        val tmdb = item.tmdbId.takeIf { it > 0 } ?: item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
+        val seenSubtitles = Collections.synchronizedSet(mutableSetOf<String>())
+        val subtitleFetch = SubtitleFetchSchedule(this,
+            fetch = { resolveSubtitles(item.copy(tmdbId = tmdb), season, episode) },
+            onResult = { sub: SubtitleData -> if (seenSubtitles.add("${sub.languageCode}|${sub.url}")) onSub(sub) })
+        subtitleFetch.start()
         val seen = Collections.synchronizedSet(mutableSetOf<String>())
         val emit: (ExtractorLink) -> Unit = {
             val identity = listOf(it.sourceId.orEmpty(), it.source, it.url,
                 it.headers.toSortedMap().toString(), it.playerType,
                 (it as? DrmExtractorLink)?.let { drm -> listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl).toString() }.orEmpty()
             ).joinToString("|")
-            if (seen.add(identity)) onLink(it)
+            if (seen.add(identity)) {
+                onLink(it)
+                subtitleFetch.videoAvailable()
+            }
         }
         val config = gateway.config()
         if (com.apix.app.iptv.IptvAccount.isActive(context)) {
@@ -610,17 +619,10 @@ class ApixRepository(private val context: Context) {
             it.season == season && it.number == episode
         }?.playbackUrl?.ifBlank { null } ?: item.playbackUrl
         if (direct.isNotBlank()) emit(ExtractorLink("TIMPD", "TIMPD", direct))
-        val tmdb = item.tmdbId.takeIf { it > 0 } ?: item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
         if (config.enabled && (tmdb > 0 || item.aniListId > 0)) launch {
             try { VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, emit, onProgress) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "Vidy resolution failed", e) }
-        }
-        // Subtitle lookup belongs to the content, not to Vidy/VixSrc video selection.
-        launch {
-            try { resolveSubtitles(item.copy(tmdbId = tmdb), season, episode).forEach(onSub) }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Log.w(TAG, "Independent subtitles unavailable", e) }
         }
         if (config.vixsrcEnabled && tmdb > 0) launch {
             try { VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
@@ -664,41 +666,8 @@ class ApixRepository(private val context: Context) {
         val media = if (item.kind == ApixKind.MOVIE) "movie" else "tv"
         val tmdb = item.tmdbId.takeIf { it > 0 }
             ?: (item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0)
-        val imdb = item.imdbId.trim().takeIf { it.matches(Regex("(?i)^tt[0-9]{5,12}$")) }
-            ?: if (tmdb > 0) withContext(Dispatchers.IO) {
-                try {
-                    // Do not use tmdbCall(): it suppresses metadata requests when the optional
-                    // TIMPD catalog flag is off, even though subtitle lookup still needs IMDb ID.
-                    val response = gateway.post(
-                        JSONObject()
-                            .put("action", "metadata")
-                            .put("path", "/3/$media/$tmdb/external_ids")
-                            .put("language", "en-US")
-                    )
-                    fun findImdbId(obj: JSONObject, depth: Int = 0): String? {
-                        if (depth > 4) return null
-                        obj.optString("imdb_id").trim().takeIf {
-                            it.matches(Regex("(?i)^tt[0-9]{5,12}$"))
-                        }?.let { return it }
-                        for (key in listOf("external_ids", "metadata", "data", "result", "response")) {
-                            val nested = obj.optJSONObject(key) ?: continue
-                            findImdbId(nested, depth + 1)?.let { return it }
-                        }
-                        return null
-                    }
-                    val imdbValue = findImdbId(response).orEmpty()
-                    imdbValue.takeIf { it.matches(Regex("(?i)^tt[0-9]{5,12}$")) }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    Log.w(TAG, "Could not resolve IMDb id for subtitles (TMDB $tmdb)", error)
-                    null
-                }
-            } else null
-        if (imdb.isNullOrBlank()) {
-            Log.w(TAG, "Subtitle lookup skipped: no IMDb id for title='${item.title}', TMDB=$tmdb, kind=${item.kind}")
-            return emptyList()
-        }
+        // Vidy accepts TMDB directly: do not delay first captions behind metadata HTTP.
+        val imdb = SubtitleLookupRules.contentId(item.imdbId, tmdb) ?: return emptyList()
         // Gson may leave nested objects null for partial/old panel JSON; normalize safely.
         val rawSubs = (gateway.config().subtitleEngines as com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig?)
             ?: com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig()

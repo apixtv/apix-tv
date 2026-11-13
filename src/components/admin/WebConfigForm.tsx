@@ -46,6 +46,12 @@ const WebConfigForm: React.FC<WebConfigFormProps> = ({
                 <span>المشغل الافتراضي (Native)</span>
               </div>
             </SelectItem>
+            <SelectItem value="player_activity">
+              <div className="flex items-center gap-2">
+                <Monitor className="w-4 h-4 text-primary" />
+                <span>المشغل الثاني (ExoPlayer - PlayerActivity)</span>
+              </div>
+            </SelectItem>
             <SelectItem value="custom">
               <div className="flex items-center gap-2">
                 <Globe className="w-4 h-4 text-blue-500" />

@@ -53,6 +53,9 @@ public class PlayerActivity extends AppCompatActivity {
     private View waitingOverlay;
 
     private StreamConfig config;
+    private kotlinx.coroutines.Job movieUpdates;
+    private boolean firstMovieSource;
+    private String lastMoviePayload;
     private int serverIndex = 0;
     private int variantIndex = 0;
 
@@ -95,6 +98,8 @@ public class PlayerActivity extends AppCompatActivity {
         }
 
         config = new Gson().fromJson(json, StreamConfig.class);
+        if (config == null) { finish(); return; }
+        firstMovieSource = config.url != null && !config.url.trim().isEmpty() && !config.waitingForSources;
 
         StreamAnalyzer.analyze(config);
 
@@ -128,6 +133,9 @@ public class PlayerActivity extends AppCompatActivity {
         setupQualityButton();
         setupSubtitleButton();
         startProgressTicker();
+        if (getIntent().getBooleanExtra("moviePlayback", false)) {
+            movieUpdates = com.apix.app.player.MoviePlayerUpdates.observe(this::applyMovieUpdate);
+        }
 
         // External audio source: keep main video playing MUTED while a headless
         // ExoPlayer plays the external audio source (m3u8/mp3/etc.) in sync.
@@ -172,6 +180,51 @@ public class PlayerActivity extends AppCompatActivity {
             }
         } catch (Throwable error) {
             android.util.Log.e("PlayerActivity", "Could not update waiting player configuration", error);
+        }
+    }
+
+    private void applyMovieUpdate(String json) {
+        if (isFinishing() || isDestroyed() || json.equals(lastMoviePayload)) return;
+        lastMoviePayload = json;
+        try {
+            org.json.JSONObject rootJson = new org.json.JSONObject(json);
+            if (rootJson.has("sourceError")) {
+                hideWaitingOverlay();
+                Toast.makeText(this, rootJson.optString("sourceError"), Toast.LENGTH_LONG).show();
+                return;
+            }
+            StreamConfig incoming = new Gson().fromJson(json, StreamConfig.class);
+            if (incoming == null) return;
+            boolean same = com.apix.app.player.StreamPlaybackUpdates.sameContent(config, incoming);
+            if (!same) { saveProgress(); firstMovieSource = false; }
+            if (incoming.waitingForSources) {
+                if (!same) {
+                    config = incoming;
+                    engine.getPlayer().stop();
+                    engine.getPlayer().clearMediaItems();
+                    showWaitingOverlay(incoming.title);
+                }
+                return;
+            }
+            if (incoming.url == null || incoming.url.trim().isEmpty()) return;
+            if (firstMovieSource && same) {
+                String oldSubs = new Gson().toJson(config.subtitleTracks);
+                config = com.apix.app.player.StreamPlaybackUpdates.metadata(config, incoming);
+                boolean captionsChanged = !oldSubs.equals(new Gson().toJson(config.subtitleTracks));
+                engine.updateMetadata(config, captionsChanged);
+            } else {
+                config = incoming;
+                if (config.startPositionMs <= 0 && config.progressKey != null)
+                    config.startPositionMs = PlaybackProgressStore.position(this, config.progressKey);
+                engine.updateConfig(config);
+                firstMovieSource = true;
+                if (progressTicker != null) progressHandler.removeCallbacks(progressTicker);
+                startProgressTicker();
+            }
+            hideWaitingOverlay();
+            setupServerButton(); setupQualityButton(); setupSubtitleButton();
+        } catch (Exception error) {
+            android.util.Log.w("PlayerActivity", "Movie update rejected", error);
         }
     }
 
@@ -621,11 +674,16 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         saveProgress();
+        if (movieUpdates != null) movieUpdates.cancel(null);
+        if (getIntent().getBooleanExtra("moviePlayback", false)) {
+            com.apix.app.ui.Home.Movies.player.ApixUnifiedPlayback.INSTANCE.cancel();
+            com.apix.app.ui.screens.EpisodeNavigator.INSTANCE.clear();
+        }
         if (progressTicker != null) progressHandler.removeCallbacks(progressTicker);
         super.onDestroy();
         if (audioMixer != null) audioMixer.release();
         if (engine != null && engine.getPlayer() != null) {
-            engine.getPlayer().release();
+            engine.release();
         }
     }
 }

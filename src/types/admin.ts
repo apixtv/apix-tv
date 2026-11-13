@@ -1,7 +1,7 @@
 export type ActionType = 'direct_play' | 'open_submenu' | 'external_link';
 
 // Web-specific player types
-export type WebPlayerType = 'default' | 'custom' | 'iframe' | 'secure' | 'external_ios';
+export type WebPlayerType = 'default' | 'custom' | 'iframe' | 'secure' | 'external_ios' | 'player_activity';
 export type IOSPlayerType = 'native' | 'webview';
 
 // iOS external player apps

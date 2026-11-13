@@ -63,7 +63,7 @@ object VidySubtitleExtractor {
     /** Build the exact API search URL; season/episode are omitted for movies. */
     fun searchUrl(imdbId: String, season: Int? = null, episode: Int? = null, language: String? = null): String? {
         val normalizedId = imdbId.trim().lowercase(Locale.ROOT)
-        if (!normalizedId.matches(Regex("(?i)^tt\\d{5,12}$"))) return null
+        if (!normalizedId.matches(Regex("^(?:tt\\d{5,12}|\\d{1,10})$"))) return null
 
         val builder = SEARCH_ENDPOINT.toHttpUrl().newBuilder()
             .addQueryParameter("id", normalizedId)
@@ -252,7 +252,7 @@ object VidySubtitleExtractor {
         maxPerLanguage: Int = 2000,
     ): List<SubtitleData> = withContext(Dispatchers.IO) {
         val url = searchUrl(imdbId, season, episode)
-            ?: throw IllegalArgumentException("Invalid IMDb id: $imdbId")
+            ?: throw IllegalArgumentException("Invalid IMDb/TMDB id: $imdbId")
 
         fun fetchRows(searchUrl: String): List<JSONObject> {
             val request = Request.Builder()

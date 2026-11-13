@@ -920,9 +920,9 @@ fun PlayerScreen(
         return true
     }
 
-    LaunchedEffect(config.subtitles, playerReady) {
+    LaunchedEffect(resolvedConfig.subtitles, playerReady) {
         if (!subtitleChosen && !subtitleSelecting && playerReady) {
-            val arabic = config.subtitles
+            val arabic = resolvedConfig.subtitles
                 ?.filter { track ->
                     val language = track.language.trim().lowercase(Locale.ROOT).substringBefore('-')
                     language in setOf("ar", "ara", "arab", "arabic") ||
@@ -1333,7 +1333,7 @@ fun PlayerScreen(
                                     PlayerControlButton(icon = Icons.Default.Tv, contentDescription = "Episodes", size = 32) { showEpisodesDrawer = true }
                                 }
 
-                                if (!config.subtitles.isNullOrEmpty() || !config.subtitleUrl.isNullOrEmpty() || hasEmbeddedSubtitles) {
+                                if (!resolvedConfig.subtitles.isNullOrEmpty() || !resolvedConfig.subtitleUrl.isNullOrEmpty() || hasEmbeddedSubtitles) {
                                     PlayerControlButton(icon = Icons.Default.ClosedCaption, contentDescription = "Subtitles", size = 32) { showSubtitleDialog = true }
                                 }
 
@@ -1389,7 +1389,7 @@ fun PlayerScreen(
             }
 
             if (showSubtitleDialog) {
-                val externalTracks = config.subtitles ?: listOfNotNull(config.subtitleUrl?.let { SubtitleTrack(it, "ar", "عربي") })
+                val externalTracks = resolvedConfig.subtitles ?: listOfNotNull(resolvedConfig.subtitleUrl?.let { SubtitleTrack(it, "ar", "عربي") })
                 com.apix.app.player.subtitles.SubtitleDialog(
                     tracks = com.apix.app.player.subtitles.ApixSubtitles.sortArabicFirst((externalTracks + embeddedSubtitleTracks).distinctBy { it.url }),
                     activeUrl = activeSubtitle,

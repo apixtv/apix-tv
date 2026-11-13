@@ -27,7 +27,10 @@ import java.util.Locale
  */
 object ApixUnifiedPlayback {
 
-    private const val PLAYER_CLASS = "com.apix.app.ComposeActivity"
+    private fun playerClass(context: Context): Class<*> =
+        if (com.apix.app.player.PlayerSelection.useActivity(
+                com.apix.app.ui.Home.Movies.engine.MovieGateway(context).config().playerType))
+            com.apix.app.PlayerActivity::class.java else com.apix.app.ComposeActivity::class.java
 
     // ----------------------------------------------------------------- models
 
@@ -319,7 +322,7 @@ object ApixUnifiedPlayback {
             .put("isVod", true).put("waitingForSources", true).put("progressKey", progressKey).toString()
         updates.value = json
         return runCatching {
-            context.startActivity(Intent(context, com.apix.app.ComposeActivity::class.java)
+            context.startActivity(Intent(context, playerClass(context))
                 .putExtra("streamConfig", json).putExtra("moviePlayback", true))
             true
         }.getOrDefault(false)
@@ -337,6 +340,7 @@ object ApixUnifiedPlayback {
     fun launch(context: Context, title: String, links: List<ExtractorLink>, subtitles: List<SubtitleData>,
         progressKey: String? = null): Boolean {
         if (progressKey != activeKey) return false
+        // Keep the destination selected at launchWaiting; later discoveries only publish metadata.
         val json = buildConfigJson(title, group(links), subtitles, progressKey) ?: return false
         updates.value = json
         return true

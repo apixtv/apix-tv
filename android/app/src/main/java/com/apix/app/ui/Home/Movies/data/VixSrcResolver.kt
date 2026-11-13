@@ -95,6 +95,24 @@ object VixSrcResolver {
         })();
     """.trimIndent()
 
+    private val MUTE_MEDIA_SCRIPT = """
+        (function() {
+            function muteMedia() {
+                var elements = document.querySelectorAll('video, audio');
+                for (var i = 0; i < elements.length; i++) {
+                    elements[i].muted = true; elements[i].volume = 0; elements[i].pause();
+                }
+            }
+            muteMedia();
+            if (!window.__apixMuteMedia) {
+                window.__apixMuteMedia = true;
+                window.addEventListener('DOMContentLoaded', muteMedia);
+                window.addEventListener('load', muteMedia);
+                setInterval(muteMedia, 300);
+            }
+        })();
+    """.trimIndent()
+
     private val PAGE_SUBTITLE_TRACKS_SCRIPT = """
         JSON.stringify(Array.prototype.map.call(document.querySelectorAll('track'), function (t) {
           return {
@@ -305,7 +323,7 @@ object VixSrcResolver {
                     if (!finished.compareAndSet(false, true)) return
                     finishTask?.let(main::removeCallbacks)
                     main.post {
-                        runCatching { web?.stopLoading(); web?.destroy() }
+                        runCatching { web?.stopLoading(); web?.loadUrl("about:blank"); web?.destroy(); web = null }
                         web = null
                     }
                     if (cont.isActive) cont.resume(Unit)
@@ -343,7 +361,7 @@ object VixSrcResolver {
                             playlistUrls.add(master)
                             collectPageSubtitleTracks(view)
                             Log.i(TAG, "Captured signed master playlist (window object or page script)")
-                            scheduleFinish(1_500L)
+                            finish()
                         } else if (attemptsLeft > 0 && !finished.get()) {
                             // The player creates window.masterPlaylist asynchronously after the
                             // document load. Poll briefly instead of stopping after first 2 sec.
@@ -358,24 +376,30 @@ object VixSrcResolver {
                 cont.invokeOnCancellation {
                     if (finished.compareAndSet(false, true)) {
                         finishTask?.let(main::removeCallbacks)
-                        main.post { runCatching { web?.stopLoading(); web?.destroy() } }
+                        main.post { runCatching { web?.stopLoading(); web?.loadUrl("about:blank"); web?.destroy(); web = null } }
                     }
                 }
 
                 main.post {
+                    if (finished.get() || !cont.isActive) return@post
                     try {
                         val view = WebView(appContext)
                         web = view
                         view.settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
-                            mediaPlaybackRequiresUserGesture = false
+                            mediaPlaybackRequiresUserGesture = true
                             userAgentString = UA
                             cacheMode = WebSettings.LOAD_DEFAULT
                             blockNetworkImage = true
                         }
                         view.webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                if (!finished.get()) view?.evaluateJavascript(MUTE_MEDIA_SCRIPT, null)
+                            }
                             override fun onPageFinished(view: WebView?, url: String?) {
+                                if (finished.get()) return
+                                view?.evaluateJavascript(MUTE_MEDIA_SCRIPT, null)
                                 pageCookies.set(
                                     runCatching { CookieManager.getInstance().getCookie(page) }.getOrNull()
                                 )

@@ -10,7 +10,7 @@ object PlaybackUpdates {
     )
     fun metadata(active: PlayerConfig, incoming: PlayerConfig): PlayerConfig = active.copy(
         fallbackServers = incoming.fallbackServers, servers = incoming.servers,
-        subtitles = incoming.subtitles ?: active.subtitles,
+        subtitles = incoming.subtitles?.takeIf { it.isNotEmpty() } ?: active.subtitles,
         subtitleUrl = incoming.subtitleUrl ?: active.subtitleUrl,
         audioSources = incoming.audioSources, packageChannels = incoming.packageChannels,
         logoOverlay = incoming.logoOverlay,

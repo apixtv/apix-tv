@@ -80,10 +80,9 @@ object SubtitleProviderEngine {
         season: Int? = null,
         episode: Int? = null,
     ): ResolutionSummary = withContext(Dispatchers.IO) {
-        val normalizedImdb = imdbId.trim().lowercase(Locale.ROOT)
-        require(Regex("^tt\\d{5,12}$").matches(normalizedImdb)) {
-            "Invalid IMDb id: $imdbId"
-        }
+        val normalizedImdb = SubtitleLookupRules.contentId(imdbId)
+            ?: throw IllegalArgumentException("Invalid IMDb/TMDB id")
+        val hasImdb = SubtitleLookupRules.isImdb(normalizedImdb)
         if (!isMovie) {
             require((season ?: 0) > 0 && (episode ?: 0) > 0) {
                 "Season and episode are required for series/anime subtitle lookup"
@@ -121,7 +120,7 @@ object SubtitleProviderEngine {
                     )
                 }.getOrDefault(emptyList())
                 addAll(internalItems, "internal:vidy")
-                if (missingLanguages(required, collected.values).isNotEmpty()) {
+                if (hasImdb && missingLanguages(required, collected.values).isNotEmpty()) {
                     val stremioItems = runCatching {
                         StremioSubtitleExtractor.resolve(
                             normalizedImdb,
@@ -145,7 +144,7 @@ object SubtitleProviderEngine {
 
         // Engine 2: failover Workers. A Worker is never called after the requested languages
         // are complete. If it returns only one language, the next Worker may fill the gap.
-        if (settings.worker.enabled && missing.isNotEmpty()) {
+        if (settings.worker.enabled && hasImdb && missing.isNotEmpty()) {
             val urls = settings.worker.urls
                 .orEmpty()
                 .map(String::trim)
@@ -177,7 +176,7 @@ object SubtitleProviderEngine {
                     Log.w(TAG, "$display failed: ${error.message}", error)
                 }
             }
-        } else if (settings.worker.enabled && missing.isNotEmpty()) {
+        } else if (settings.worker.enabled && hasImdb && missing.isNotEmpty()) {
             Log.w(TAG, "worker engine enabled but no Worker URLs are configured")
         }
 

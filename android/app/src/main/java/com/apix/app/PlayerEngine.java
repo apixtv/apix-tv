@@ -60,6 +60,7 @@ public class PlayerEngine {
     private final Context context;
     private StreamConfig config;
     private ExoPlayer player;
+    private final java.util.concurrent.atomic.AtomicInteger loadVersion = new java.util.concurrent.atomic.AtomicInteger();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final DefaultLoadErrorHandlingPolicy errorPolicy = new DefaultLoadErrorHandlingPolicy(5);
 
@@ -89,6 +90,8 @@ public class PlayerEngine {
                 .setLoadControl(loadControl)
                 .build();
 
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .setPreferredTextLanguage("ar").setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build());
         attachErrorListener();
         view.setPlayer(player);
         new RetryManager().attach(player, config);
@@ -113,11 +116,30 @@ public class PlayerEngine {
         }
     }
 
+    public void updateMetadata(StreamConfig updated, boolean captionsChanged) {
+        this.config = updated;
+        if (captionsChanged && player != null && updated.url != null) {
+            boolean playing = player.getPlayWhenReady();
+            load(updated.url, null, null, player.getCurrentPosition(), playing);
+        }
+    }
+    public void release() {
+        loadVersion.incrementAndGet();
+        io.shutdownNow();
+        if (player != null) { player.release(); player = null; }
+    }
+
     public void load(final String rawUrl,
                      final Map<String, String> extraHeaders,
                      final String uaOverride,
                      final long startPositionMs) {
+        load(rawUrl, extraHeaders, uaOverride, startPositionMs, true);
+    }
+    private void load(final String rawUrl, final Map<String, String> extraHeaders,
+                      final String uaOverride, final long startPositionMs, final boolean playing) {
+        final int version = loadVersion.incrementAndGet();
         io.execute(() -> {
+            if (version != loadVersion.get()) return;
             DynamicStreamResolver.Resolved r = DynamicStreamResolver.resolve(rawUrl);
             Map<String, String> merged = buildHeaderMap(config, r);
             if (extraHeaders != null) {
@@ -137,11 +159,11 @@ public class PlayerEngine {
             final MediaSource finalSource = source;
             new Handler(Looper.getMainLooper()).post(() -> {
                 try {
-                    if (player == null || finalSource == null) return;
+                    if (player == null || finalSource == null || version != loadVersion.get()) return;
                     player.setMediaSource(finalSource);
                     player.prepare();
                     if (startPositionMs > 0) player.seekTo(startPositionMs);
-                    player.play();
+                    player.setPlayWhenReady(playing);
                 } catch (Exception e) {
                     showError("init failed", e.getMessage());
                 }
@@ -176,7 +198,7 @@ public class PlayerEngine {
                                 .setMimeType(subtitleMime(t))
                                 .setLanguage(notEmpty(t.language) ? t.language : null)
                                 .setLabel(notEmpty(t.name) ? t.name : t.language)
-                                .setSelectionFlags(0)
+                                .setSelectionFlags("ar".equals(t.language) || "ara".equals(t.language) ? C.SELECTION_FLAG_DEFAULT : 0)
                                 .build();
                 all.add(new SingleSampleMediaSource.Factory(subFactory)
                         .setLoadErrorHandlingPolicy(errorPolicy)
