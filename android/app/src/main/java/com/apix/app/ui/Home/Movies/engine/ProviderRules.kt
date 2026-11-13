@@ -14,7 +14,25 @@ data class MoviesConfig(
     @SerializedName("providers") val providers: List<ProviderRule> = emptyList(),
     /** Independent subtitle engines controlled by the same remote config. */
     @SerializedName("subtitleEngines") val subtitleEngines: SubtitleEnginesConfig = SubtitleEnginesConfig(),
+    /** Independent movie engine 3. The admin panel supplies ordered Worker base URLs. */
+    @SerializedName("movieEngine3") val movieEngine3: MovieEngine3Config = MovieEngine3Config(),
 )
+
+/**
+ * Ordered Worker failover for Movie Engine 3. Only one Worker is contacted at a time.
+ * Each Worker internally runs its own source adapters and returns source-level JSON configs.
+ */
+data class MovieEngine3Config(
+    @SerializedName("enabled") val enabled: Boolean = false,
+    @SerializedName(value = "workers", alternate = ["urls", "workerUrls"])
+    val workers: List<String> = emptyList(),
+    /** Total attempts per Worker: clamped to 1..2 (one retry maximum). */
+    @SerializedName("maxAttemptsPerWorker") val maxAttemptsPerWorker: Int = 2,
+    @SerializedName("timeoutMs") val timeoutMs: Long = 18_000L,
+    /** Maximum wall-clock budget across the ordered Worker list. */
+    @SerializedName("maxTotalMs") val maxTotalMs: Long = 60_000L,
+)
+
 
 /** Subtitle-engine switches and fallback configuration delivered by the Control Panel. */
 data class SubtitleEnginesConfig(

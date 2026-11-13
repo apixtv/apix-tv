@@ -135,6 +135,8 @@ android {
         buildConfig true
     }
 
+    testOptions { unitTests.returnDefaultValues = true }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -161,6 +163,7 @@ kotlin {
 
 dependencies {
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
     implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
 
     // One Compose baseline for live TV and movie UI.

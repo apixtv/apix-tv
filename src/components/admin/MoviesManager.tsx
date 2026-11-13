@@ -11,6 +11,8 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Plus, Trash2, Save, Upload, Check, PlaySquare, Tv } from 'lucide-react';
 import { toast } from 'sonner';
 import SubtitleEnginesSection from './SubtitleEnginesSection';
+import MovieEngine3Section from './MovieEngine3Section';
+import { DEFAULT_MOVIE_ENGINE_3, normalizeMovieEngine3, type MovieEngine3Config } from '@/lib/movieEngine3';
 import { DEFAULT_SUBTITLE_ENGINES, normalizeSubtitleEngines, type SubtitleEnginesConfig } from '@/lib/subtitleEngines';
 
 interface MoviesConfig {
@@ -22,6 +24,7 @@ interface MoviesConfig {
   timpdKeys: string[];
   providers: MovieProvider[];
   subtitleEngines: SubtitleEnginesConfig;
+  movieEngine3: MovieEngine3Config;
 }
 
 const EMPTY: MoviesConfig = {
@@ -32,7 +35,8 @@ const EMPTY: MoviesConfig = {
   playerType: 'kt',
   timpdKeys: [''],
   providers: [],
-  subtitleEngines: DEFAULT_SUBTITLE_ENGINES
+  subtitleEngines: DEFAULT_SUBTITLE_ENGINES,
+  movieEngine3: DEFAULT_MOVIE_ENGINE_3
 };
 
 export default function MoviesManager() {
@@ -40,6 +44,7 @@ export default function MoviesManager() {
   const [text, setText] = useState('[]');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [storedFields, setStoredFields] = useState<Record<string, unknown>>({});
 
   useEffect(() => {
     (async () => {
@@ -51,6 +56,7 @@ export default function MoviesManager() {
           .maybeSingle();
         if (error) throw error;
         const value = (data?.value ?? {}) as Partial<MoviesConfig>;
+        setStoredFields(value as Record<string, unknown>);
         const providers = parseProviders(JSON.stringify(value.providers ?? []));
         setConfig({
           enabled: value.enabled !== false,
@@ -60,7 +66,8 @@ export default function MoviesManager() {
           playerType: value.playerType === 'engine2' ? 'engine2' : 'kt',
           timpdKeys: value.timpdKeys?.length ? value.timpdKeys : [''],
           providers,
-          subtitleEngines: normalizeSubtitleEngines((value as Record<string, unknown>).subtitleEngines)
+          subtitleEngines: normalizeSubtitleEngines((value as Record<string, unknown>).subtitleEngines),
+          movieEngine3: normalizeMovieEngine3(value.movieEngine3)
         });
         setText(JSON.stringify(providers, null, 2));
       } catch (e) {
@@ -90,9 +97,11 @@ export default function MoviesManager() {
         {
           key: 'movies_config',
           value: {
+            ...storedFields,
             ...config,
             providers,
             subtitleEngines: normalizeSubtitleEngines(config.subtitleEngines),
+            movieEngine3: normalizeMovieEngine3(config.movieEngine3),
             timpdKeys: config.timpdKeys.map(k => k.trim()).filter(Boolean)
           },
           description: 'Universal JSON movie providers and player configuration'
@@ -283,6 +292,9 @@ export default function MoviesManager() {
           </div>
         ))}
       </section>
+
+      <MovieEngine3Section value={config.movieEngine3}
+        onChange={movieEngine3 => setConfig(c => ({ ...c, movieEngine3 }))} />
 
       <Button className="w-full" disabled={saving} onClick={save}>
         <Save className="h-4 w-4" />

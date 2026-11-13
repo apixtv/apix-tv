@@ -188,15 +188,8 @@ class ApixRepository(private val context: Context) {
         val cachedAt = prefs.getLong(KEY_CACHED_AT, 0L)
         val cachedJson = prefs.getString(KEY_CATALOG, null)
         val calNow = java.util.Calendar.getInstance()
-        val calCached = java.util.Calendar.getInstance().apply { timeInMillis = cachedAt }
-        // Daily refresh boundary is 12:00: refresh once the cache predates the latest 12 o'clock.
-        val lastBoundary = (calNow.clone() as java.util.Calendar).apply {
-            set(java.util.Calendar.HOUR_OF_DAY, 12); set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-            if (after(calNow)) add(java.util.Calendar.DAY_OF_YEAR, -1)
-        }.timeInMillis
-        @Suppress("UNUSED_VARIABLE") val unusedCached = calCached
-        val isNewDay = cachedAt <= 0L || cachedAt < lastBoundary
+        // Refresh at local midnight (00:00), including year rollover.
+        val isNewDay = DashboardRefresh.isNewDay(cachedAt, calNow.timeInMillis)
 
         val fresh = !forceRefresh && !isNewDay &&
             cachedJson != null &&
@@ -596,7 +589,13 @@ class ApixRepository(private val context: Context) {
         onProgress: (String) -> Unit = {},
     ) = kotlinx.coroutines.coroutineScope {
         val seen = Collections.synchronizedSet(mutableSetOf<String>())
-        val emit: (ExtractorLink) -> Unit = { if (seen.add(it.url)) onLink(it) }
+        val emit: (ExtractorLink) -> Unit = {
+            val identity = listOf(it.sourceId.orEmpty(), it.source, it.url,
+                it.headers.toSortedMap().toString(), it.playerType,
+                (it as? DrmExtractorLink)?.let { drm -> listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl).toString() }.orEmpty()
+            ).joinToString("|")
+            if (seen.add(identity)) onLink(it)
+        }
         val config = gateway.config()
         if (com.apix.app.iptv.IptvAccount.isActive(context)) {
             launch {
@@ -635,6 +634,29 @@ class ApixRepository(private val context: Context) {
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "VixSrc resolution failed", e) }
         }
+        // Movie Engine 3 is a separate, ordered Worker failover path. It never calls the
+        // subtitle Worker or the older provider Worker list, and it does not replace the two
+        // existing playback engines above. It emits each Worker source as an ExtractorLink;
+        // ApixUnifiedPlayback then adds it to the existing server selector.
+        val rawEngine3 = (config.movieEngine3 as com.apix.app.ui.Home.Movies.engine.MovieEngine3Config?)
+            ?: com.apix.app.ui.Home.Movies.engine.MovieEngine3Config()
+        val movieEngine3 = rawEngine3.copy(workers = (rawEngine3.workers as List<String>?).orEmpty())
+        if (movieEngine3.enabled && movieEngine3.workers.isNotEmpty()) launch {
+            try {
+                val summary = com.apix.app.ui.Home.Movies.engine.MovieEngine3Client().resolve(
+                    settings = movieEngine3,
+                    item = item.copy(tmdbId = tmdb),
+                    season = season,
+                    episode = episode,
+                    onLink = emit,
+                    onSub = { /* Video providers do not supply subtitles; independent engine only. */ },
+                    onProgress = { stage -> onProgress("محرك 3: $stage") },
+                )
+                Log.i(TAG, "Movie Engine 3 finished: workers=${summary.attemptedWorkers.size}, sources=${summary.successfulSources}, links=${summary.emittedLinks}, result=${summary.stoppedBy}")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Log.w(TAG, "Movie Engine 3 failed: ${e.javaClass.simpleName}") }
+        }
+
         UniversalExtractor(context).resolve(config.providers, item, season, episode, emit, onProgress)
     }
 

@@ -135,7 +135,15 @@ data class FallbackServer(
     var drmClearKeyCombined: String? = null,
     var drmClearKeyMode: String? = null,
     var drmLicenseHeaders: List<CustomHeader>? = null,
-    var qualities: List<VideoQuality>? = null
+    var qualities: List<VideoQuality>? = null,
+    /** Source-specific fields preserved when an Engine 3 server is selected. */
+    var backupUrl: String? = null,
+    var subtitleUrl: String? = null,
+    var audioSources: List<AudioSource>? = null,
+    var subtitleTracks: List<SubtitleTrack>? = null,
+    var forcedAspectRatio: String? = null,
+    var lockAspectRatio: Boolean? = null,
+    var webViewOrientation: String? = null
 )
 
 data class SideMenu(

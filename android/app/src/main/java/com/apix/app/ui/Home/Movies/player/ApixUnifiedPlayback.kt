@@ -7,6 +7,7 @@ import com.apix.app.ui.Home.Movies.data.SubtitleOrigin
 import com.apix.app.ui.Home.Movies.data.DrmExtractorLink
 import com.apix.app.ui.Home.Movies.data.ExtractorLink
 import com.apix.app.ui.Home.Movies.data.ExtractorLinkType
+import com.apix.app.data.AudioSource
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -40,17 +41,27 @@ object ApixUnifiedPlayback {
     )
 
     data class Server(
+        val id: String,
         val name: String,
         val referer: String?,
         val userAgent: String?,
         val headers: Map<String, String>,
         val variants: MutableList<Variant>,
+        val playerType: String = "native",
+        val backupUrl: String? = null,
+        val subtitleUrl: String? = null,
+        val audioSources: List<AudioSource> = emptyList(),
+        val forcedAspectRatio: String? = null,
+        val lockAspectRatio: Boolean = false,
+        val webViewOrientation: String? = null,
+        val drmLicenseHeaders: Map<String, String> = emptyMap(),
     )
 
     // --------------------------------------------------------------- grouping
 
     /** Stable identity of the real source behind a link (never the quality). */
     private fun serverKey(link: ExtractorLink): String {
+        link.sourceId?.trim()?.takeIf { it.isNotEmpty() }?.let { return it.lowercase(Locale.ROOT) }
         val source = link.source.trim()
         if (source.isNotEmpty()) return serverName(source).lowercase(Locale.ROOT)
         // fall back to the hostname, quality words stripped from the name
@@ -92,16 +103,32 @@ object ApixUnifiedPlayback {
             .filter { it.url.isNotBlank() }
             .sortedWith(compareBy<ExtractorLink> { when (it.source) { "سيرفر الرئيسي" -> 0; "سيرفر الأساسي" -> 0; "سيرفر الأساسي 2" -> 1; else -> 2 } }.thenByDescending { ApixLinkPolicy.score(it) })
             .forEach { link ->
-                if (!seenUrls.add(link.url)) return@forEach
                 val key = serverKey(link)
-                val display = serverName(link.source.ifBlank { link.name }).ifBlank { link.name }
+                val dedupeKey = listOf(
+                    key, link.url,
+                    link.headers.toSortedMap().entries.joinToString("&") { "${it.key}=${it.value}" },
+                    link.playerType,
+                    (link as? DrmExtractorLink)?.let { drm -> listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl).joinToString(":") }.orEmpty(),
+                ).joinToString("|")
+                if (!seenUrls.add(dedupeKey)) return@forEach
+                val display = if (!link.sourceId.isNullOrBlank()) link.source.trim().ifBlank { link.name }
+                    else serverName(link.source.ifBlank { link.name }).ifBlank { link.name }
                 val server = servers.getOrPut(key) {
                     Server(
+                        id = link.sourceId?.takeIf { it.isNotBlank() } ?: key,
                         name = display,
                         referer = link.referer.takeIf { it.isNotBlank() },
                         userAgent = link.headers["User-Agent"] ?: link.headers["user-agent"],
                         headers = link.headers,
                         variants = mutableListOf(),
+                        playerType = link.playerType,
+                        backupUrl = link.backupUrl,
+                        subtitleUrl = link.subtitleUrl,
+                        audioSources = link.audioSources.map { AudioSource(name = it.name, url = it.url) },
+                        forcedAspectRatio = link.forcedAspectRatio,
+                        lockAspectRatio = link.lockAspectRatio,
+                        webViewOrientation = link.webViewOrientation,
+                        drmLicenseHeaders = link.drmLicenseHeaders,
                     )
                 }
                 // never let the same quality show twice inside one server
@@ -138,10 +165,24 @@ object ApixUnifiedPlayback {
         val license = drm.licenseUrl
         if (kid.isNullOrBlank() && key.isNullOrBlank() && license.isNullOrBlank()) return null
         return JSONObject().apply {
-            put("scheme", if (!license.isNullOrBlank() && kid.isNullOrBlank()) "widevine" else "clearkey")
+            put("scheme", drm.scheme?.takeIf { it.isNotBlank() }
+                ?: if (!license.isNullOrBlank() && kid.isNullOrBlank()) "widevine" else "clearkey")
             if (!license.isNullOrBlank()) put("licenseUrl", license)
             if (!kid.isNullOrBlank()) put("keyId", kid)
             if (!key.isNullOrBlank()) put("key", key)
+        }
+    }
+
+    private fun actionTypeFor(playerType: String): String = when (playerType.lowercase(Locale.ROOT)) {
+        "jw", "jw_web" -> "jw_web"
+        "shaka", "shaka_web", "hybrid", "webview" -> "shaka_web"
+        else -> "native"
+    }
+
+    private fun audioJson(sources: List<AudioSource>): JSONArray = JSONArray().apply {
+        sources.forEach { source ->
+            val url = source.url.orEmpty()
+            if (url.isNotBlank()) put(JSONObject().put("name", source.name.orEmpty()).put("url", url))
         }
     }
 
@@ -184,8 +225,15 @@ object ApixUnifiedPlayback {
         root.put("title", title)
         val fallbackUrl = servers.firstOrNull { it.variants.isNotEmpty() }?.variants?.firstOrNull()?.url ?: firstVariant.url
         root.put("url", fallbackUrl)
-        root.put("actionType", "native")
+        root.put("actionType", actionTypeFor(firstWithVariant.playerType))
         root.put("isVod", true)
+        firstWithVariant.webViewOrientation?.let { root.put("webViewOrientation", it) }
+        firstWithVariant.backupUrl?.let { root.put("backupUrl", it) }
+        firstWithVariant.subtitleUrl?.let { root.put("subtitleUrl", it) }
+        firstWithVariant.forcedAspectRatio?.let { root.put("forcedAspectRatio", it) }
+        if (firstWithVariant.lockAspectRatio) root.put("lockAspectRatio", true)
+        if (firstWithVariant.audioSources.isNotEmpty()) root.put("audioSources", audioJson(firstWithVariant.audioSources))
+        if (firstWithVariant.drmLicenseHeaders.isNotEmpty()) root.put("drmLicenseHeaders", headersJson(firstWithVariant.drmLicenseHeaders))
         if (!progressKey.isNullOrBlank()) root.put("progressKey", progressKey)
         if (startPositionMs > 0) root.put("startPositionMs", startPositionMs)
 
@@ -206,11 +254,20 @@ object ApixUnifiedPlayback {
         val serversJson = JSONArray()
         servers.forEach { s ->
             val so = JSONObject()
+            so.put("id", s.id)
             so.put("name", s.name)
             so.put("url", s.variants.first().url)
+            so.put("playerType", s.playerType)
             s.referer?.let { so.put("referer", it) }
             s.userAgent?.let { so.put("userAgent", it) }
+            s.backupUrl?.let { so.put("backupUrl", it) }
+            s.subtitleUrl?.let { so.put("subtitleUrl", it) }
+            s.forcedAspectRatio?.let { so.put("forcedAspectRatio", it) }
+            so.put("lockAspectRatio", s.lockAspectRatio)
+            s.webViewOrientation?.let { so.put("webViewOrientation", it) }
             if (s.headers.isNotEmpty()) so.put("headers", headersJson(s.headers))
+            if (s.audioSources.isNotEmpty()) so.put("audioSources", audioJson(s.audioSources))
+            if (s.drmLicenseHeaders.isNotEmpty()) so.put("drmLicenseHeaders", headersJson(s.drmLicenseHeaders))
             val vs = JSONArray()
             s.variants.forEach { v ->
                 val vo = JSONObject()

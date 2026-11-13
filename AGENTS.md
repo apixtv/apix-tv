@@ -1,4 +1,7 @@
 # Architecture rules
+- Movie Engine 3 contacts ordered Workers sequentially with at most one retry and preserves per-source metadata in the existing playback bridge; independent subtitles stay separate to prevent source switches from changing captions.
+- Movie Engine 3 config is allowlisted identically in admin and movie-gateway, with parity tests; old and unknown movie settings survive admin saves for compatibility.
+- Dashboard cache uses the device's local midnight boundary to refresh each civil day, including timezone and year transitions.
 - Keep movies inside the app feature package with declarative JSON extraction and bounded cancellable workers; downloaded executable plugin modules are retired to avoid cross-module build coupling.
 - Movie account data and metadata cross the configured Worker gateway; favorites are scoped and authorized server-side, with account-partitioned local caches.
 - Movie playback opens ComposeActivity immediately and feeds source updates through a lifecycle-cancellable session without recreating the player.

@@ -11,6 +11,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.apix.app.ui.screens.PlayerScreen
+import com.apix.app.ui.screens.ENGINE_NATIVE
+import com.apix.app.ui.screens.ENGINE_HYBRID
 import com.apix.app.player.PlaybackUpdates
 
 @Composable
@@ -19,6 +21,7 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
     var config by remember { mutableStateOf<PlayerConfig?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var currentKey by remember { mutableStateOf<String?>(null) }
+    var activeEngine by remember { mutableStateOf(ENGINE_NATIVE) }
     BackHandler { onBack() }
     DisposableEffect(Unit) { onDispose { ApixUnifiedPlayback.cancel(); com.apix.app.ui.screens.EpisodeNavigator.clear() } }
     LaunchedEffect(update, initialJson) {
@@ -28,7 +31,10 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
             val key = root.optString("progressKey").takeIf { it.isNotBlank() && it != "null" }
             if (key != null && key != currentKey) {
                 // A different episode was requested from inside the player: start fresh.
-                if (currentKey != null) config = null
+                if (currentKey != null) {
+                    config = null
+                    activeEngine = ENGINE_NATIVE
+                }
                 currentKey = key
             }
             when {
@@ -38,7 +44,17 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
                     val incoming = parseMovieConfig(root)
                     require(incoming.url.isNotBlank()) { "لم يتم العثور على مصدر مشاهدة متاح" }
                     val active = config
-                    config = if (active == null) incoming else PlaybackUpdates.metadata(active, incoming)
+                    if (active == null) {
+                        config = incoming
+                        activeEngine = when (incoming.actionType) {
+                            "shaka_web", "jw_web" -> ENGINE_HYBRID
+                            else -> ENGINE_NATIVE
+                        }
+                    } else {
+                        // Progressive updates add servers. Do not reset the user's current
+                        // player engine merely because a later source arrived.
+                        config = PlaybackUpdates.metadata(active, incoming)
+                    }
                     error = null
                 }
             }
@@ -46,7 +62,29 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
     }
     val active = config
     if (active != null) {
-        key(currentKey) { PlayerScreen(config = active, onBack = onBack) }
+        // A JW <-> Shaka switch keeps the same broad Hybrid engine but requires a fresh
+        // WebView/player instance with the selected source's implementation.
+        key(currentKey, activeEngine, active.actionType, active.hybridPlayerType) {
+            if (activeEngine == ENGINE_HYBRID) {
+                com.apix.app.ui.screens.HybridPlayerScreen(
+                    config = active,
+                    onBack = onBack,
+                    onSwitchEngine = { nextConfig, engine ->
+                        config = nextConfig
+                        activeEngine = if (engine == ENGINE_HYBRID) ENGINE_HYBRID else ENGINE_NATIVE
+                    },
+                )
+            } else {
+                PlayerScreen(
+                    config = active,
+                    onBack = onBack,
+                    onSwitchEngine = { nextConfig, engine ->
+                        config = nextConfig
+                        activeEngine = if (engine == ENGINE_HYBRID) ENGINE_HYBRID else ENGINE_NATIVE
+                    },
+                )
+            }
+        }
     } else {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -71,7 +109,7 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
         val server = servers?.optJSONObject(i) ?: continue
         val serverName = server.optString("name").ifBlank { "سيرفر " + (i + 1) }
         val variants = server.optJSONArray("variants")
-        val srvHeaders = common + headers(server.optJSONObject("headers"))
+        val srvHeaders = if (server.has("headers")) headers(server.optJSONObject("headers")) else common
         val serverQualities = mutableListOf<VideoQuality>()
         var primaryUrl: String? = null
         var primaryDrm: JSONObject? = null
@@ -84,7 +122,7 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
             val vHeaders = srvHeaders + headers(variant.optJSONObject("headers"))
             val qNum = variant.optInt("quality", 0)
             val qName = variant.optString("name").ifBlank { if (qNum > 0) "${qNum}p" else "Auto" }
-            val vDrm = variant.optJSONObject("drm")
+            val vDrm = variant.optJSONObject("drm") ?: server.optJSONObject("drm")
 
             serverQualities.add(VideoQuality(
                 name = qName,
@@ -100,29 +138,75 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
             }
         }
 
+        // A worker may return the player's simple single-server JSON (url + headers),
+        // or the richer multi-server JSON. Parse both without requiring variants[].
+        if (primaryUrl == null) {
+            val directServerUrl = server.optString("url")
+            if (directServerUrl.isNotBlank()) {
+                val directHeaders = srvHeaders
+                val directDrm = server.optJSONObject("drm")
+                serverQualities.add(VideoQuality(
+                    name = "Auto",
+                    url = directServerUrl,
+                    quality = server.optInt("quality", 0),
+                    headers = directHeaders,
+                    drm = directDrm?.let { PlayerDrm(it.optString("licenseUrl"), it.optString("scheme"), it.optString("keyId"), it.optString("key")) },
+                ))
+                primaryUrl = directServerUrl
+                primaryDrm = directDrm
+                primaryHeaders = directHeaders
+            }
+        }
+
         if (primaryUrl != null) {
             val sortedQualities = serverQualities.sortedByDescending { it.quality }
             val explicitQualities = sortedQualities.filter { it.quality > 0 }
-            if (defaultQualityTracks == null && explicitQualities.size > 1) {
-                // Explicit per-quality source links get the custom quality list. A single Auto
-                // HLS master must stay adaptive so Media3 can expose both video qualities and
-                // alternate audio tracks from its manifest.
+            if (i == 0 && explicitQualities.size > 1) {
                 defaultQualityTracks = explicitQualities
+            }
+            val serverAudio = server.optJSONArray("audioSources")?.let { arr ->
+                (0 until arr.length()).mapNotNull { index ->
+                    val row = arr.optJSONObject(index) ?: return@mapNotNull null
+                    val audioUrl = row.optString("url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    AudioSource(row.optString("name").ifBlank { "صوت ${index + 1}" }, audioUrl)
+                }
+            }
+            val serverSubtitles = server.optJSONArray("subtitleTracks")?.let { arr ->
+                (0 until arr.length()).mapNotNull { index ->
+                    val row = arr.optJSONObject(index) ?: return@mapNotNull null
+                    val subtitleUrl = row.optString("url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    SubtitleTrack(
+                        url = subtitleUrl,
+                        language = row.optString("language", "und"),
+                        label = row.optString("name", "ترجمة"),
+                        mimeType = row.optString("mimeType"),
+                        headers = headers(row.optJSONObject("headers")),
+                    )
+                }
             }
             fallbacks.add(FallbackServer(
                 id = server.optString("id").ifBlank { "srv_" + i },
                 name = serverName,
                 url = primaryUrl,
-                userAgent = primaryHeaders["User-Agent"],
-                referer = primaryHeaders["Referer"],
-                cookie = primaryHeaders["Cookie"],
-                origin = primaryHeaders["Origin"],
+                playerType = server.optString("playerType").takeIf { it.isNotBlank() },
+                userAgent = primaryHeaders.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value,
+                referer = primaryHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value,
+                cookie = primaryHeaders.entries.firstOrNull { it.key.equals("Cookie", true) }?.value,
+                origin = primaryHeaders.entries.firstOrNull { it.key.equals("Origin", true) }?.value,
                 customHeaders = primaryHeaders.map { CustomHeader(it.key, it.value) },
                 drmKeyId = primaryDrm?.optString("keyId"),
                 drmKey = primaryDrm?.optString("key"),
                 drmScheme = primaryDrm?.optString("scheme"),
                 drmLicenseUrl = primaryDrm?.optString("licenseUrl"),
+                drmLicenseHeaders = headers(server.optJSONObject("drmLicenseHeaders")).map { CustomHeader(it.key, it.value) },
                 qualities = sortedQualities,
+                backupUrl = server.optString("backupUrl").takeIf { it.isNotBlank() },
+                subtitleUrl = server.optString("subtitleUrl").takeIf { it.isNotBlank() },
+                audioSources = serverAudio,
+                subtitleTracks = serverSubtitles,
+                forcedAspectRatio = server.optString("forcedAspectRatio").takeIf { it.isNotBlank() },
+                lockAspectRatio = if (server.has("lockAspectRatio")) server.optBoolean("lockAspectRatio") else null,
+                webViewOrientation = server.optString("webViewOrientation").takeIf { it.isNotBlank() },
             ))
         }
     }
@@ -141,15 +225,30 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
     }
 
     val rootUrl = root.optString("url").ifBlank { fallbacks.firstOrNull()?.url.orEmpty() }
+    val actionType = root.optString("actionType").ifBlank { "native" }
+    val rootAudioSources = root.optJSONArray("audioSources")?.let { arr ->
+        (0 until arr.length()).mapNotNull { index ->
+            val row = arr.optJSONObject(index) ?: return@mapNotNull null
+            val audioUrl = row.optString("url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            com.apix.app.data.AudioSource(row.optString("name").ifBlank { "صوت ${index + 1}" }, audioUrl)
+        }
+    }
     return PlayerConfig(
         url = rootUrl,
         title = root.optString("title"),
-        actionType = "native",
+        actionType = actionType,
+        hybridPlayerType = if (actionType == "jw_web") "jw" else "shaka",
+        webViewOrientation = root.optString("webViewOrientation").takeIf { it.isNotBlank() },
         headers = PlayerHeaders(common["User-Agent"], common["Referer"], common["Cookie"], common["Origin"]),
         customHeaders = common,
         drm = root.optJSONObject("drm")?.let { PlayerDrm(it.optString("licenseUrl"), it.optString("scheme"), it.optString("keyId"), it.optString("key")) },
+        drmLicenseHeaders = headers(root.optJSONObject("drmLicenseHeaders")),
         fallbackServers = fallbacks,
-        subtitleUrl = autoSubUrl.ifBlank { null },
+        backupUrl = root.optString("backupUrl").takeIf { it.isNotBlank() },
+        audioSources = rootAudioSources,
+        subtitleUrl = autoSubUrl.ifBlank { root.optString("subtitleUrl").takeIf { it.isNotBlank() } },
+        forcedAspectRatio = root.optString("forcedAspectRatio").takeIf { it.isNotBlank() },
+        lockAspectRatio = root.optBoolean("lockAspectRatio", false),
         subtitles = subtitles,
         videoQualities = defaultQualityTracks,
         startPositionMs = root.optLong("startPositionMs"),

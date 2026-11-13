@@ -40,6 +40,7 @@ fun hybridTypeForPlayerType(pt: String?): String = when (pt?.lowercase()?.trim()
  */
 fun mergeFallbackConfig(base: PlayerConfig, fb: FallbackServer): PlayerConfig {
     val engine = engineForPlayerType(fb.playerType)
+    val isolated = fb.playerType != null
     return base.copy(
         url = fb.url ?: base.url,
         // A single Auto/master HLS entry is not a manually selectable quality. Leave it null
@@ -48,23 +49,24 @@ fun mergeFallbackConfig(base: PlayerConfig, fb: FallbackServer): PlayerConfig {
             .filter { it.quality > 0 }
             .takeIf { it.size > 1 },
         headers = PlayerHeaders(
-            userAgent = fb.userAgent ?: base.headers?.userAgent,
-            referer = fb.referer ?: base.headers?.referer,
-            cookie = fb.cookie ?: base.headers?.cookie,
-            origin = fb.origin ?: base.headers?.origin
+            userAgent = fb.userAgent ?: if (isolated) null else base.headers?.userAgent,
+            referer = fb.referer ?: if (isolated) null else base.headers?.referer,
+            cookie = fb.cookie ?: if (isolated) null else base.headers?.cookie,
+            origin = fb.origin ?: if (isolated) null else base.headers?.origin
         ),
         customHeaders = fb.customHeaders?.mapNotNull {
             val k = it.key; val v = it.value
             if (k != null && v != null) k to v else null
-        }?.toMap() ?: base.customHeaders,
+        }?.toMap() ?: if (isolated) emptyMap() else base.customHeaders,
         drm = run {
             val scheme = fb.drmScheme
-            if (scheme.isNullOrEmpty()) base.drm
+            if (scheme.isNullOrEmpty()) { if (isolated) null else base.drm }
             else {
                 var kid = fb.drmKeyId
                 var key = fb.drmKey
-                if (fb.drmClearKeyMode == "combined" && !fb.drmClearKeyCombined.isNullOrEmpty()) {
-                    val parts = fb.drmClearKeyCombined!!.split(":")
+                val combined = fb.drmClearKeyCombined
+                if (fb.drmClearKeyMode == "combined" && !combined.isNullOrEmpty()) {
+                    val parts = combined.split(":")
                     if (parts.size == 2) { kid = parts[0]; key = parts[1] }
                 }
                 PlayerDrm(licenseUrl = fb.drmLicenseUrl, scheme = scheme, keyId = kid, key = key)
@@ -73,7 +75,18 @@ fun mergeFallbackConfig(base: PlayerConfig, fb: FallbackServer): PlayerConfig {
         drmLicenseHeaders = fb.drmLicenseHeaders?.mapNotNull {
             val k = it.key; val v = it.value
             if (k != null && v != null) k to v else null
-        }?.toMap() ?: base.drmLicenseHeaders,
-        hybridPlayerType = if (engine == ENGINE_HYBRID) hybridTypeForPlayerType(fb.playerType) else base.hybridPlayerType
+        }?.toMap() ?: if (isolated) emptyMap() else base.drmLicenseHeaders,
+        hybridPlayerType = if (engine == ENGINE_HYBRID) hybridTypeForPlayerType(fb.playerType) else base.hybridPlayerType,
+        actionType = if (engine == null) base.actionType else if (engine == ENGINE_HYBRID) {
+            if (hybridTypeForPlayerType(fb.playerType) == "jw") "jw_web" else "shaka_web"
+        } else "native",
+        backupUrl = fb.backupUrl ?: if (isolated) null else base.backupUrl,
+        // Independent captions remain content-scoped across all video source switches.
+        subtitleUrl = base.subtitleUrl,
+        audioSources = fb.audioSources ?: if (isolated) null else base.audioSources,
+        subtitles = base.subtitles,
+        forcedAspectRatio = fb.forcedAspectRatio ?: if (isolated) null else base.forcedAspectRatio,
+        lockAspectRatio = fb.lockAspectRatio ?: if (isolated) false else base.lockAspectRatio,
+        webViewOrientation = fb.webViewOrientation ?: if (isolated) null else base.webViewOrientation
     )
 }

@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { normalizeMovieEngine3 } from "./movieEngine3.ts";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-device-id" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 // Public-safe subtitle engine settings: only switches, HTTPS root Worker URLs, languages, limits.
@@ -62,7 +63,7 @@ Deno.serve(async req => {
     const config = configRow?.value || {};
     if (body.action === "config") return reply({ config: { enabled: config.enabled !== false, timpdEnabled: config.timpdEnabled !== false,
       vidyEnabled: config.vidyEnabled !== false,
-      vixsrcEnabled: config.vixsrcEnabled !== false, playerType: config.playerType || config.player_type || "engine1", timpdKeys: [], providers: config.providers || [], subtitleEngines: safeSubtitleEngines(config.subtitleEngines) } });
+      vixsrcEnabled: config.vixsrcEnabled !== false, playerType: config.playerType || config.player_type || "engine1", timpdKeys: [], providers: config.providers || [], subtitleEngines: safeSubtitleEngines(config.subtitleEngines), movieEngine3: normalizeMovieEngine3(config.movieEngine3) } });
     if (body.action === "metadata") {
       if (config.enabled === false || config.timpdEnabled === false) return reply({ error: "disabled" }, 403);
       const path = typeof body.path === "string" ? body.path : "";
