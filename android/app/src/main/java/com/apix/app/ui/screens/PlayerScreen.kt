@@ -764,6 +764,9 @@ fun PlayerScreen(
             val mediaSource = buildMediaSourceWithDrm(context, effectiveConfig, playUrl, isForceHls)
 
             player.setMediaSource(mediaSource)
+            if (effectiveConfig.startPositionMs > 0L && !effectiveConfig.isLive) {
+                player.seekTo(effectiveConfig.startPositionMs)
+            }
             player.prepare()
             player.playWhenReady = true
         } catch (e: Exception) {
@@ -949,6 +952,9 @@ fun PlayerScreen(
                 isBuffering = state == Player.STATE_BUFFERING
                 playerReady = state == Player.STATE_READY
                 playbackEnded = state == Player.STATE_ENDED
+                if (state == Player.STATE_ENDED && !config.progressKey.isNullOrBlank()) {
+                    com.apix.app.PlaybackProgressStore.clear(context, config.progressKey!!)
+                }
                 if (state == Player.STATE_READY) {
                     errorMessage = null
                 }
@@ -1088,11 +1094,19 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(player) {
+    LaunchedEffect(player, config.progressKey, config.title, config.isLive, config.isMovie) {
+        var lastPersistedAt = 0L
         while (true) {
             currentPosition = player.currentPosition
             duration = player.duration.coerceAtLeast(0)
             bufferedPosition = player.bufferedPosition.coerceAtLeast(0)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (!config.isLive && !config.progressKey.isNullOrBlank() && currentPosition > 0L && now - lastPersistedAt >= 5000L) {
+                com.apix.app.PlaybackProgressStore.save(
+                    context, config.progressKey!!, config.title, currentPosition, duration, config.isMovie,
+                )
+                lastPersistedAt = now
+            }
             delay(500)
         }
     }
