@@ -18,6 +18,7 @@ import com.apix.app.player.PlaybackUpdates
 
 @Composable
 fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
+    val context = LocalContext.current
     val update by ApixUnifiedPlayback.streamUpdates.collectAsState()
     var config by remember { mutableStateOf<PlayerConfig?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
