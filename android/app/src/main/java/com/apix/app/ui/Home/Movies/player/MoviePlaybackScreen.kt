@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import com.apix.app.ui.screens.PlayerScreen
 import com.apix.app.ui.screens.ENGINE_NATIVE
 import com.apix.app.ui.screens.ENGINE_HYBRID
@@ -21,6 +22,8 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
     var config by remember { mutableStateOf<PlayerConfig?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var currentKey by remember { mutableStateOf<String?>(null) }
+    var pendingResumePosition by remember { mutableStateOf<Long?>(null) }
+    var pendingConfig by remember { mutableStateOf<PlayerConfig?>(null) }
     var activeEngine by remember { mutableStateOf(ENGINE_NATIVE) }
     BackHandler { onBack() }
     DisposableEffect(Unit) { onDispose { ApixUnifiedPlayback.cancel(); com.apix.app.ui.screens.EpisodeNavigator.clear() } }
@@ -36,19 +39,29 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
                     activeEngine = ENGINE_NATIVE
                 }
                 currentKey = key
+                pendingConfig = null
+                pendingResumePosition = if (root.optBoolean("isVod", true))
+                    com.apix.app.PlaybackProgressStore.record(context, key)?.positionMs
+                else null
             }
             when {
                 root.has("sourceError") -> error = root.optString("sourceError")
                 root.optBoolean("waitingForSources") -> Unit
                 else -> {
                     val incoming = parseMovieConfig(root)
+                    incoming.progressKey = key
+                    incoming.isMovie = root.optBoolean("isMovie", false)
                     require(incoming.url.isNotBlank()) { "لم يتم العثور على مصدر مشاهدة متاح" }
                     val active = config
                     if (active == null) {
-                        config = incoming
-                        activeEngine = when (incoming.actionType) {
-                            "shaka_web", "jw_web" -> ENGINE_HYBRID
-                            else -> ENGINE_NATIVE
+                        if (pendingResumePosition != null) {
+                            pendingConfig = incoming
+                        } else {
+                            config = incoming
+                            activeEngine = when (incoming.actionType) {
+                                "shaka_web", "jw_web" -> ENGINE_HYBRID
+                                else -> ENGINE_NATIVE
+                            }
                         }
                     } else {
                         // Progressive updates add servers. Do not reset the user's current
@@ -59,6 +72,40 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
                 }
             }
         }.onFailure { error = it.message ?: "تعذر فتح المشغل" }
+    }
+    val resumePosition = pendingResumePosition
+    val resumeConfig = pendingConfig
+    if (resumePosition != null && resumeConfig != null) {
+        AlertDialog(
+            onDismissRequest = {
+                val item = resumeConfig
+                if (item != null) {
+                    config = item.copy(startPositionMs = 0L)
+                    activeEngine = if (item.actionType == "shaka_web" || item.actionType == "jw_web") ENGINE_HYBRID else ENGINE_NATIVE
+                }
+                pendingConfig = null
+                pendingResumePosition = null
+            },
+            title = { Text(if (resumeConfig.isMovie) "متابعة الفيلم؟" else "متابعة الحلقة؟") },
+            text = { Text("وجدنا موضع المشاهدة السابق: ${com.apix.app.PlaybackProgressStore.formatTime(resumePosition)}") },
+            confirmButton = {
+                TextButton(onClick = {
+                    config = resumeConfig.copy(startPositionMs = resumePosition)
+                    activeEngine = if (resumeConfig.actionType == "shaka_web" || resumeConfig.actionType == "jw_web") ENGINE_HYBRID else ENGINE_NATIVE
+                    pendingConfig = null
+                    pendingResumePosition = null
+                }) { Text("أكمل من حيث وصلت") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    com.apix.app.PlaybackProgressStore.clear(context, resumeConfig.progressKey ?: "")
+                    config = resumeConfig.copy(startPositionMs = 0L)
+                    activeEngine = if (resumeConfig.actionType == "shaka_web" || resumeConfig.actionType == "jw_web") ENGINE_HYBRID else ENGINE_NATIVE
+                    pendingConfig = null
+                    pendingResumePosition = null
+                }) { Text(if (resumeConfig.isMovie) "ابدأ الفيلم من البداية" else "ابدأ الحلقة من البداية") }
+            },
+        )
     }
     val active = config
     if (active != null) {
