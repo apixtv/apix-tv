@@ -22,6 +22,7 @@ public final class g3 {
     }
 
     public static String check(Context ctx) {
+        InterceptionGuard.refresh(ctx);
         PackageManager pm = ctx.getPackageManager();
 
         for (String b64 : L) {

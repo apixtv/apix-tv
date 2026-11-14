@@ -154,7 +154,7 @@ public class SupabaseDataManager {
     private static BundleResponse fetchBundleEdge(String prevEtag) {
         BundleResponse resp = new BundleResponse();
         try {
-            HttpURLConnection conn = (HttpURLConnection) new URL(SUPABASE_URL + "/functions/v1/cached-data").openConnection();
+            HttpURLConnection conn = (HttpURLConnection) com.apix.app.security.SecureNetwork.open(new URL(SUPABASE_URL + "/functions/v1/cached-data"));
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(20000);
@@ -429,7 +429,7 @@ public class SupabaseDataManager {
     // ========== Internal ==========
 
         public static String restPost(String path, String jsonBody) throws Exception {
-        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(SUPABASE_URL + path).openConnection();
+        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) com.apix.app.security.SecureNetwork.open(new java.net.URL(SUPABASE_URL + path));
         conn.setRequestMethod("POST");
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(20000);
@@ -692,7 +692,7 @@ public class SupabaseDataManager {
     }
 
 private static String restGet(String path) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(SUPABASE_URL + path).openConnection();
+        HttpURLConnection conn = (HttpURLConnection) com.apix.app.security.SecureNetwork.open(new URL(SUPABASE_URL + path));
         conn.setRequestMethod("GET");
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(20000);

@@ -304,7 +304,7 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
                             else "$endpoint?${config.dynamicApi!!.channelIdParam}=${config.title}"
                         } else endpoint
 
-                        conn = URL(urlStr).openConnection() as HttpURLConnection
+                        conn = com.apix.app.security.SecureNetwork.open(URL(urlStr)) as HttpURLConnection
                         conn.requestMethod = config.dynamicApi!!.method ?: "GET"
                         conn.connectTimeout = 15000
                         conn.readTimeout = 15000

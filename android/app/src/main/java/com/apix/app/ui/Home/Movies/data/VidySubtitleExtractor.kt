@@ -38,7 +38,7 @@ object VidySubtitleExtractor {
             "Chrome/145.0.0.0 Mobile Safari/537.36"
 
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        com.apix.app.security.SecureNetwork.builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .callTimeout(25, TimeUnit.SECONDS)

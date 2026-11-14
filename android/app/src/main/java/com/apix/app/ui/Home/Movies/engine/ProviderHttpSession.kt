@@ -59,7 +59,7 @@ private class ProviderCookieJar : CookieJar {
  */
 internal class ProviderHttpSession(private val budget: ProviderBudget = ProviderBudget()) {
     private val cookieJar = ProviderCookieJar()
-    private val client = OkHttpClient.Builder()
+    private val client = com.apix.app.security.SecureNetwork.builder()
         .cookieJar(cookieJar)
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)

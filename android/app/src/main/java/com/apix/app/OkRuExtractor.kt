@@ -191,8 +191,7 @@ object OkRuExtractor {
     private fun apiPost(videoId: String, cookies: String): String? {
         var conn: HttpURLConnection? = null
         return try {
-            conn = URL("https://ok.ru/dk?cmd=videoPlayerMetadata&mid=$videoId")
-                .openConnection() as HttpURLConnection
+            conn = com.apix.app.security.SecureNetwork.open(URL("https://ok.ru/dk?cmd=videoPlayerMetadata&mid=$videoId")) as HttpURLConnection
             conn.requestMethod = "POST"; conn.doOutput = true
             conn.connectTimeout = 10000; conn.readTimeout = 12000
             conn.setRequestProperty("Content-Type","application/x-www-form-urlencoded")

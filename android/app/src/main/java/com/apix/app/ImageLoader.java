@@ -42,7 +42,7 @@ public class ImageLoader {
 
         executor.execute(() -> {
             try {
-                HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                HttpURLConnection conn = (HttpURLConnection) com.apix.app.security.SecureNetwork.open(new URL(url));
                 conn.setConnectTimeout(10000);
                 conn.setReadTimeout(10000);
                 conn.setInstanceFollowRedirects(true);

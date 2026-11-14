@@ -140,7 +140,7 @@ public class NotificationService {
     }
 
     private static String httpGet(String urlStr) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        HttpURLConnection conn = (HttpURLConnection) com.apix.app.security.SecureNetwork.open(new URL(urlStr));
         conn.setRequestProperty("apikey", SUPABASE_ANON_KEY);
         conn.setRequestProperty("Authorization", "Bearer " + SUPABASE_ANON_KEY);
         conn.setRequestProperty("Accept", "application/json");

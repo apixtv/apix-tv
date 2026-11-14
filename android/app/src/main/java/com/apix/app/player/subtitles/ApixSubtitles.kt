@@ -23,7 +23,7 @@ object ApixSubtitles {
     suspend fun decodeToUtf8File(ctx: Context, url: String, cfg: PlayerConfig?, headers: Map<String, String> = emptyMap()): String? = withContext(Dispatchers.IO) {
         try {
             val bytes = if (url.startsWith("http")) {
-                val c = URL(url).openConnection() as HttpURLConnection
+                val c = com.apix.app.security.SecureNetwork.open(URL(url)) as HttpURLConnection
                 c.connectTimeout = 10000; c.readTimeout = 15000
                 cfg?.headers?.userAgent?.let { c.setRequestProperty("User-Agent", it) }
                 cfg?.headers?.referer?.let { c.setRequestProperty("Referer", it) }

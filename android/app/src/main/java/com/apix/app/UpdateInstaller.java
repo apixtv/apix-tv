@@ -91,7 +91,7 @@ public final class UpdateInstaller {
         File out = new File(dir, "update.apk");
         if (out.exists()) out.delete();
 
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        HttpURLConnection conn = (HttpURLConnection) com.apix.app.security.SecureNetwork.open(new URL(urlStr));
         conn.setConnectTimeout(20000);
         conn.setReadTimeout(60000);
         conn.connect();

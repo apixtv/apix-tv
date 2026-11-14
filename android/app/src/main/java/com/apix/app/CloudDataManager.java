@@ -127,7 +127,7 @@ public class CloudDataManager {
     }
 
     private static String httpGet(String urlStr, String headerName, String headerValue) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        HttpURLConnection conn = (HttpURLConnection) com.apix.app.security.SecureNetwork.open(new URL(urlStr));
         conn.setRequestMethod("GET");
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(20000);

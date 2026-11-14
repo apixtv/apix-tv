@@ -54,7 +54,7 @@ public class RealtimeNotificationManager {
         try {
             myDeviceId = com.apix.app.security.DeviceIntegrity.deviceId(appContext);
         } catch (Throwable ignored) {}
-        client = new OkHttpClient.Builder()
+        client = com.apix.app.security.SecureNetwork.builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(0, TimeUnit.MILLISECONDS) // long-lived
                 .pingInterval(25, TimeUnit.SECONDS)

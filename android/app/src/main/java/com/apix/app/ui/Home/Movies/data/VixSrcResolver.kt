@@ -47,7 +47,7 @@ object VixSrcResolver {
             "Chrome/120.0.0.0 Mobile Safari/537.36"
 
     private val manifestClient by lazy {
-        OkHttpClient.Builder()
+        com.apix.app.security.SecureNetwork.builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .callTimeout(18, TimeUnit.SECONDS)

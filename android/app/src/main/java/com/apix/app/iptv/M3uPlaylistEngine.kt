@@ -24,7 +24,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 object M3uPlaylistEngine {
-    private val client = OkHttpClient.Builder().followRedirects(true).followSslRedirects(true)
+    private val client = com.apix.app.security.SecureNetwork.builder().followRedirects(true).followSslRedirects(true)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS)
         .callTimeout(40, TimeUnit.SECONDS).build()
     private val storeLock = Any()

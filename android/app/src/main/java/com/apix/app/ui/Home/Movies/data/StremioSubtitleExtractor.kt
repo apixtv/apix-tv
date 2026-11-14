@@ -25,7 +25,7 @@ object StremioSubtitleExtractor {
     private const val BASE_URL = "https://opensubtitles-v3.strem.io/subtitles"
 
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        com.apix.app.security.SecureNetwork.builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .callTimeout(25, TimeUnit.SECONDS)

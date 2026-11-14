@@ -20,6 +20,7 @@ class ApixApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        com.apix.app.security.InterceptionGuard.start(applicationContext)
         // Mark TV-Box hardware BEFORE loading libv (sec.cpp reads apix.is_tv
         // via getprop and adjusts its silent-kill policy accordingly).
         try {
@@ -58,6 +59,7 @@ class ApixApplication : Application(), ImageLoaderFactory {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 try { RealtimeNotificationManager.ensureConnected(applicationContext) } catch (_: Throwable) {}
+                com.apix.app.security.InterceptionGuard.refresh(applicationContext)
                 runRuntimeGuard(activity)
             }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
@@ -106,7 +108,7 @@ class ApixApplication : Application(), ImageLoaderFactory {
 
 
     override fun newImageLoader(): ImageLoader {
-        val okHttp = OkHttpClient.Builder()
+        val okHttp = com.apix.app.security.SecureNetwork.builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)

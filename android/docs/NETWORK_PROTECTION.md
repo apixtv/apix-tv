@@ -1,0 +1,12 @@
+# Network protection
+
+Internal OkHttp, URLConnection calls, both Media3 players, DRM/license and subtitle HTTP use shared SecureNetwork. Cloudflare binary DoH falls back only to Google binary DoH, never system/plaintext DNS. Bootstrap addresses are literals and TLS host verification remains enabled. Localhost and IP literal streams do not need DNS. DoH failure stops resolution instead of leaking DNS. Existing URL, query, headers, redirects and source selection remain unchanged.
+
+System HTTP/PAC proxies are detected; direct connections never adopt them. A known capture app plus an active VPN blocks requests locally until interception is removed. Ordinary VPNs retain the existing server-authoritative policy. No new permanent ban, data wipe, reverse proxy, trust-all certificate manager or permissive hostname verifier is introduced.
+
+Existing WORKER_URL and WORKER_PINS CI settings support comma-separated current + backup SHA-256 SPKI pins. Pins apply only to the configured HTTPS Worker hostname and are checked before HTTP headers or request bodies are sent. Empty WORKER_PINS means certificate pinning is NOT enabled; normal CA/hostname validation remains. Obtain trusted current and backup pins from the service owner; do not auto-trust a certificate discovered on a potentially intercepted connection. Video/CDN/IPTV hosts are not pinned because their certificates and ownership rotate independently. Existing release network-security-config rejects user CAs; debug inspection overrides remain intentional.
+
+## Limits / device acceptance
+DoH conceals DNS queries, not destination IPs, TLS SNI, plaintext HTTP URLs, or URLs accessible inside a rooted/instrumented process. WebViews, native RTSP, external players and browser/external intents do not use the internal OkHttp DNS policy. HTTP IPTV is retained for compatibility and is not encrypted. Known-package detection cannot identify renamed/rooted capture tools or prove which VPN owns a tunnel. No absolute anti-extraction guarantee is possible on a user-controlled device.
+
+Test release APK on phone and TV: disable OS Private DNS; play HLS/TS with redirects, headers, DRM and Arabic captions; enable HttpCanary VPN and confirm requests stop; disable it and confirm recovery; ordinary VPN follows panel policy; wrong Worker pin must fail before account POST data; current/backup pins both work. No Android device is available in the editing environment.

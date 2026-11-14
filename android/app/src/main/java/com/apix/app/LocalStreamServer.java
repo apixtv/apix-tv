@@ -94,7 +94,7 @@ public final class LocalStreamServer extends NanoHTTPD {
         return chain.proceed(request);
     };
 
-    private static final OkHttpClient httpClient = new OkHttpClient.Builder()
+    private static final OkHttpClient httpClient = com.apix.app.security.SecureNetwork.builder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

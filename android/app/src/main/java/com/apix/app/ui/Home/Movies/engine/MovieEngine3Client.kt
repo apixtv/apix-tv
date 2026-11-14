@@ -39,7 +39,7 @@ import kotlin.coroutines.resumeWithException
  * that Worker explicitly reports exhaustion/quota exhaustion, or its request fails after the
  * configured retry (maximum two attempts total).
  */
-class MovieEngine3Client(private val http: OkHttpClient = OkHttpClient.Builder()
+class MovieEngine3Client(private val http: OkHttpClient = com.apix.app.security.SecureNetwork.builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(18, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)

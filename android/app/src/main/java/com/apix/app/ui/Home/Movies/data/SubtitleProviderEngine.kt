@@ -37,7 +37,7 @@ object SubtitleProviderEngine {
     private const val DEFAULT_MAX_PER_LANGUAGE = 20
 
     private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        com.apix.app.security.SecureNetwork.builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(18, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)

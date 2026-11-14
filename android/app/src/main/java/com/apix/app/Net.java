@@ -121,7 +121,7 @@ public final class Net {
      */
     public static HttpURLConnection open(String path) throws Exception {
         URL url = new URL(base() + path);
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        HttpURLConnection conn = (HttpURLConnection) com.apix.app.security.SecureNetwork.open(url);
         applyPinning(conn);
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(20000);
@@ -176,6 +176,8 @@ public final class Net {
      * No-op when pinning is disabled or the connection is plain HTTP.
      */
     public static void verifyPins(HttpURLConnection conn) throws Exception {
+        // Adapter verifies configured pins during TLS, before sending HTTP data.
+        if (conn instanceof com.apix.app.security.SecureUrlConnection) return;
         List<String> expected = pins();
         if (expected.isEmpty()) return;
         if (!(conn instanceof HttpsURLConnection)) return;

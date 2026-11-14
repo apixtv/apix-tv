@@ -43,7 +43,7 @@ object VidyStreamExtractor {
     private const val RESOLVE_TIMEOUT_MS = 45_000L
 
     private val http by lazy {
-        OkHttpClient.Builder()
+        com.apix.app.security.SecureNetwork.builder()
             .connectTimeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .callTimeout(REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)

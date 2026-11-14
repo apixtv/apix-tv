@@ -137,6 +137,10 @@ public final class DeviceIntegrity {
                     android.net.LinkProperties link = cm.getLinkProperties(active);
                     if (link != null) {
                         android.net.ProxyInfo proxy = link.getHttpProxy();
+                        if (proxy != null && proxy.getPacFileUrl() != null
+                                && !android.net.Uri.EMPTY.equals(proxy.getPacFileUrl())) {
+                            return "PAC";
+                        }
                         if (proxy != null && proxy.getHost() != null && !proxy.getHost().trim().isEmpty() && proxy.getPort() > 0) {
                             return proxy.getHost().trim() + ":" + proxy.getPort();
                         }

@@ -41,7 +41,7 @@ class MovieGateway(private val context: Context) {
         if (accountCode != null) check(currentCode == accountCode) { "تم تغيير حساب VIP؛ أعد المحاولة" }
         body.put("code", accountCode ?: currentCode)
         body.put("device_id", DeviceIntegrity.deviceId(context))
-        val connection = URL("$worker/functions/v1/movie-gateway").openConnection() as HttpURLConnection
+        val connection = com.apix.app.security.SecureNetwork.open(URL("$worker/functions/v1/movie-gateway")) as HttpURLConnection
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 12_000

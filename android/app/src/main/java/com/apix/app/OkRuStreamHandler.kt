@@ -87,7 +87,7 @@ object OkRuStreamHandler {
         var conn: HttpURLConnection? = null
         return try {
             val endpoint = URL("https://ok.ru/dk?cmd=videoPlayerMetadata")
-            conn = endpoint.openConnection() as HttpURLConnection
+            conn = com.apix.app.security.SecureNetwork.open(endpoint) as HttpURLConnection
             conn.requestMethod  = "POST"
             conn.doOutput       = true
             conn.connectTimeout = 12000

@@ -45,7 +45,7 @@ public final class IptvEngine {
     private IptvEngine(String host, String user, String pass, String fmt) {
         this.host = host; this.user = user; this.pass = pass;
         this.fmt = "ts".equalsIgnoreCase(fmt) ? "ts" : "m3u8";
-        this.client = new OkHttpClient.Builder()
+        this.client = com.apix.app.security.SecureNetwork.builder()
                 .dns(DOH)
                 .followRedirects(true).followSslRedirects(true)
                 .connectTimeout(12, TimeUnit.SECONDS)
@@ -150,45 +150,6 @@ public final class IptvEngine {
         try { return URLEncoder.encode(s == null ? "" : s, "UTF-8"); } catch (Exception e) { return s; }
     }
 
-    // ───────── DNS-over-HTTPS shield ─────────
-    private static final ConcurrentHashMap<String, List<InetAddress>> DNS_CACHE = new ConcurrentHashMap<>();
-
-    private static final OkHttpClient DOH_CLIENT = new OkHttpClient.Builder()
-            .dns(hostname -> {
-                // bootstrap DoH endpoints by fixed IP so the ISP resolver is never used
-                if (hostname.equals("cloudflare-dns.com"))
-                    return java.util.Arrays.asList(InetAddress.getByName("1.1.1.1"), InetAddress.getByName("1.0.0.1"));
-                if (hostname.equals("dns.google"))
-                    return java.util.Arrays.asList(InetAddress.getByName("8.8.8.8"), InetAddress.getByName("8.8.4.4"));
-                return Dns.SYSTEM.lookup(hostname);
-            })
-            .connectTimeout(6, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS)
-            .build();
-
-    public static final Dns DOH = hostname -> {
-        List<InetAddress> c = DNS_CACHE.get(hostname);
-        if (c != null) return c;
-        if (hostname.matches("[0-9.]+") || hostname.contains(":")) return Dns.SYSTEM.lookup(hostname);
-        String[] eps = {"https://cloudflare-dns.com/dns-query", "https://dns.google/resolve"};
-        for (String ep : eps) {
-            try {
-                Request r = new Request.Builder()
-                        .url(ep + "?name=" + hostname + "&type=A")
-                        .header("Accept", "application/dns-json").build();
-                try (Response resp = DOH_CLIENT.newCall(r).execute()) {
-                    if (!resp.isSuccessful() || resp.body() == null) continue;
-                    JSONArray ans = new JSONObject(resp.body().string()).optJSONArray("Answer");
-                    if (ans == null) continue;
-                    List<InetAddress> out = new ArrayList<>();
-                    for (int i = 0; i < ans.length(); i++) {
-                        JSONObject a = ans.getJSONObject(i);
-                        if (a.optInt("type") == 1) out.add(InetAddress.getByName(a.getString("data")));
-                    }
-                    if (!out.isEmpty()) { DNS_CACHE.put(hostname, out); return out; }
-                }
-            } catch (Exception ignored) {}
-        }
-        try { return Dns.SYSTEM.lookup(hostname); }
-        catch (UnknownHostException e) { throw e; }
-    };
+    // Shared encrypted resolver; no plaintext fallback or unbounded permanent cache.
+    public static final Dns DOH = com.apix.app.security.SecureNetwork.DNS;
 }

@@ -46,7 +46,7 @@ class p6(private val ctx: Context) {
     fun remoteVer(): Int {
         return try {
             val url  = URL(com.apix.app.Net.base() + "/functions/v1/data-version")
-            val conn = url.openConnection() as HttpURLConnection
+            val conn = com.apix.app.security.SecureNetwork.open(url) as HttpURLConnection
             conn.setRequestProperty("apikey", com.apix.app.Net.anon())
             conn.setRequestProperty("Authorization",
                 "Bearer ${com.apix.app.Net.anon()}")

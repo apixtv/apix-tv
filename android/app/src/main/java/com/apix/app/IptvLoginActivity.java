@@ -134,7 +134,7 @@ public class IptvLoginActivity extends AppCompatActivity {
         try {
             URL url = new URL(host + "/player_api.php?username=" + URLEncoder.encode(user, "UTF-8")
                     + "&password=" + URLEncoder.encode(pass, "UTF-8"));
-            c = (HttpURLConnection) url.openConnection();
+            c = (HttpURLConnection) com.apix.app.security.SecureNetwork.open(url);
             c.setConnectTimeout(10000);
             c.setReadTimeout(10000);
             c.setRequestProperty("User-Agent", "IPTVSmartersPlayer");

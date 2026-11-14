@@ -103,7 +103,7 @@ public final class DynamicStreamResolver {
     private static boolean probeOnce(String url, Resolved out) throws Exception {
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn = (HttpURLConnection) com.apix.app.security.SecureNetwork.open(new URL(url));
             conn.setConnectTimeout(TIMEOUT_MS);
             conn.setReadTimeout(TIMEOUT_MS);
             conn.setInstanceFollowRedirects(true);

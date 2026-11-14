@@ -72,7 +72,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -455,7 +455,7 @@ fun PlayerScreen(
                 try {
                     val url = java.net.URL(com.apix.app.Net.base() +
                         "/rest/v1/system_settings?key=eq.playerUiConfig&select=value")
-                    val c = url.openConnection() as java.net.HttpURLConnection
+                    val c = com.apix.app.security.SecureNetwork.open(url) as java.net.HttpURLConnection
                     c.setRequestProperty("apikey", com.apix.app.Net.anon())
                     c.setRequestProperty("Authorization", "Bearer " + com.apix.app.Net.anon())
                     c.connectTimeout = 5000; c.readTimeout = 5000
@@ -668,7 +668,7 @@ fun PlayerScreen(
 
                     while (attempts < 3 && !success) {
                         try {
-                            val connection = java.net.URL(streamUrl).openConnection() as java.net.HttpURLConnection
+                            val connection = com.apix.app.security.SecureNetwork.open(java.net.URL(streamUrl)) as java.net.HttpURLConnection
                             connection.requestMethod = "GET"
                             connection.connectTimeout = 10000
                             connection.readTimeout = 10000
@@ -2135,11 +2135,12 @@ private fun formatTime(ms: Long): String {
 private fun buildDataSourceFactory(
     config: PlayerConfig,
     extraHeaders: Map<String, String> = emptyMap()
-): DefaultHttpDataSource.Factory {
-    val factory = DefaultHttpDataSource.Factory()
-        .setConnectTimeoutMs(30_000)
-        .setReadTimeoutMs(30_000)
-        .setAllowCrossProtocolRedirects(true)
+): OkHttpDataSource.Factory {
+    val transport = com.apix.app.security.SecureNetwork.builder()
+        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+        .followRedirects(true).followSslRedirects(true).build()
+    val factory = OkHttpDataSource.Factory(transport)
 
     val requestHeaders = linkedMapOf<String, String>()
     val fallbackUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -2387,7 +2388,7 @@ private fun fetchDynamicStreamConfig(config: PlayerConfig): PlayerConfig? {
             else "$endpoint?${api.channelIdParam}=${config.title}"
         } else endpoint
 
-        conn = URL(urlStr).openConnection() as HttpURLConnection
+        conn = com.apix.app.security.SecureNetwork.open(URL(urlStr)) as HttpURLConnection
         conn.requestMethod = api.method ?: "GET"
         conn.connectTimeout = 15000
         conn.readTimeout = 15000

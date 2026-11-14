@@ -618,7 +618,7 @@ public class PlayerActivity extends AppCompatActivity {
         new Thread(() -> {
             try {
                 URL u = new URL(l.url);
-                HttpURLConnection conn = (HttpURLConnection) u.openConnection();
+                HttpURLConnection conn = (HttpURLConnection) com.apix.app.security.SecureNetwork.open(u);
                 conn.setConnectTimeout(8000);
                 conn.setReadTimeout(8000);
                 InputStream is = conn.getInputStream();

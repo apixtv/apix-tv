@@ -116,7 +116,7 @@ object XtreamApi {
             .append("&password=").append(URLEncoder.encode(c.pass, "UTF-8"))
         if (action != null) sb.append("&action=").append(action)
         extra.forEach { (k, v) -> sb.append('&').append(k).append('=').append(URLEncoder.encode(v, "UTF-8")) }
-        val con = URL(sb.toString()).openConnection() as HttpURLConnection
+        val con = com.apix.app.security.SecureNetwork.open(URL(sb.toString())) as HttpURLConnection
         con.connectTimeout = 12000
         con.readTimeout = 30000
         con.setRequestProperty("User-Agent", UA)

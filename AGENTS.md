@@ -18,3 +18,6 @@
 
 - Browse pages live in the movie ViewModel, keyed by category or studio and content kind; versioned requests isolate ordering and pagination and preserve lists on detail navigation.
 - Series follows store typed TMDB IDs in account-partitioned preferences and use WorkManager with the existing metadata gateway; episode coordinates deduplicate alerts and the initial check establishes a baseline.
+
+- Internal HTTP and both Media3 players use SecureNetwork: bootstrapped encrypted DNS with HTTPS-only failover, direct transport and scoped Worker SPKI pins; preserve provider headers, DRM and independent subtitles.
+- InterceptionGuard blocks requests reversibly for system proxies or capture-tool VPNs; installation alone never bans or wipes an account, avoiding false positives.

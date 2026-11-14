@@ -13,7 +13,7 @@ import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.DataSource;
-import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -268,12 +268,12 @@ public class PlayerEngine {
     // ---- helpers ----------------------------------------------------------
 
     private DataSource.Factory baseDataSourceFactory(Map<String, String> headers, String ua) {
-        DefaultHttpDataSource.Factory f = new DefaultHttpDataSource.Factory()
-                .setUserAgent(ua != null ? ua : DEFAULT_UA)
-                .setAllowCrossProtocolRedirects(true)
-                .setKeepPostFor302Redirects(true)
-                .setConnectTimeoutMs(15_000)
-                .setReadTimeoutMs(15_000);
+        OkHttpDataSource.Factory f = new OkHttpDataSource.Factory(
+                com.apix.app.security.SecureNetwork.builder()
+                    .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                    .followRedirects(true).followSslRedirects(true).build())
+                .setUserAgent(ua != null ? ua : DEFAULT_UA);
         if (headers != null && !headers.isEmpty()) {
             f.setDefaultRequestProperties(headers);
         }

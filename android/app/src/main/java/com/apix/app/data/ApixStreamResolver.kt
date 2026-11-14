@@ -24,7 +24,7 @@ object ApixStreamResolver {
     // الحل: جلب → فك تشفير → تحليل → PlayerConfig
     fun resolve(url: String, base: PlayerConfig): PlayerConfig? {
         return try {
-            val conn = URL(url).openConnection() as HttpURLConnection
+            val conn = com.apix.app.security.SecureNetwork.open(URL(url)) as HttpURLConnection
             conn.connectTimeout = 15000
             conn.readTimeout    = 15000
             conn.setRequestProperty("User-Agent", "Mozilla/5.0")

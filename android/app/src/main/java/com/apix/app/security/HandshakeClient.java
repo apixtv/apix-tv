@@ -74,7 +74,7 @@ public final class HandshakeClient {
             } catch (Throwable ignored) {}
 
             URL url = new URL(supabaseUrl + "/functions/v1/device-handshake");
-            HttpURLConnection c = (HttpURLConnection) url.openConnection();
+            HttpURLConnection c = (HttpURLConnection) com.apix.app.security.SecureNetwork.open(url);
             c.setRequestMethod("POST");
             c.setRequestProperty("Content-Type", "application/json");
             c.setRequestProperty("Authorization", "Bearer " + anonKey);

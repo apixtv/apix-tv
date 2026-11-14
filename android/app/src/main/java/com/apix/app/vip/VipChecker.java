@@ -75,7 +75,7 @@ public final class VipChecker {
         try {
             String deviceId = DeviceIntegrity.deviceId(ctx);
             URL url = new URL(supabaseUrl + "/functions/v1/check-vip");
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            HttpURLConnection conn = (HttpURLConnection) com.apix.app.security.SecureNetwork.open(url);
             conn.setConnectTimeout(7000);
             conn.setReadTimeout(7000);
             conn.setRequestMethod("POST");
