@@ -55,6 +55,7 @@ public class PlayerActivity extends AppCompatActivity {
     private StreamConfig config;
     private kotlinx.coroutines.Job movieUpdates;
     private boolean firstMovieSource;
+    private String pendingResumeKey;
     private String lastMoviePayload;
     private int serverIndex = 0;
     private int variantIndex = 0;
@@ -213,19 +214,55 @@ public class PlayerActivity extends AppCompatActivity {
                 boolean captionsChanged = !oldSubs.equals(new Gson().toJson(config.subtitleTracks));
                 engine.updateMetadata(config, captionsChanged);
             } else {
-                config = incoming;
-                if (config.startPositionMs <= 0 && config.progressKey != null)
-                    config.startPositionMs = PlaybackProgressStore.position(this, config.progressKey);
-                engine.updateConfig(config);
-                firstMovieSource = true;
-                if (progressTicker != null) progressHandler.removeCallbacks(progressTicker);
-                startProgressTicker();
+                // Offer an explicit resume/restart choice when returning to saved VOD progress.
+                long savedPosition = incoming.isVod && incoming.progressKey != null
+                        ? PlaybackProgressStore.position(this, incoming.progressKey) : 0L;
+                if (savedPosition > 0L && !incoming.progressKey.equals(pendingResumeKey)) {
+                    pendingResumeKey = incoming.progressKey;
+                    showResumeChoice(incoming, savedPosition);
+                    return;
+                }
+                applyResolvedMovieConfig(incoming);
             }
             hideWaitingOverlay();
             setupServerButton(); setupQualityButton(); setupSubtitleButton();
         } catch (Exception error) {
             android.util.Log.w("PlayerActivity", "Movie update rejected", error);
         }
+    }
+
+    private void showResumeChoice(StreamConfig incoming, long savedPosition) {
+        String kind = incoming.isMovie ? "الفيلم" : "الحلقة";
+        String text = "وجدنا موضع المشاهدة السابق: " + PlaybackProgressStore.formatTime(savedPosition);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("متابعة " + kind + "؟")
+                .setMessage(text)
+                .setPositiveButton("أكمل من حيث وصلت", (dialog, which) -> {
+                    incoming.startPositionMs = savedPosition;
+                    applyResolvedMovieConfig(incoming);
+                    hideWaitingOverlay();
+                    setupServerButton(); setupQualityButton(); setupSubtitleButton();
+                })
+                .setNegativeButton("ابدأ من البداية", (dialog, which) -> {
+                    PlaybackProgressStore.clear(this, incoming.progressKey);
+                    incoming.startPositionMs = 0L;
+                    applyResolvedMovieConfig(incoming);
+                    hideWaitingOverlay();
+                    setupServerButton(); setupQualityButton(); setupSubtitleButton();
+                })
+                .setOnCancelListener(dialog -> {
+                    // Keep the source waiting; the viewer can still decide without auto-start.
+                    pendingResumeKey = null;
+                })
+                .show();
+    }
+
+    private void applyResolvedMovieConfig(StreamConfig incoming) {
+        config = incoming;
+        engine.updateConfig(config);
+        firstMovieSource = true;
+        if (progressTicker != null) progressHandler.removeCallbacks(progressTicker);
+        startProgressTicker();
     }
 
     private void showWaitingOverlay(String title) {
