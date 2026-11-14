@@ -217,6 +217,7 @@ public class PlayerActivity extends AppCompatActivity {
                 // Offer an explicit resume/restart choice when returning to saved VOD progress.
                 long savedPosition = incoming.isVod && incoming.progressKey != null
                         ? PlaybackProgressStore.position(this, incoming.progressKey) : 0L;
+                if (pendingResumeKey != null && pendingResumeKey.equals(incoming.progressKey)) return;
                 if (savedPosition > 0L && !incoming.progressKey.equals(pendingResumeKey)) {
                     pendingResumeKey = incoming.progressKey;
                     showResumeChoice(incoming, savedPosition);
@@ -239,6 +240,7 @@ public class PlayerActivity extends AppCompatActivity {
                 .setMessage(text)
                 .setPositiveButton("أكمل من حيث وصلت", (dialog, which) -> {
                     incoming.startPositionMs = savedPosition;
+                    pendingResumeKey = null;
                     applyResolvedMovieConfig(incoming);
                     hideWaitingOverlay();
                     setupServerButton(); setupQualityButton(); setupSubtitleButton();
@@ -246,6 +248,7 @@ public class PlayerActivity extends AppCompatActivity {
                 .setNegativeButton("ابدأ من البداية", (dialog, which) -> {
                     PlaybackProgressStore.clear(this, incoming.progressKey);
                     incoming.startPositionMs = 0L;
+                    pendingResumeKey = null;
                     applyResolvedMovieConfig(incoming);
                     hideWaitingOverlay();
                     setupServerButton(); setupQualityButton(); setupSubtitleButton();
