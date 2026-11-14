@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,8 +44,13 @@ fun DetailScreen(
 
     // Season currently selected in the season picker.
     var selectedSeason by remember(itemId) { mutableStateOf<Int?>(null) }
+    var episodesAscending by remember(itemId) { mutableStateOf(false) }
     val seasons = item?.seasons.orEmpty()
     val activeSeason = seasons.firstOrNull { it.number == selectedSeason } ?: seasons.firstOrNull()
+    val displayedEpisodes = remember(activeSeason, episodesAscending) {
+        val episodes = activeSeason?.episodes.orEmpty().sortedBy { it.number }
+        if (episodesAscending) episodes else episodes.asReversed()
+    }
 
     LaunchedEffect(itemId, item?.id) {
         if (item != null) onLoadEpisodes(item)
@@ -161,13 +167,24 @@ fun DetailScreen(
                         }
                     }
                     item {
-                        Text(
-                            "${activeSeason?.episodes?.size ?: 0} حلقة",
-                            color = ApixGray, fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("${displayedEpisodes.size} حلقة", color = ApixGray, fontSize = 12.sp)
+                            FilledTonalIconButton(
+                                onClick = { episodesAscending = !episodesAscending },
+                                modifier = Modifier.size(42.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SwapVert,
+                                    contentDescription = if (episodesAscending) "ترتيب الحلقات من الأحدث إلى الأقدم" else "ترتيب الحلقات من الأقدم إلى الأحدث",
+                                )
+                            }
+                        }
                     }
-                    items(activeSeason?.episodes.orEmpty()) { ep ->
+                    items(displayedEpisodes, key = { it.id }) { ep ->
                         Box(modifier = Modifier.padding(horizontal = 18.dp)) {
                             EpisodeRow(episode = ep, onPlay = { onPlayEpisode(item, ep) })
                         }
