@@ -166,6 +166,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
             if (season != null && episode != null) append(" • S${season}E${episode}")
             else if (episode != null) append(" • E${episode}")
         }
+        val isMovie = season == null && episode == null
         val progressKey = "${item.id}_s${season ?: 0}_e${episode ?: 0}"
         ApixUnifiedPlayback.onCancel = { requestGeneration++; resolveJob?.cancel() }
         if (item.kind != ApixKind.MOVIE && season != null && episode != null && item.seasons.isNotEmpty()) {
@@ -184,8 +185,8 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
             com.apix.app.ui.screens.EpisodeNavigator.clear()
         }
         val playerOpened = if (inPlayer) {
-            ApixUnifiedPlayback.switchWaiting(label, progressKey); true
-        } else ApixUnifiedPlayback.launchWaiting(context, label, progressKey)
+            ApixUnifiedPlayback.switchWaiting(label, progressKey, isMovie); true
+        } else ApixUnifiedPlayback.launchWaiting(context, label, progressKey, isMovie)
         if (!playerOpened) {
             resolving = false
             Toast.makeText(context, "تعذر فتح مشغل الفيديو", Toast.LENGTH_LONG).show()
@@ -212,6 +213,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                                 links = synchronized(links) { links.toList() },
                                 subtitles = synchronized(subs) { subs.toList() },
                                 progressKey = progressKey,
+                                isMovie = isMovie,
                             )
                         }
                         }
@@ -220,7 +222,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                         subs.add(sub)
                         requestScope.launch(Dispatchers.Main) {
                             if (generation == requestGeneration && links.isNotEmpty()) ApixUnifiedPlayback.launch(context,
-                                label, synchronized(links) { links.toList() }, synchronized(subs) { subs.toList() }, progressKey)
+                                label, synchronized(links) { links.toList() }, synchronized(subs) { subs.toList() }, progressKey, isMovie)
                         }
                     },
                     // Internal extractor stages (Vidy/VixSrc/API checks) are never shown to viewers.
