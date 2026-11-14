@@ -78,6 +78,10 @@ public class StreamConfig {
     @SerializedName("progressKey")
     public String progressKey;
 
+    @SerializedName("isMovie")
+    public boolean isMovie;
+
+
     /** True for VOD content (movies/series) — enables resume + progress saving. */
     @SerializedName("isVod")
     public boolean isVod;
