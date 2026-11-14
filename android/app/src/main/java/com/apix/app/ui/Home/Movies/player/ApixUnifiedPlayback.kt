@@ -219,6 +219,7 @@ object ApixUnifiedPlayback {
         subtitles: List<SubtitleData>,
         progressKey: String?,
         startPositionMs: Long = 0L,
+        isMovie: Boolean = false,
     ): String? {
         if (servers.isEmpty()) return null
         val firstWithVariant = servers.firstOrNull { it.variants.isNotEmpty() } ?: servers.first()
@@ -238,6 +239,7 @@ object ApixUnifiedPlayback {
         if (firstWithVariant.audioSources.isNotEmpty()) root.put("audioSources", audioJson(firstWithVariant.audioSources))
         if (firstWithVariant.drmLicenseHeaders.isNotEmpty()) root.put("drmLicenseHeaders", headersJson(firstWithVariant.drmLicenseHeaders))
         if (!progressKey.isNullOrBlank()) root.put("progressKey", progressKey)
+        root.put("isMovie", isMovie)
         if (startPositionMs > 0) root.put("startPositionMs", startPositionMs)
 
         // top level headers = the ones of the initially selected source
@@ -316,10 +318,11 @@ object ApixUnifiedPlayback {
     @Volatile var onCancel: (() -> Unit)? = null
     fun cancel() { onCancel?.invoke(); onCancel = null; activeKey = null; updates.value = null }
 
-    fun launchWaiting(context: Context, title: String, progressKey: String?): Boolean {
+    fun launchWaiting(context: Context, title: String, progressKey: String?, isMovie: Boolean = false): Boolean {
         activeKey = progressKey
         val json = JSONObject().put("title", title).put("actionType", "native")
-            .put("isVod", true).put("waitingForSources", true).put("progressKey", progressKey).toString()
+            .put("isVod", true).put("waitingForSources", true).put("progressKey", progressKey)
+            .put("isMovie", isMovie).toString()
         updates.value = json
         return runCatching {
             context.startActivity(Intent(context, playerClass(context))
@@ -328,20 +331,21 @@ object ApixUnifiedPlayback {
         }.getOrDefault(false)
     }
     /** Switch to another episode inside the already-open player (no new screen). */
-    fun switchWaiting(title: String, progressKey: String?) {
+    fun switchWaiting(title: String, progressKey: String?, isMovie: Boolean = false) {
         activeKey = progressKey
         updates.value = JSONObject().put("title", title).put("actionType", "native")
-            .put("isVod", true).put("waitingForSources", true).put("progressKey", progressKey).toString()
+            .put("isVod", true).put("waitingForSources", true).put("progressKey", progressKey)
+            .put("isMovie", isMovie).toString()
     }
     fun closeWaiting(context: Context): Boolean {
         updates.value = JSONObject().put("sourceError", "لم يتم العثور على مصدر مشاهدة متاح").toString()
         return true
     }
     fun launch(context: Context, title: String, links: List<ExtractorLink>, subtitles: List<SubtitleData>,
-        progressKey: String? = null): Boolean {
+        progressKey: String? = null, isMovie: Boolean = false): Boolean {
         if (progressKey != activeKey) return false
         // Keep the destination selected at launchWaiting; later discoveries only publish metadata.
-        val json = buildConfigJson(title, group(links), subtitles, progressKey) ?: return false
+        val json = buildConfigJson(title, group(links), subtitles, progressKey, isMovie = isMovie) ?: return false
         updates.value = json
         return true
     }
