@@ -10,7 +10,13 @@ import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,14 +48,23 @@ fun DetailScreen(
         ?: state.dynamicItems.firstOrNull { it.id == itemId }
     val similar = remember(item) { item?.similarIds.orEmpty().mapNotNull { state.catalog.itemById(it) } }
 
+    // Focus requesters for remote / TV D-pad navigation
+    val sortButtonFocusRequester = remember { FocusRequester() }
+    val firstEpisodeFocusRequester = remember { FocusRequester() }
+
     // Season currently selected in the season picker.
     var selectedSeason by remember(itemId) { mutableStateOf<Int?>(null) }
-    var episodesAscending by remember(itemId) { mutableStateOf(false) }
     val seasons = item?.seasons.orEmpty()
     val activeSeason = seasons.firstOrNull { it.number == selectedSeason } ?: seasons.firstOrNull()
-    val displayedEpisodes = remember(activeSeason, episodesAscending) {
+    val currentSeasonNum = activeSeason?.number ?: 1
+
+    // Per-season ascending order. Default is always ascending (1, 2, 3...) when opening any series.
+    // Toggling reversal applies only temporarily to the active season without altering other seasons.
+    val seasonAscendingMap = remember(itemId) { mutableStateMapOf<Int, Boolean>() }
+    val isCurrentSeasonAscending = seasonAscendingMap[currentSeasonNum] ?: true
+    val displayedEpisodes = remember(activeSeason, isCurrentSeasonAscending) {
         val episodes = activeSeason?.episodes.orEmpty().sortedBy { it.number }
-        if (episodesAscending) episodes else episodes.asReversed()
+        if (isCurrentSeasonAscending) episodes else episodes.asReversed()
     }
 
     LaunchedEffect(itemId, item?.id) {
@@ -156,36 +171,71 @@ fun DetailScreen(
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                            modifier = Modifier.focusProperties {
+                                down = sortButtonFocusRequester
+                            },
                         ) {
                             items(seasons) { season ->
-                                CategoryPill(
-                                    title = season.title.ifBlank { "الموسم ${season.number}" },
-                                    selected = season.number == (activeSeason?.number ?: -1),
-                                    onClick = { selectedSeason = season.number },
-                                )
+                                Box(
+                                    modifier = Modifier.focusProperties {
+                                        down = sortButtonFocusRequester
+                                    }
+                                ) {
+                                    CategoryPill(
+                                        title = season.title.ifBlank { "الموسم ${season.number}" },
+                                        selected = season.number == (activeSeason?.number ?: -1),
+                                        onClick = { selectedSeason = season.number },
+                                    )
+                                }
                             }
                         }
                     }
                     item {
+                        var isSortFocused by remember { mutableStateOf(false) }
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text("${displayedEpisodes.size} حلقة", color = ApixGray, fontSize = 12.sp)
                             FilledTonalIconButton(
-                                onClick = { episodesAscending = !episodesAscending },
-                                modifier = Modifier.size(42.dp),
+                                onClick = { seasonAscendingMap[currentSeasonNum] = !isCurrentSeasonAscending },
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .focusRequester(sortButtonFocusRequester)
+                                    .onFocusChanged { isSortFocused = it.isFocused }
+                                    .focusProperties {
+                                        down = firstEpisodeFocusRequester
+                                    }
+                                    .then(
+                                        if (isSortFocused) Modifier.border(2.dp, ApixGold, RoundedCornerShape(12.dp))
+                                        else Modifier
+                                    ),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (isSortFocused) ApixGold.copy(alpha = 0.25f) else Color(0xFF1E1E1E),
+                                    contentColor = if (isSortFocused) ApixGold else Color.White,
+                                ),
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.SwapVert,
-                                    contentDescription = if (episodesAscending) "ترتيب الحلقات من الأحدث إلى الأقدم" else "ترتيب الحلقات من الأقدم إلى الأحدث",
+                                    contentDescription = if (isCurrentSeasonAscending) "ترتيب الحلقات من الأحدث إلى الأقدم" else "ترتيب الحلقات من الأقدم إلى الأحدث",
                                 )
                             }
                         }
                     }
-                    items(displayedEpisodes, key = { it.id }) { ep ->
-                        Box(modifier = Modifier.padding(horizontal = 18.dp)) {
+                    itemsIndexed(displayedEpisodes, key = { _, ep -> ep.id }) { index, ep ->
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 18.dp)
+                                .then(
+                                    if (index == 0) Modifier
+                                        .focusRequester(firstEpisodeFocusRequester)
+                                        .focusProperties { up = sortButtonFocusRequester }
+                                    else Modifier
+                                )
+                        ) {
                             EpisodeRow(episode = ep, onPlay = { onPlayEpisode(item, ep) })
                         }
                     }

@@ -397,7 +397,9 @@ class ApixRepository(private val context: Context) {
                 ?.let { "https://image.tmdb.org/t/p/w500$it" }.orEmpty()
             val backdrop = o.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" }
                 ?.let { "https://image.tmdb.org/t/p/w780$it" }.orEmpty()
+            val parsedImdb = o.optString("imdb_id").ifBlank { o.optJSONObject("external_ids")?.optString("imdb_id").orEmpty() }
             ApixItem(
+                imdbId = parsedImdb,
                 id = "${prefix}_${o.optInt("id")}",
                 tmdbId = o.optInt("id"),
                 title = title,
@@ -683,11 +685,19 @@ class ApixRepository(private val context: Context) {
     }
 
     suspend fun resolveSubtitles(item: ApixItem, season: Int? = null, episode: Int? = null): List<SubtitleData> {
-        val media = if (item.kind == ApixKind.MOVIE) "movie" else "tv"
         val tmdb = item.tmdbId.takeIf { it > 0 }
             ?: (item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0)
-        // Vidy accepts TMDB directly: do not delay first captions behind metadata HTTP.
-        val imdb = SubtitleLookupRules.contentId(item.imdbId, tmdb) ?: return emptyList()
+        var imdb = item.imdbId.takeIf { SubtitleLookupRules.isImdb(it) }.orEmpty()
+        if (imdb.isBlank() && tmdb > 0) {
+            val extPath = if (item.kind == ApixKind.MOVIE) "/3/movie/$tmdb/external_ids" else "/3/tv/$tmdb/external_ids"
+            val extJson = tmdbCall("", extPath)
+            val fetched = extJson?.optString("imdb_id").orEmpty()
+            if (SubtitleLookupRules.isImdb(fetched)) {
+                imdb = fetched
+            }
+        }
+        val contentId = imdb.ifBlank { tmdb.takeIf { it > 0 }?.toString().orEmpty() }
+        if (contentId.isBlank()) return emptyList()
         // Gson may leave nested objects null for partial/old panel JSON; normalize safely.
         val rawSubs = (gateway.refreshConfigIfStale().subtitleEngines as com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig?)
             ?: com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig()
@@ -707,7 +717,7 @@ class ApixRepository(private val context: Context) {
         return runCatching {
             SubtitleProviderEngine.resolve(
                 settings = subtitleSettings,
-                imdbId = imdb,
+                imdbId = contentId,
                 isMovie = item.kind == ApixKind.MOVIE,
                 season = if (item.kind == ApixKind.MOVIE) null else (season ?: 1),
                 episode = if (item.kind == ApixKind.MOVIE) null else (episode ?: 1),

@@ -382,6 +382,9 @@ fun PlayerScreen(
     // the WHOLE screen with no black notch bar, plus immersive (hide system bars).
     // Restored to defaults when leaving the player.
     DisposableEffect(activity) {
+        try {
+            com.apix.app.security.VpnMonitor.start(context)
+        } catch (_: Throwable) {}
         val window = activity?.window
         var prevCutout = -100
         if (window != null) {
@@ -403,6 +406,9 @@ fun PlayerScreen(
             } catch (_: Throwable) {}
         }
         onDispose {
+            try {
+                com.apix.app.security.VpnMonitor.stop()
+            } catch (_: Throwable) {}
             if (window != null) {
                 try {
                     androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, true)

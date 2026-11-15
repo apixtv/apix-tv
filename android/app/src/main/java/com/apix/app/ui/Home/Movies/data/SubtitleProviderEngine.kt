@@ -142,9 +142,10 @@ object SubtitleProviderEngine {
 
         var missing = missingLanguages(required, collected.values)
 
-        // Engine 2: failover Workers. A Worker is never called after the requested languages
-        // are complete. If it returns only one language, the next Worker may fill the gap.
-        if (settings.worker.enabled && hasImdb && missing.isNotEmpty()) {
+        // Engine 2: Cloudflare Workers.
+        // Runs independently whenever enabled, even if the internal engine already found subtitles,
+        // allowing both engines to run concurrently and combine their subtitles.
+        if (settings.worker.enabled && hasImdb) {
             val urls = settings.worker.urls
                 .orEmpty()
                 .map(String::trim)
@@ -153,7 +154,6 @@ object SubtitleProviderEngine {
                 .take(MAX_WORKERS)
 
             for ((index, rootUrl) in urls.withIndex()) {
-                if (missing.isEmpty()) break
                 val display = "worker-${index + 1}"
                 attemptedWorkers += display
                 try {
@@ -170,14 +170,17 @@ object SubtitleProviderEngine {
                     addAll(workerItems, display)
                     missing = missingLanguages(required, collected.values)
                     Log.i(TAG, "$display accepted=${collected.size - before}; missing=$missing")
+                    if (workerItems.isNotEmpty()) {
+                        break // Primary worker succeeded
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     Log.w(TAG, "$display failed: ${error.message}", error)
                 }
             }
-        } else if (settings.worker.enabled && hasImdb && missing.isNotEmpty()) {
-            Log.w(TAG, "worker engine enabled but no Worker URLs are configured")
+        } else if (settings.worker.enabled && !hasImdb) {
+            Log.w(TAG, "worker engine enabled but content lacks a valid IMDb id (tt...)")
         }
 
         val ordered = orderAndLabel(collected.values.toList(), required, maxPerLanguage)
@@ -206,7 +209,7 @@ object SubtitleProviderEngine {
             .url(endpoint)
             .header("Accept", "application/json")
             .header("Accept-Encoding", "identity")
-            .header("User-Agent", "APiX-SubtitleEngine/1.0 (Android)")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Mobile Safari/537.36")
             .get()
             .build()
 
@@ -238,13 +241,11 @@ object SubtitleProviderEngine {
         languages: List<String>,
         maxPerLanguage: Int,
     ): HttpUrl {
-        val base = rootUrl.trim().toHttpUrlOrNull()
-            ?: throw IllegalArgumentException("Invalid Worker base URL")
+        val cleanUrl = rootUrl.trim().substringBefore('?').substringBefore('#').trimEnd('/')
+        val baseWithoutPath = if (cleanUrl.endsWith("/v1/subtitles")) cleanUrl.removeSuffix("/v1/subtitles").trimEnd('/') else cleanUrl
+        val base = baseWithoutPath.toHttpUrlOrNull()
+            ?: throw IllegalArgumentException("Invalid Worker base URL: $rootUrl")
         require(base.scheme == "https") { "Worker URL must use HTTPS" }
-        require(base.username.isEmpty() && base.password.isEmpty()) { "Credentials are not allowed in Worker URL" }
-        require(base.encodedQuery == null && base.encodedFragment == null) {
-            "Enter only the Worker base URL, without query or fragment"
-        }
         val builder = base.newBuilder()
         val existingPath = base.encodedPath.trimEnd('/')
         builder.encodedPath("$existingPath/$WORKER_PATH")
@@ -252,7 +253,7 @@ object SubtitleProviderEngine {
             .addQueryParameter("type", if (isMovie) "movie" else "series")
             .addQueryParameter("languages", languages.joinToString(","))
             .addQueryParameter("maxPerLanguage", maxPerLanguage.toString())
-        if (!isMovie) {
+        if (!isMovie && season != null && episode != null) {
             builder.addQueryParameter("season", season.toString())
                 .addQueryParameter("episode", episode.toString())
         }
