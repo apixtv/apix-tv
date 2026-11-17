@@ -96,7 +96,6 @@ public class HomeActivity extends AppCompatActivity {
     private Runnable clockRunnable;
 
     @Override
-        @Override
     protected void onResume() {
         super.onResume();
         try {
@@ -104,6 +103,7 @@ public class HomeActivity extends AppCompatActivity {
         } catch (Throwable ignored) {}
     }
 
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_home);
