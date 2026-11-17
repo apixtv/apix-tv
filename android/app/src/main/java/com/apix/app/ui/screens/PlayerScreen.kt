@@ -89,6 +89,7 @@ import com.apix.app.SanitizingHlsPlaylistParserFactory
 import com.apix.app.data.*
 import com.apix.app.ui.theme.Gold
 import com.apix.app.ui.theme.MediumRed
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -410,15 +411,6 @@ fun PlayerScreen(
         onDispose {
             try {
                 com.apix.app.security.VpnMonitor.stop()
-            } catch (_: Throwable) {}
-            try {
-                val finalPos = player.currentPosition
-                val finalDur = player.duration
-                if (!config.progressKey.isNullOrBlank() && finalPos > 0L) {
-                    com.apix.app.PlaybackProgressStore.save(
-                        context, config.progressKey!!, config.title, finalPos, finalDur, config.isMovie,
-                    )
-                }
             } catch (_: Throwable) {}
             if (window != null) {
                 try {
@@ -1120,6 +1112,15 @@ fun PlayerScreen(
         playerReady = player.playbackState == Player.STATE_READY
         player.addAnalyticsListener(videoAnalytics)
         onDispose {
+            try {
+                val finalPos = player.currentPosition
+                val finalDur = player.duration
+                if (!config.progressKey.isNullOrBlank() && finalPos > 0L) {
+                    com.apix.app.PlaybackProgressStore.save(
+                        context, config.progressKey!!, config.title, finalPos, finalDur, config.isMovie,
+                    )
+                }
+            } catch (_: Throwable) {}
             player.removeListener(listener)
             player.removeAnalyticsListener(videoAnalytics)
             externalAudioPlayer.release()

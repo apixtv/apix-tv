@@ -157,6 +157,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _isRefreshing.value = true
             try {
+                // Instant UI update from local cached changes
+                val cachedCats = SupabaseRepository.getCachedCategories()
+                if (cachedCats != null) {
+                    originalCategories = cachedCats
+                    _uiState.update { it.copy(error = null) }
+                    applyLiveSource()
+                }
+                val cachedMenus = SupabaseRepository.getCachedSideMenus()
+                if (cachedMenus != null) {
+                    _sideMenus.value = cachedMenus
+                }
+
                 val cats = SupabaseRepository.observeCategories().firstOrNull()
                 if (cats != null) {
                     originalCategories = cats

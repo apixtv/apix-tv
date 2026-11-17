@@ -57,7 +57,7 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
             title = raw.optString("title"),
             posterUrl = raw.optString("posterUrl"),
             year = raw.optString("year"),
-            rating = raw.optDouble("rating", 0.0),
+            rating = raw.optString("rating", ""),
             kind = kind,
             tags = tagsList
         )

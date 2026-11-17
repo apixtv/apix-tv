@@ -28,35 +28,56 @@ object SupabaseRepository {
     fun getCachedCategories(): List<Category>? {
         val ctx = appContext ?: return null
         val data = SupabaseDataManager.loadCached(ctx) ?: return null
-        return data.categories.map { rCat ->
-            Category(
-                id = rCat.id, name = rCat.name, sortOrder = rCat.sortOrder,
-                channels = rCat.channels?.mapValues { (_, rCh) ->
-                    Channel(id = rCh.id, name = rCh.name, imageUrl = rCh.imageUrl,
-                        streamUrl = rCh.streamUrl, sortOrder = rCh.sortOrder,
-                        isIosStream = rCh.isIosStream, userAgent = rCh.userAgent,
-                        referer = rCh.referer, origin = rCh.origin,
-                        cookie = rCh.cookie, headers = rCh.headers,
-                        drm = rCh.drm?.let { DrmConfig(scheme = it.scheme, licenseUrl = it.licenseUrl, kid = it.kid, key = it.key) },
-                        drmLicenseHeaders = rCh.drmLicenseHeaders, subChannels = rCh.subChannels)
-                }
-            )
-        }
+        return data.categories?.let { mapCategories(it) }
     }
 
     fun getCachedSideMenus(): Map<String, SideMenu>? {
         val ctx = appContext ?: return null
         val data = SupabaseDataManager.loadCached(ctx) ?: return null
-        return data.sideMenus.mapValues { (_, rMenu) ->
-            SideMenu(id = rMenu.id, name = rMenu.name, icon = rMenu.icon, sortOrder = rMenu.sortOrder,
-                channels = rMenu.channels?.mapValues { (_, rCh) ->
-                    Channel(id = rCh.id, name = rCh.name, imageUrl = rCh.imageUrl,
-                        streamUrl = rCh.streamUrl, sortOrder = rCh.sortOrder,
-                        isIosStream = rCh.isIosStream, userAgent = rCh.userAgent,
-                        referer = rCh.referer, origin = rCh.origin,
-                        cookie = rCh.cookie, headers = rCh.headers,
-                        drm = rCh.drm?.let { DrmConfig(scheme = it.scheme, licenseUrl = it.licenseUrl, kid = it.kid, key = it.key) },
-                        drmLicenseHeaders = rCh.drmLicenseHeaders, subChannels = rCh.subChannels)
+        return data.sideMenus?.let { mapSideMenus(it) }
+    }
+
+    private fun mapCategories(categories: List<com.apix.app.RemoteModels.Category>): List<Category> {
+        return categories.map { rCat ->
+            Category(
+                id = rCat.id, name = rCat.name, sortOrder = rCat.sortOrder,
+                channels = rCat.channels?.mapValues { (_, rCh) ->
+                    Channel(
+                        id = rCh.id, name = rCh.name, imageUrl = rCh.imageUrl ?: "",
+                        sortOrder = rCh.sortOrder, actionType = rCh.actionType ?: "direct_play",
+                        hidden = rCh.hidden, sideMenuId = rCh.sideMenuId,
+                        externalUrl = rCh.externalUrl, preferredPlayer = rCh.preferredPlayer,
+                        androidActionType = rCh.androidActionType,
+                        pinCode = rCh.pinCode,
+                        forcedAspectRatio = rCh.forcedAspectRatio,
+                        lockAspectRatio = rCh.lockAspectRatio,
+                        useLocalProxy = rCh.useLocalProxy,
+                        stream = rCh.stream?.let { s -> StreamConfig(s.url, s.userAgent, s.referrer, s.cookies) },
+                        androidStream = convertAndroidStream(rCh.androidStream)
+                    )
+                }, hidden = rCat.hidden
+            )
+        }
+    }
+
+    private fun mapSideMenus(sideMenus: Map<String, com.apix.app.RemoteModels.SideMenu>): Map<String, SideMenu> {
+        return sideMenus.mapValues { (_, rMenu) ->
+            SideMenu(
+                id = rMenu.id, name = rMenu.name,
+                pinCode = rMenu.pinCode,
+                channels = rMenu.channels?.mapValues { (_, sc) ->
+                    SubChannel(
+                        id = sc.id, name = sc.name, imageUrl = sc.imageUrl ?: "",
+                        sortOrder = sc.sortOrder, hidden = sc.hidden,
+                        preferredPlayer = sc.preferredPlayer,
+                        pinCode = sc.pinCode,
+                        androidActionType = sc.androidActionType,
+                        forcedAspectRatio = sc.forcedAspectRatio,
+                        lockAspectRatio = sc.lockAspectRatio,
+                        useLocalProxy = sc.useLocalProxy,
+                        stream = sc.stream?.let { s -> StreamConfig(s.url, s.userAgent, s.referrer, s.cookies) },
+                        androidStream = convertAndroidStream(sc.androidStream)
+                    )
                 }
             )
         }
