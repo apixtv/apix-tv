@@ -612,10 +612,23 @@ class ApixRepository(private val context: Context) {
     ) = kotlinx.coroutines.coroutineScope {
         val tmdb = item.tmdbId.takeIf { it > 0 } ?: item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
         val seenSubtitles = Collections.synchronizedSet(mutableSetOf<String>())
-        val subtitleFetch = SubtitleFetchSchedule(this,
-            fetch = { resolveSubtitles(item.copy(tmdbId = tmdb), season, episode) },
-            onResult = { sub: SubtitleData -> if (seenSubtitles.add("${sub.languageCode}|${sub.url}")) onSub(sub) })
-        subtitleFetch.start()
+
+        // 1. Resolve internal & worker subtitles first before launching video playback
+        onProgress("جلب الترجمات...")
+        val preloadedSubs = runCatching {
+            withTimeoutOrNull(4000L) {
+                resolveSubtitles(item.copy(tmdbId = tmdb), season, episode)
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+
+        preloadedSubs.forEach { sub ->
+            if (seenSubtitles.add("${sub.languageCode}|${sub.url}")) {
+                onSub(sub)
+            }
+        }
+
+        // 2. Resolve video links
+        onProgress("جلب مصادر الفيديو...")
         val seen = Collections.synchronizedSet(mutableSetOf<String>())
         val emit: (ExtractorLink) -> Unit = {
             val identity = listOf(it.sourceId.orEmpty(), it.source, it.url,
@@ -624,7 +637,6 @@ class ApixRepository(private val context: Context) {
             ).joinToString("|")
             if (seen.add(identity)) {
                 onLink(it)
-                subtitleFetch.videoAvailable()
             }
         }
         val config = gateway.refreshConfigIfStale()
@@ -641,24 +653,55 @@ class ApixRepository(private val context: Context) {
             it.season == season && it.number == episode
         }?.playbackUrl?.ifBlank { null } ?: item.playbackUrl
         if (direct.isNotBlank()) emit(ExtractorLink("TIMPD", "TIMPD", direct))
+
+        val vidySucceeded = java.util.concurrent.atomic.AtomicBoolean(false)
+        val vixsrcSucceeded = java.util.concurrent.atomic.AtomicBoolean(false)
+
         if (config.enabled && (tmdb > 0 || item.aniListId > 0)) launch {
-            try { VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, emit, onProgress) }
-            catch (e: CancellationException) { throw e }
+            try {
+                VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, {
+                    vidySucceeded.set(true)
+                    emit(it)
+                }, onProgress)
+            } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "Vidy resolution failed", e) }
         }
         if (config.vixsrcEnabled && tmdb > 0) launch {
-            try { VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
-                season, episode, { link ->
-                    emit(newExtractorLink("سيرفر الأساسي 2", "Auto", link.url, link.type) {
-                        // A VixSrc master is adaptive. Keep it as one source so Media3 exposes
-                        // video qualities and audio languages in their own native tabs.
-                        quality = 0; referer = link.referer; headers = link.headers
-                    })
-                }, { /* server subtitles ignored: only the independent subtitle engine feeds the player */ }) }
-            catch (e: CancellationException) { throw e }
+            try {
+                VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
+                    season, episode, { link ->
+                        vixsrcSucceeded.set(true)
+                        emit(newExtractorLink("سيرفر الأساسي 2", "Auto", link.url, link.type) {
+                            quality = 0; referer = link.referer; headers = link.headers
+                        })
+                    }, { /* server subtitles ignored: only the independent subtitle engine feeds the player */ })
+            } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "VixSrc resolution failed", e) }
         }
-        // Movie Engine 3 is a separate, ordered Worker failover path. It never calls the
+
+        // Retry in background if one primary server didn't succeed in initial pass
+        launch(Dispatchers.IO) {
+            delay(3500L)
+            if (!vidySucceeded.get() && config.enabled && (tmdb > 0 || item.aniListId > 0)) {
+                try {
+                    Log.i(TAG, "Retrying Vidy in background...")
+                    VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, emit, onProgress)
+                } catch (_: Exception) {}
+            }
+            if (!vixsrcSucceeded.get() && config.vixsrcEnabled && tmdb > 0) {
+                try {
+                    Log.i(TAG, "Retrying VixSrc in background...")
+                    VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
+                        season, episode, { link ->
+                            emit(newExtractorLink("سيرفر الأساسي 2", "Auto", link.url, link.type) {
+                                quality = 0; referer = link.referer; headers = link.headers
+                            })
+                        }, {})
+                } catch (_: Exception) {}
+            }
+        }
+
+                // Movie Engine 3 is a separate, ordered Worker failover path. It never calls the
         // subtitle Worker or the older provider Worker list, and it does not replace the two
         // existing playback engines above. It emits each Worker source as an ExtractorLink;
         // ApixUnifiedPlayback then adds it to the existing server selector.
@@ -748,9 +791,8 @@ class ApixRepository(private val context: Context) {
         return item
     }
     fun readFavorites(): Set<String> = favoriteStore.items().map { it.id }.toSet()
-    /** Only titles with real metadata (name + poster) are shown; unresolved ids stay stored and retry. */
-    fun favoriteItems(): List<ApixItem> = favoriteStore.items().mapNotNull { e ->
-        (favoriteMetadata[e.id] ?: e).takeIf { e.id.startsWith("collection:") || (it.title.isNotBlank() && it.posterUrl.isNotBlank()) }
+    fun favoriteItems(): List<ApixItem> = favoriteStore.items().map { e ->
+        favoriteMetadata[e.id] ?: e
     }
     suspend fun syncFavorites(): List<ApixItem> {
         favoriteStore.sync().forEach { hydrateFavorite(it) }

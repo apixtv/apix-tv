@@ -42,7 +42,8 @@ private object SubtitleDialogColors {
 /** Same two-tab hierarchy as quality/audio; bounded lazy content scrolls on touch and focus. */
 @Composable
 fun SubtitleDialog(tracks: List<SubtitleTrack>, activeUrl: String?, appearance: SubtitleAppearance,
-    onAppearance: (SubtitleAppearance) -> Unit, onSelect: (SubtitleTrack?) -> Unit, onDismiss: () -> Unit) {
+    onAppearance: (SubtitleAppearance) -> Unit, onSelect: (SubtitleTrack?) -> Unit, onDismiss: () -> Unit,
+    subtitleDelayMs: Int, onSubtitleDelayChange: (Int) -> Unit) {
     var tab by remember { mutableStateOf(0) }
     val initialFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
@@ -101,6 +102,14 @@ fun SubtitleDialog(tracks: List<SubtitleTrack>, activeUrl: String?, appearance: 
                     item { Row { ChoiceRow("−", false, Modifier.weight(1f)) { onAppearance(appearance.copy(size = (appearance.size - 10).coerceAtLeast(50))) }; ChoiceRow("+", false, Modifier.weight(1f)) { onAppearance(appearance.copy(size = (appearance.size + 10).coerceAtMost(200))) } } }
                     item { Text("موضع الترجمة: ${appearance.position}%", color = Gold, modifier = Modifier.padding(10.dp)) }
                     item { Row { ChoiceRow("رفع ↑", false, Modifier.weight(1f)) { onAppearance(appearance.copy(position = (appearance.position + 2).coerceAtMost(45))) }; ChoiceRow("خفض ↓", false, Modifier.weight(1f)) { onAppearance(appearance.copy(position = (appearance.position - 2).coerceAtLeast(0))) } } }
+                    item { Text("تأخير الترجمة: ${subtitleDelayMs}ms", color = Gold, modifier = Modifier.padding(10.dp)) }
+                    item { Row {
+                        ChoiceRow("−1 ث", false, Modifier.weight(1f)) { onSubtitleDelayChange((subtitleDelayMs - 1000).coerceAtLeast(-10000)) }
+                        ChoiceRow("−0.1 ث", false, Modifier.weight(1f)) { onSubtitleDelayChange((subtitleDelayMs - 100).coerceAtLeast(-10000)) }
+                        ChoiceRow("+0.1 ث", false, Modifier.weight(1f)) { onSubtitleDelayChange((subtitleDelayMs + 100).coerceAtMost(10000)) }
+                        ChoiceRow("+1 ث", false, Modifier.weight(1f)) { onSubtitleDelayChange((subtitleDelayMs + 1000).coerceAtMost(10000)) }
+                    } }
+                    item { ChoiceRow("إعادة ضبط التأخير", subtitleDelayMs == 0) { onSubtitleDelayChange(0) } }
                     item { ChoiceRow("استعادة الافتراضي", false) { onAppearance(SubtitleAppearance()) } }
                 }
             }

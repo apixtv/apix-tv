@@ -326,6 +326,7 @@ public class RealtimeNotificationManager {
                 // open screen can re-render. This is a simple in-process
                 // broadcast — no permissions needed.
                 android.content.Intent intent = new android.content.Intent("com.apix.app.CACHE_UPDATED");
+                intent.setPackage(appContext.getPackageName());
                 intent.putExtra("table", table);
                 intent.putExtra("id", rid);
                 intent.putExtra("type", type);

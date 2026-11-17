@@ -6,13 +6,13 @@ import org.json.JSONArray;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Small, bounded local VOD watch-history store. No media files are stored. */
+/** Small, bounded local VOD watch-history store. Keeps up to 15 recent items. No media files are stored. */
 public final class PlaybackProgressStore {
     private static final String PREFS = "apix_playback_progress";
     private static final String KEY_RECENT = "recent_keys_list";
     private static final String POS = "pos_", DUR = "dur_", TITLE = "title_", MOVIE = "movie_";
-    public static final int MAX_ITEMS = 10;
-    private static final long MIN_SAVE_MS = 15_000L, END_MARGIN_MS = 45_000L;
+    public static final int MAX_ITEMS = 15;
+    private static final long MIN_SAVE_MS = 5_000L, END_MARGIN_MS = 45_000L;
 
     public static final class ProgressRecord {
         public final String key, title;
@@ -37,7 +37,8 @@ public final class PlaybackProgressStore {
         while(keys.size()>MAX_ITEMS) removeRecord(e,keys.remove(keys.size()-1));
         e.putLong(POS+key,positionMs).putLong(DUR+key,durationMs)
             .putString(TITLE+key,title==null?"":title).putBoolean(MOVIE+key,isMovie);
-        saveKeys(e,keys); e.apply();
+        saveKeys(e,keys);
+        e.commit(); // Synchronous commit to ensure progress survives immediate exit
     }
     public static synchronized ProgressRecord record(Context c,String key) {
         if(c==null||key==null||key.trim().isEmpty()) return null;
@@ -55,7 +56,7 @@ public final class PlaybackProgressStore {
     public static synchronized void clear(Context c,String key) {
         if(c==null||key==null||key.trim().isEmpty()) return;
         SharedPreferences sp=prefs(c); List<String> keys=loadKeys(sp); keys.remove(key);
-        SharedPreferences.Editor e=sp.edit(); removeRecord(e,key); saveKeys(e,keys); e.apply();
+        SharedPreferences.Editor e=sp.edit(); removeRecord(e,key); saveKeys(e,keys); e.commit();
     }
     private static void removeRecord(SharedPreferences.Editor e,String k) {
         e.remove(POS+k).remove(DUR+k).remove(TITLE+k).remove(MOVIE+k);

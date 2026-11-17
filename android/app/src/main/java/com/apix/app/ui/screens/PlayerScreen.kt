@@ -368,6 +368,8 @@ fun PlayerScreen(
     var showSubtitleDialog by remember { mutableStateOf(false) }
 
     var subtitleAppearance by remember { mutableStateOf(com.apix.app.player.subtitles.SubtitleAppearance.load(context)) }
+    // Per-item delay is intentionally transient and never written to appearance preferences.
+    var subtitleDelayMs by remember(config.progressKey ?: config.url) { mutableIntStateOf(0) }
     var subtitleTracks by remember { mutableStateOf(Tracks.EMPTY) }
     var subtitleChosen by remember(config.title) { mutableStateOf(false) }
     var subtitleSelecting by remember(config.title) { mutableStateOf(false) }
@@ -408,6 +410,15 @@ fun PlayerScreen(
         onDispose {
             try {
                 com.apix.app.security.VpnMonitor.stop()
+            } catch (_: Throwable) {}
+            try {
+                val finalPos = player.currentPosition
+                val finalDur = player.duration
+                if (!config.progressKey.isNullOrBlank() && finalPos > 0L) {
+                    com.apix.app.PlaybackProgressStore.save(
+                        context, config.progressKey!!, config.title, finalPos, finalDur, config.isMovie,
+                    )
+                }
             } catch (_: Throwable) {}
             if (window != null) {
                 try {
@@ -929,6 +940,24 @@ fun PlayerScreen(
         return true
     }
 
+    LaunchedEffect(subtitleDelayMs) {
+        if (activeSubtitle != null) {
+            val track = resolvedConfig.subtitles?.firstOrNull { it.url == activeSubtitle }
+            if (track != null) {
+                withContext(Dispatchers.IO) {
+                    com.apix.app.player.subtitles.SubtitleShiftHelper.getShiftedSubtitleUri(
+                        context, track.url, track.headers.orEmpty(), subtitleDelayMs
+                    )
+                }
+                val position = player.currentPosition
+                val playing = player.playWhenReady
+                player.setMediaSource(buildMediaSourceWithDrm(context, resolvedConfig, resolvedConfig.url, subtitleDelayMs = subtitleDelayMs), position)
+                player.prepare()
+                player.playWhenReady = playing
+            }
+        }
+    }
+
     LaunchedEffect(resolvedConfig.subtitles, playerReady) {
         if (!subtitleChosen && !subtitleSelecting && playerReady) {
             val arabic = resolvedConfig.subtitles
@@ -1415,6 +1444,8 @@ fun PlayerScreen(
                     activeUrl = activeSubtitle,
                     appearance = subtitleAppearance,
                     onAppearance = { subtitleAppearance = it; it.save(context) },
+                    subtitleDelayMs = subtitleDelayMs,
+                    onSubtitleDelayChange = { subtitleDelayMs = it },
                     onSelect = { track ->
                         subtitleChosen = true
                         showSubtitleDialog = false
@@ -2229,7 +2260,8 @@ private fun buildMediaSourceWithDrm(
     context: Context,
     config: PlayerConfig,
     streamUrl: String,
-    forceHls: Boolean = false
+    forceHls: Boolean = false,
+    subtitleDelayMs: Int = 0
 ): MediaSource {
     val dataSourceFactory = buildDataSourceFactory(config)
     // Use Media3's default extractors. In particular, do not force TS access-unit
@@ -2293,15 +2325,23 @@ private fun buildMediaSourceWithDrm(
 
     // External subtitles are always loaded as a separate HTTP sidecar source. This supports
     // direct SRT/VTT URLs with per-track headers for both HLS and progressive/DASH video.
-    val subtitleUrl = config.subtitleUrl?.takeIf { it.isNotBlank() } ?: return videoSource
-    val subtitleTrack = config.subtitles?.firstOrNull { it.url == subtitleUrl }
+    val rawSubUrl = config.subtitleUrl?.takeIf { it.isNotBlank() } ?: return videoSource
+    val subtitleTrack = config.subtitles?.firstOrNull { it.url == rawSubUrl }
+    val effectiveUri = if (subtitleDelayMs != 0) {
+        com.apix.app.player.subtitles.SubtitleShiftHelper.getShiftedSubtitleUri(
+            context, rawSubUrl, subtitleTrack?.headers.orEmpty(), subtitleDelayMs
+        )
+    } else {
+        Uri.parse(rawSubUrl)
+    }
+
     val subtitleMime = subtitleTrack?.mimeType?.takeIf { it.isNotBlank() }
-        ?: if (subtitleUrl.substringBefore('?').endsWith(".srt", true)) {
+        ?: if (rawSubUrl.substringBefore('?').endsWith(".srt", true)) {
             MimeTypes.APPLICATION_SUBRIP
         } else {
             MimeTypes.TEXT_VTT
         }
-    val subtitleConfiguration = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitleUrl))
+    val subtitleConfiguration = MediaItem.SubtitleConfiguration.Builder(effectiveUri)
         .setMimeType(subtitleMime)
         .setLanguage(subtitleTrack?.language?.takeIf { it.isNotBlank() } ?: "ar")
         .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)

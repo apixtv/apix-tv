@@ -5,6 +5,8 @@ import com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -108,80 +110,94 @@ object SubtitleProviderEngine {
             Log.i(TAG, "$provider returned ${newItems.size}; accepted=${collected.size}; languages=${languagesFound(collected.values)}")
         }
 
-        // Engine 1: the built-in Vidy resolver already present in APiX.
-        if (settings.internalEngine.enabled) {
-            try {
-                val internalItems = runCatching {
-                    VidySubtitleExtractor.resolve(
-                        imdbId = normalizedImdb,
-                        season = if (isMovie) null else season,
-                        episode = if (isMovie) null else episode,
-                        maxPerLanguage = maxPerLanguage,
-                    )
-                }.getOrDefault(emptyList())
-                addAll(internalItems, "internal:vidy")
-                if (hasImdb && missingLanguages(required, collected.values).isNotEmpty()) {
-                    val stremioItems = runCatching {
-                        StremioSubtitleExtractor.resolve(
-                            normalizedImdb,
-                            if (isMovie) null else season,
-                            if (isMovie) null else episode,
-                            maxPerLanguage = maxPerLanguage,
-                        )
-                    }.getOrDefault(emptyList())
-                    addAll(stremioItems, "internal:stremio")
+        // Fetch Engine 1 (Internal Vidy) and Engine 2 (Cloudflare Worker) concurrently in parallel
+        coroutineScope {
+            val internalDeferred = if (settings.internalEngine.enabled) {
+                async(Dispatchers.IO) {
+                    try {
+                        val internalItems = runCatching {
+                            VidySubtitleExtractor.resolve(
+                                imdbId = normalizedImdb,
+                                season = if (isMovie) null else season,
+                                episode = if (isMovie) null else episode,
+                                maxPerLanguage = maxPerLanguage,
+                            )
+                        }.getOrDefault(emptyList())
+                        val items = internalItems.toMutableList()
+                        if (hasImdb && missingLanguages(required, items).isNotEmpty()) {
+                            val stremioItems = runCatching {
+                                StremioSubtitleExtractor.resolve(
+                                    normalizedImdb,
+                                    if (isMovie) null else season,
+                                    if (isMovie) null else episode,
+                                    maxPerLanguage = maxPerLanguage,
+                                )
+                            }.getOrDefault(emptyList())
+                            items.addAll(stremioItems)
+                        }
+                        items
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Log.w(TAG, "internal:vidy failed: ${error.message}", error)
+                        emptyList<SubtitleData>()
+                    }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Log.w(TAG, "internal:vidy failed: ${error.message}", error)
+            } else {
+                Log.i(TAG, "internal subtitle engine disabled")
+                null
             }
-        } else {
-            Log.i(TAG, "internal subtitle engine disabled")
+
+            val workerDeferred = if (settings.worker.enabled && hasImdb) {
+                async(Dispatchers.IO) {
+                    val urls = settings.worker.urls
+                        .orEmpty()
+                        .map(String::trim)
+                        .filter(String::isNotBlank)
+                        .distinct()
+                        .take(MAX_WORKERS)
+                    val items = mutableListOf<SubtitleData>()
+                    for ((index, rootUrl) in urls.withIndex()) {
+                        val display = "worker-${index + 1}"
+                        synchronized(attemptedWorkers) { attemptedWorkers += display }
+                        try {
+                            val workerItems = fetchWorker(
+                                rootUrl = rootUrl,
+                                imdbId = normalizedImdb,
+                                isMovie = isMovie,
+                                season = season,
+                                episode = episode,
+                                languages = required,
+                                maxPerLanguage = maxPerLanguage,
+                            )
+                            if (workerItems.isNotEmpty()) {
+                                items.addAll(workerItems)
+                                Log.i(TAG, "$display returned ${workerItems.size} subtitles")
+                                break // Primary worker succeeded
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Log.w(TAG, "$display failed: ${error.message}", error)
+                        }
+                    }
+                    items
+                }
+            } else {
+                if (settings.worker.enabled && !hasImdb) {
+                    Log.w(TAG, "worker engine enabled but content lacks a valid IMDb id (tt...)")
+                }
+                null
+            }
+
+            val internalResults = internalDeferred?.await().orEmpty()
+            val workerResults = workerDeferred?.await().orEmpty()
+
+            addAll(internalResults, "internal:vidy")
+            addAll(workerResults, "worker")
         }
 
         var missing = missingLanguages(required, collected.values)
-
-        // Engine 2: Cloudflare Workers.
-        // Runs independently whenever enabled, even if the internal engine already found subtitles,
-        // allowing both engines to run concurrently and combine their subtitles.
-        if (settings.worker.enabled && hasImdb) {
-            val urls = settings.worker.urls
-                .orEmpty()
-                .map(String::trim)
-                .filter(String::isNotBlank)
-                .distinct()
-                .take(MAX_WORKERS)
-
-            for ((index, rootUrl) in urls.withIndex()) {
-                val display = "worker-${index + 1}"
-                attemptedWorkers += display
-                try {
-                    val workerItems = fetchWorker(
-                        rootUrl = rootUrl,
-                        imdbId = normalizedImdb,
-                        isMovie = isMovie,
-                        season = season,
-                        episode = episode,
-                        languages = required,
-                        maxPerLanguage = maxPerLanguage,
-                    )
-                    val before = collected.size
-                    addAll(workerItems, display)
-                    missing = missingLanguages(required, collected.values)
-                    Log.i(TAG, "$display accepted=${collected.size - before}; missing=$missing")
-                    if (workerItems.isNotEmpty()) {
-                        break // Primary worker succeeded
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    Log.w(TAG, "$display failed: ${error.message}", error)
-                }
-            }
-        } else if (settings.worker.enabled && !hasImdb) {
-            Log.w(TAG, "worker engine enabled but content lacks a valid IMDb id (tt...)")
-        }
 
         val ordered = orderAndLabel(collected.values.toList(), required, maxPerLanguage)
         missing = missingLanguages(required, ordered)

@@ -276,10 +276,14 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
             }
         // Optimistic: the heart and the favorites list change instantly; the VIP account sync runs after.
         val wasFavorite = id in state.value.favorites
+        val nextItems = if (wasFavorite) {
+            state.value.favoriteItems.filterNot { it.id == id || (item.tmdbId > 0 && it.tmdbId == item.tmdbId && it.kind == item.kind) }
+        } else {
+            listOf(item) + state.value.favoriteItems.filterNot { it.id == id || (item.tmdbId > 0 && it.tmdbId == item.tmdbId && it.kind == item.kind) }
+        }
         state.value = state.value.copy(
             favorites = if (wasFavorite) state.value.favorites - id else state.value.favorites + id,
-            favoriteItems = if (wasFavorite) state.value.favoriteItems.filterNot { it.id == id || (item.tmdbId > 0 && it.tmdbId == item.tmdbId && it.kind == item.kind) }
-                else state.value.favoriteItems,
+            favoriteItems = nextItems,
         )
         viewModelScope.launch {
             try {

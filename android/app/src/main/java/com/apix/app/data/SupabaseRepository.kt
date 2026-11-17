@@ -24,6 +24,44 @@ object SupabaseRepository {
 
     suspend fun ensureAnonymousAuth() { /* No-op: Supabase uses anon key */ }
 
+    
+    fun getCachedCategories(): List<Category>? {
+        val ctx = appContext ?: return null
+        val data = SupabaseDataManager.loadCached(ctx) ?: return null
+        return data.categories.map { rCat ->
+            Category(
+                id = rCat.id, name = rCat.name, sortOrder = rCat.sortOrder,
+                channels = rCat.channels?.mapValues { (_, rCh) ->
+                    Channel(id = rCh.id, name = rCh.name, imageUrl = rCh.imageUrl,
+                        streamUrl = rCh.streamUrl, sortOrder = rCh.sortOrder,
+                        isIosStream = rCh.isIosStream, userAgent = rCh.userAgent,
+                        referer = rCh.referer, origin = rCh.origin,
+                        cookie = rCh.cookie, headers = rCh.headers,
+                        drm = rCh.drm?.let { DrmConfig(scheme = it.scheme, licenseUrl = it.licenseUrl, kid = it.kid, key = it.key) },
+                        drmLicenseHeaders = rCh.drmLicenseHeaders, subChannels = rCh.subChannels)
+                }
+            )
+        }
+    }
+
+    fun getCachedSideMenus(): Map<String, SideMenu>? {
+        val ctx = appContext ?: return null
+        val data = SupabaseDataManager.loadCached(ctx) ?: return null
+        return data.sideMenus.mapValues { (_, rMenu) ->
+            SideMenu(id = rMenu.id, name = rMenu.name, icon = rMenu.icon, sortOrder = rMenu.sortOrder,
+                channels = rMenu.channels?.mapValues { (_, rCh) ->
+                    Channel(id = rCh.id, name = rCh.name, imageUrl = rCh.imageUrl,
+                        streamUrl = rCh.streamUrl, sortOrder = rCh.sortOrder,
+                        isIosStream = rCh.isIosStream, userAgent = rCh.userAgent,
+                        referer = rCh.referer, origin = rCh.origin,
+                        cookie = rCh.cookie, headers = rCh.headers,
+                        drm = rCh.drm?.let { DrmConfig(scheme = it.scheme, licenseUrl = it.licenseUrl, kid = it.kid, key = it.key) },
+                        drmLicenseHeaders = rCh.drmLicenseHeaders, subChannels = rCh.subChannels)
+                }
+            )
+        }
+    }
+
     fun observeCategories(): Flow<List<Category>> = flow {
         val ctx = appContext ?: throw IllegalStateException("Repository not initialized")
         val isAuthorized = com.apix.app.GateActivity.isBypassed(ctx) || com.apix.app.iptv.IptvAccount.isActive(ctx)
