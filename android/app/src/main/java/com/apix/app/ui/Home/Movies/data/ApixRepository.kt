@@ -617,7 +617,7 @@ class ApixRepository(private val context: Context) {
         // 1. Resolve internal & worker subtitles first before launching video playback
         onProgress("جلب الترجمات...")
         val preloadedSubs = runCatching {
-            withTimeoutOrNull(4000L) {
+            withTimeoutOrNull(25_000L) {
                 resolveSubtitles(item.copy(tmdbId = tmdb), season, episode)
             }.orEmpty()
         }.getOrDefault(emptyList())
