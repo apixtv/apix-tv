@@ -6,9 +6,16 @@ on:
       - 'android/**'
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   build:
+    # Staged changes on main do not launch until the final marker commit or manual dispatch.
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-android-build]') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     
     steps:
       - name: Checkout code
@@ -52,6 +59,17 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
+
+      - name: R8 — Release shrinking and obfuscation
+        id: r8
+        working-directory: ./android
+        shell: bash
+        run: |
+          set -o pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:minifyReleaseWithR8 --stacktrace --console=plain 2>&1 | tee r8.log
+          echo "r8_passed=true" >> "$GITHUB_OUTPUT"
+          echo "=== R8 RELEASE TASK COMPLETED ==="
 
       - name: Decode Release Keystore
         if: env.KEYSTORE_BASE64 != ''
@@ -127,6 +145,25 @@ jobs:
           grep -i "error:" build.log | head -50 || true
           echo "=== LAST 80 LINES ==="
           tail -80 build.log || true
+
+      - name: Verify Debug APK output
+        if: success()
+        working-directory: ./android
+        shell: bash
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          echo "Debug APK exists: $(stat -c%s app/build/outputs/apk/debug/app-debug.apk) bytes"
+
+      - name: Verify Release APK output
+        if: success() && env.KEYSTORE_BASE64 != ''
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        working-directory: ./android
+        shell: bash
+        run: |
+          test -s app/build/outputs/apk/release/app-release.apk
+          test -s app/build/outputs/bundle/release/app-release.aab
+          echo "Release APK and AAB are present"
 
       - name: Upload build log
         if: always()
