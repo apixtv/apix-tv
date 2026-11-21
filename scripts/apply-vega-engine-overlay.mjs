@@ -41,5 +41,20 @@ try {
   throw new Error("Vega overlay could not be applied cleanly to this checkout. See git apply output.", { cause: error });
 }
 
+// The overlay originally referenced a Cronet coordinate that is not published
+// as cronet-bundled. The Google Maven repository publishes the bundled artifact
+// at 500.1.0; fail fast if the overlay unexpectedly changes its dependency.
+const appGradlePath = join(root, "android", "app", "build.gradle");
+let appGradle = readFileSync(appGradlePath, "utf8");
+const unavailableCronet = "org.chromium.net:cronet-bundled:143.7445.0";
+const publishedCronet = "org.chromium.net:cronet-bundled:500.1.0";
+if (appGradle.includes(unavailableCronet)) {
+  appGradle = appGradle.replace(unavailableCronet, publishedCronet);
+  writeFileSync(appGradlePath, appGradle);
+  console.log("Corrected Cronet dependency to published Google Maven version 500.1.0.");
+} else if (!appGradle.includes(publishedCronet)) {
+  throw new Error("Vega overlay does not contain the expected published Cronet dependency.");
+}
+
 writeFileSync(marker, new Date().toISOString() + "\n");
 console.log("Applied APiX Vega integration overlay (" + patch.length + " bytes, " + parts.length + " parts).");

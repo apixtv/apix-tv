@@ -1,2 +1,3 @@
 ready
-overlay-script=378e9183bbacf7089651826c283f997a7b6f5914
+overlay-script=apply-vega-engine-overlay.mjs
+cronet-bundled=500.1.0
