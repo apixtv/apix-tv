@@ -105,9 +105,9 @@ replaceExactly(
 );
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/screens/PlayerScreen.kt",
-  '    var resolvedConfig by remember { mutableStateOf(config) }\n    val hasMultipleServers by remember {',
-  '    val hasMultipleServers by remember {',
-  "Remove later duplicate resolved config declaration"
+  "val downloaded = withContext(Dispatchers.IO) {",
+  "val downloaded: ByteArray = withContext<ByteArray>(Dispatchers.IO) {",
+  "Declare downloaded Widevine certificate as ByteArray"
 );
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/screens/PlayerScreen.kt",
@@ -115,6 +115,28 @@ replaceExactly(
   "String(downloaded, Charsets.US_ASCII)",
   "Convert Widevine certificate bytes to ASCII text"
 );
+
+// The skip-marker block needs resolvedConfig before its first use. The original
+// declaration remains later in PlayerScreen, so keep only the first declaration.
+{
+  const playerPath = join(root, "android/app/src/main/java/com/apix/app/ui/screens/PlayerScreen.kt");
+  let playerSource = readFileSync(playerPath, "utf8");
+  const declaration = "    var resolvedConfig by remember { mutableStateOf(config) }\\n";
+  const occurrences = playerSource.split(declaration).length - 1;
+  if (occurrences === 0) {
+    throw new Error("PlayerScreen resolvedConfig declaration missing after Vega integration.");
+  }
+  if (occurrences > 1) {
+    const first = playerSource.indexOf(declaration);
+    const prefix = playerSource.slice(0, first + declaration.length);
+    const remainder = playerSource.slice(first + declaration.length).split(declaration).join("");
+    playerSource = prefix + remainder;
+    writeFileSync(playerPath, playerSource);
+    console.log("Removed duplicate resolvedConfig declarations; kept the early declaration.");
+  } else {
+    console.log("PlayerScreen resolvedConfig declaration count is valid.");
+  }
+}
 
 writeFileSync(marker, new Date().toISOString() + "\n");
 console.log("Applied APiX Vega integration overlay (" + patch.length + " bytes, " + parts.length + " parts).");
