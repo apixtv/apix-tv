@@ -21,6 +21,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Apply APiX Vega engine integration
+        run: node scripts/apply-vega-engine-overlay.mjs
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
