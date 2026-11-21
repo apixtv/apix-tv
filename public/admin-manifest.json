@@ -1,9 +1,9 @@
 {
-  "id": "/admin-h",
+  "id": "/h-admin",
   "name": "APiX TV - لوحة تحكم المشرف",
   "short_name": "لوحة التحكم",
   "description": "لوحة تحكم المشرف APiX TV PLUS",
-  "start_url": "/admin-h",
+  "start_url": "/h-admin",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0a0a0a",
