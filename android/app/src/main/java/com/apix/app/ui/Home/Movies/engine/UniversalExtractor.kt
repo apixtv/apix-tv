@@ -52,7 +52,7 @@ class UniversalExtractor(private val context: Context) {
             com.apix.app.ui.Home.Movies.data.ApixKind.SERIES -> "series"
             com.apix.app.ui.Home.Movies.data.ApixKind.ANIME -> "anime"
         }
-        val enabled = providers.filter { it.enabled && (it.mediaTypes.isEmpty() || contentKind in it.mediaTypes.map(String::lowercase)) }
+        val enabled = providers.filter { it.enabled && (it.mediaTypes.isEmpty() || contentKind in it.mediaTypes.map { kind -> kind.lowercase() }) }
             .take(ProviderRuleValidator.MAX_PROVIDERS)
         if (enabled.isEmpty()) return@coroutineScope emptyList()
         val emittedUrls = ConcurrentHashMap.newKeySet<String>()
