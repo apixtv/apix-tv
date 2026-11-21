@@ -47,7 +47,13 @@ class UniversalExtractor(private val context: Context) {
         emit: (ExtractorLink) -> Unit,
         progress: (String) -> Unit = {},
     ): List<ProviderRunReport> = coroutineScope {
-        val enabled = providers.filter { it.enabled }.take(ProviderRuleValidator.MAX_PROVIDERS)
+        val contentKind = when (item.kind) {
+            com.apix.app.ui.Home.Movies.data.ApixKind.MOVIE -> "movie"
+            com.apix.app.ui.Home.Movies.data.ApixKind.SERIES -> "series"
+            com.apix.app.ui.Home.Movies.data.ApixKind.ANIME -> "anime"
+        }
+        val enabled = providers.filter { it.enabled && (it.mediaTypes.isEmpty() || contentKind in it.mediaTypes.map(String::lowercase)) }
+            .take(ProviderRuleValidator.MAX_PROVIDERS)
         if (enabled.isEmpty()) return@coroutineScope emptyList()
         val emittedUrls = ConcurrentHashMap.newKeySet<String>()
         val next = AtomicInteger(0)
