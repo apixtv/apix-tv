@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,20 +15,21 @@ if (existsSync(marker)) {
 }
 
 const parts = readdirSync(partsDirectory)
-  .filter((name) => /^\\d{2}\\.b64$/.test(name))
+  .filter((name) => /^\d{2}\.b64$/.test(name))
   .sort();
 
 if (parts.length !== 15) {
-  throw new Error(`Expected 15 Vega overlay parts, found ${parts.length}.`);
+  throw new Error(\`Expected 15 Vega overlay parts, found \${parts.length}: \${parts.join(", ")}\`);
 }
 
 const encoded = parts.map((name) => readFileSync(join(partsDirectory, name), "utf8").trim()).join("");
 const patch = gunzipSync(Buffer.from(encoded, "base64"));
-if (patch.length < 100_000 || !patch.toString("utf8").startsWith("diff --git ")) {
+const patchText = patch.toString("utf8");
+if (patch.length < 100_000 || !patchText.startsWith("diff --git ")) {
   throw new Error("Vega overlay payload is incomplete or invalid.");
 }
 
-const patchPath = join(tmpdir(), `apix-vega-engine-${process.pid}.patch`);
+const patchPath = join(tmpdir(), \`apix-vega-engine-\${process.pid}.patch\`);
 writeFileSync(patchPath, patch);
 
 try {
@@ -38,5 +39,5 @@ try {
   throw new Error("Vega overlay could not be applied cleanly to this checkout. See git apply output.", { cause: error });
 }
 
-writeFileSync(marker, new Date().toISOString() + "\\n");
-console.log(`Applied APiX Vega integration overlay (${patch.length} bytes, ${parts.length} parts).`);
+writeFileSync(marker, new Date().toISOString() + "\n");
+console.log(\`Applied APiX Vega integration overlay (\${patch.length} bytes, \${parts.length} parts).\`);
