@@ -704,7 +704,7 @@ class ApixRepository(private val context: Context) {
 
         // Movie Engine 3 downloads declarative provider JSON from GitHub and executes it
         // locally through APiX UniversalExtractor. No Worker endpoint or remote code execution.
-        val engine3 = (config.movieEngine3 as com.apix.app.ui.Home.Movies.engine.MovieEngine3Config?)
+        val engine3 = (config.movieEngine3 as? com.apix.app.ui.Home.Movies.engine.MovieEngine3Config)
             ?: com.apix.app.ui.Home.Movies.engine.MovieEngine3Config()
         launch {
             try {
@@ -712,7 +712,7 @@ class ApixRepository(private val context: Context) {
                     com.apix.app.ui.Home.Movies.engine.MovieSourceRepository(context)
                         .load(engine3.sourceRepositoryUrl)
                 } else emptyList()
-                val providers = ((config.providers as List<com.apix.app.ui.Home.Movies.engine.ProviderRule>?) .orEmpty() + remoteProviders).distinctBy { it.id }
+                val providers = ((config.providers as? List<com.apix.app.ui.Home.Movies.engine.ProviderRule>).orEmpty() + remoteProviders).distinctBy { it.id }
                 if (providers.isNotEmpty()) {
                     UniversalExtractor(context).resolve(providers, item, season, episode, emit) { stage ->
                         onProgress("محرك المصادر 3: $stage")
