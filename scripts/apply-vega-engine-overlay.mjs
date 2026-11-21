@@ -121,26 +121,32 @@ replaceExactly(
 {
   const playerPath = join(root, "android/app/src/main/java/com/apix/app/ui/screens/PlayerScreen.kt");
   let playerSource = readFileSync(playerPath, "utf8");
-  const declarationPattern = /^    var resolvedConfig by remember \\{ mutableStateOf\\(config\\) \\}\\r?$/gm;
-  const occurrences = [...playerSource.matchAll(declarationPattern)].length;
-  if (occurrences === 0) {
+
+  const declarationLine = "    var resolvedConfig by remember { mutableStateOf(config) }";
+  const sourceLines = playerSource.split(/\r?\n/);
+  const normalizedLines = [];
+  let keptFirst = false;
+  let removedDuplicates = 0;
+  for (const line of sourceLines) {
+    if (line === declarationLine) {
+      if (keptFirst) {
+        removedDuplicates += 1;
+        continue;
+      }
+      keptFirst = true;
+    }
+    normalizedLines.push(line);
+  }
+  if (!keptFirst) {
     throw new Error("PlayerScreen resolvedConfig declaration missing after Vega integration.");
   }
-  if (occurrences > 1) {
-    let keptFirst = false;
-    playerSource = playerSource.replace(/^    var resolvedConfig by remember \\{ mutableStateOf\\(config\\) \\}\\r?\\n/gm, (match) => {
-      if (!keptFirst) {
-        keptFirst = true;
-        return match;
-      }
-      return "";
-    });
-    if (!keptFirst) throw new Error("Could not retain the early resolvedConfig declaration.");
+  if (removedDuplicates > 0) {
+    playerSource = normalizedLines.join("\n");
     writeFileSync(playerPath, playerSource);
-    console.log("Removed duplicate resolvedConfig declarations; kept the early declaration.");
+    console.log("Removed " + removedDuplicates + " duplicate resolvedConfig declarations; kept the early declaration.");
   } else {
     console.log("PlayerScreen resolvedConfig declaration count is valid.");
   }
-
+}
 writeFileSync(marker, new Date().toISOString() + "\n");
 console.log("Applied APiX Vega integration overlay (" + patch.length + " bytes, " + parts.length + " parts).");
