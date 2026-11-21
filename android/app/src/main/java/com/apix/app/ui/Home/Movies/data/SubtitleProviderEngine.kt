@@ -172,7 +172,7 @@ object SubtitleProviderEngine {
                             )
                             if (workerItems.isNotEmpty()) {
                                 items.addAll(workerItems)
-                                val missingFromWorkers = missingLanguages(languages, items)
+                                val missingFromWorkers = missingLanguages(required, items)
                                 Log.i(TAG, "$display returned ${workerItems.size} subtitles; missing=$missingFromWorkers")
                                 if (missingFromWorkers.isEmpty()) break
                             }
