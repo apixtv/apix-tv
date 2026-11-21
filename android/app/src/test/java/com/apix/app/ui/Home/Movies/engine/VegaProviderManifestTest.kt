@@ -19,8 +19,8 @@ class VegaProviderManifestTest {
 
         assertEquals(1, result.size)
         assertEquals("4khdhub", result.single().id)
-        assertTrue("stream" in result.single().modules)
-        assertFalse("settings" !in result.single().modules)
+        assertTrue("stream" in result.single().requiredModules)
+        assertTrue("settings" in result.single().optionalModules)
     }
 
     @Test
