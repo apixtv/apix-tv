@@ -25,7 +25,7 @@ if (parts.length !== 15) {
 const encoded = parts.map((name) => readFileSync(join(partsDirectory, name), "utf8").trim()).join("");
 const patch = gunzipSync(Buffer.from(encoded, "base64"));
 const patchText = patch.toString("utf8");
-const changedPaths = patchText.split("\\n").filter((line) => line.startsWith("diff --git "));
+const changedPaths = patchText.split("\n").filter((line) => line.startsWith("diff --git "));
 console.log("Vega overlay files (" + changedPaths.length + "): " + changedPaths.join(" | "));
 if (patch.length < 100000 || !patchText.startsWith("diff --git ")) {
   throw new Error("Vega overlay payload is incomplete or invalid.");
@@ -35,8 +35,8 @@ const patchPath = join(tmpdir(), "apix-vega-engine-" + process.pid + ".patch");
 writeFileSync(patchPath, patch);
 
 try {
-  execFileSync("git", ["apply", "--verbose", "--check", patchPath], { cwd: root, stdio: "inherit" });
-  execFileSync("git", ["apply", "--whitespace=nowarn", patchPath], { cwd: root, stdio: "inherit" });
+  execFileSync("git", ["apply", "--verbose", "--exclude=android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/UniversalExtractor.kt", "--check", patchPath], { cwd: root, stdio: "inherit" });
+  execFileSync("git", ["apply", "--whitespace=nowarn", "--exclude=android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/UniversalExtractor.kt", patchPath], { cwd: root, stdio: "inherit" });
 } catch (error) {
   throw new Error("Vega overlay could not be applied cleanly to this checkout. See git apply output.", { cause: error });
 }
