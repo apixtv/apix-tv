@@ -19,10 +19,11 @@ data class VegaProviderDescriptor(
     val icon: String?,
     val region: String,
     val hasSettings: Boolean,
-    val modules: Set<String>,
+    val requiredModules: Set<String>,
+    val optionalModules: Set<String>,
 ) {
     fun moduleUrl(repositoryBaseUrl: String, module: String): String {
-        require(module in modules) { "Vega module is not present in the manifest: $module" }
+        require(module in requiredModules || module in optionalModules) { "Vega module is not present in the manifest: $module" }
         val base = repositoryBaseUrl.trimEnd('/')
         return "$base/dist/$id/$module.js"
     }
@@ -42,7 +43,8 @@ object VegaProviderManifest {
     private val gson = Gson()
     private val entryType = object : TypeToken<List<VegaManifestEntry>>() {}.type
     private val validId = Regex("^[A-Za-z0-9_-]{1,80}$")
-    private val knownModules = listOf("catalog", "posts", "meta", "episodes", "stream", "settings")
+    private val CORE_MODULES = setOf("catalog", "posts", "meta", "stream")
+    private val OPTIONAL_MODULES = setOf("episodes", "settings")
 
     /**
      * Parse the real Vega manifest format and construct module locations from the repository's
@@ -78,7 +80,8 @@ object VegaProviderManifest {
                     icon = entry.icon?.takeIf { it.startsWith("https://") },
                     region = entry.type,
                     hasSettings = entry.hasSettings,
-                    modules = knownModules.toSet(),
+                    requiredModules = CORE_MODULES,
+                    optionalModules = OPTIONAL_MODULES,
                 )
             }
             .distinctBy { it.id }
