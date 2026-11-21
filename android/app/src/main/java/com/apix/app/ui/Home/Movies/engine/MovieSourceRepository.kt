@@ -94,9 +94,18 @@ class MovieSourceRepository(context: Context) {
             if (!response.isSuccessful) throw IOException("GitHub HTTP ${response.code}")
             val body = response.body ?: throw IOException("GitHub returned an empty file")
             if (body.contentLength() > maxBytes) throw IOException("ملف الإضافة أكبر من الحد المسموح")
-            val bytes = body.bytes()
-            if (bytes.size > maxBytes) throw IOException("ملف الإضافة أكبر من الحد المسموح")
-            return bytes.toString(Charsets.UTF_8)
+            val input = body.byteStream()
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8 * 1024)
+            input.use {
+                while (true) {
+                    val count = it.read(buffer)
+                    if (count < 0) break
+                    if (output.size().toLong() + count > maxBytes) throw IOException("ملف الإضافة أكبر من الحد المسموح")
+                    output.write(buffer, 0, count)
+                }
+            }
+            return output.toByteArray().toString(Charsets.UTF_8)
         }
     }
 
