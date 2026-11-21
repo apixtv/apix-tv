@@ -60,6 +60,8 @@ data class ProviderRule(
     @SerializedName("id") val id: String = "",
     @SerializedName("name") val name: String = "",
     @SerializedName("enabled") val enabled: Boolean = true,
+    /** Content kinds supported by this provider: movie, series, anime. Empty means all. */
+    @SerializedName(value = "mediaTypes", alternate = ["types", "kinds"]) val mediaTypes: List<String> = listOf("movie", "series", "anime"),
     @SerializedName("url") val url: String = "",
     @SerializedName("headers") val headers: Map<String, String> = emptyMap(),
     /** Legacy v1 pipeline. */
@@ -136,6 +138,7 @@ object ProviderRuleValidator {
         val errors = mutableListOf<String>()
         if (provider.id.isBlank()) errors += "provider.id is required"
         if (provider.id.length > 100 || provider.name.length > 120) errors += "provider id/name is too long"
+        if (provider.mediaTypes.size > 3 || provider.mediaTypes.any { it.lowercase() !in setOf("movie", "series", "anime") }) errors += "mediaTypes must contain movie, series or anime"
         if (provider.url.isBlank()) errors += "provider.url is required"
         else if (!isSafeUrlTemplate(provider.url, requireAbsolute = true)) errors += "provider.url must be an HTTP(S) URL"
         if (provider.headers.size > 50) errors += "too many provider headers"
