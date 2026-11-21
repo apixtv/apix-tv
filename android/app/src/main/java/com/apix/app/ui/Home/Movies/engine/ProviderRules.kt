@@ -16,7 +16,34 @@ data class MoviesConfig(
     @SerializedName("subtitleEngines") val subtitleEngines: SubtitleEnginesConfig = SubtitleEnginesConfig(),
     /** Independent movie engine 3. The admin panel supplies ordered Worker base URLs. */
     @SerializedName("movieEngine3") val movieEngine3: MovieEngine3Config = MovieEngine3Config(),
+    /** Public GitHub source repository refreshed in the background. */
+    @SerializedName("vegaSources") val vegaSources: VegaSourcesConfig = VegaSourcesConfig(),
 )
+
+/** Only a public GitHub repository is accepted; credentials are never embedded in the APK. */
+data class VegaSourcesConfig(
+    @SerializedName("enabled") val enabled: Boolean = true,
+    @SerializedName("repositoryUrl") val repositoryUrl: String = "https://github.com/Zenda-Cross/vega-providers",
+    @SerializedName("branch") val branch: String = "main",
+    @SerializedName("refreshHours") val refreshHours: Int = 12,
+) {
+    fun validatedArchiveUrl(): String {
+        require(enabled) { "مصادر Vega معطّلة من لوحة الإدارة" }
+        val raw = repositoryUrl.trim().removeSuffix(".git").trimEnd('/')
+        val repo = if (raw.startsWith("https://github.com/")) raw.removePrefix("https://github.com/") else raw
+        require(!raw.contains("://") || raw.startsWith("https://github.com/")) { "مستودع Vega يجب أن يكون على GitHub عبر HTTPS" }
+        require(Regex("^[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}$").matches(repo)) { "مستودع Vega غير صالح" }
+        val safeBranch = branch.trim()
+        require(safeBranch.length in 1..120 && safeBranch.matches(Regex("^[A-Za-z0-9._/-]+$") &&
+            !safeBranch.startsWith('/') && !safeBranch.endsWith('/') && !safeBranch.contains("..") && !safeBranch.contains("//")) {
+            "اسم فرع Vega غير صالح"
+        }
+        val encodedBranch = safeBranch.split('/').joinToString("/") { android.net.Uri.encode(it) }
+        return "https://codeload.github.com/$repo/zip/refs/heads/$encodedBranch"
+    }
+
+    fun refreshIntervalMs(): Long = refreshHours.coerceIn(12, 168) * 60L * 60L * 1000L
+}
 
 /**
  * Ordered Worker failover for Movie Engine 3. Only one Worker is contacted at a time.
