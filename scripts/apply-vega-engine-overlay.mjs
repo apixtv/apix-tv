@@ -19,17 +19,17 @@ const parts = readdirSync(partsDirectory)
   .sort();
 
 if (parts.length !== 15) {
-  throw new Error(\`Expected 15 Vega overlay parts, found \${parts.length}: \${parts.join(", ")}\`);
+  throw new Error("Expected 15 Vega overlay parts, found " + parts.length + ": " + parts.join(", "));
 }
 
 const encoded = parts.map((name) => readFileSync(join(partsDirectory, name), "utf8").trim()).join("");
 const patch = gunzipSync(Buffer.from(encoded, "base64"));
 const patchText = patch.toString("utf8");
-if (patch.length < 100_000 || !patchText.startsWith("diff --git ")) {
+if (patch.length < 100000 || !patchText.startsWith("diff --git ")) {
   throw new Error("Vega overlay payload is incomplete or invalid.");
 }
 
-const patchPath = join(tmpdir(), \`apix-vega-engine-\${process.pid}.patch\`);
+const patchPath = join(tmpdir(), "apix-vega-engine-" + process.pid + ".patch");
 writeFileSync(patchPath, patch);
 
 try {
@@ -40,4 +40,4 @@ try {
 }
 
 writeFileSync(marker, new Date().toISOString() + "\n");
-console.log(\`Applied APiX Vega integration overlay (\${patch.length} bytes, \${parts.length} parts).\`);
+console.log("Applied APiX Vega integration overlay (" + patch.length + " bytes, " + parts.length + " parts).");
