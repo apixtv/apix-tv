@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Smartphone, Save, Rocket } from 'lucide-react';
+import { Smartphone, Save } from 'lucide-react';
 import { toast } from 'sonner';
 
 interface AppInfo {
@@ -26,7 +26,6 @@ const schema = z.object({
 const AppInfoManager: React.FC = () => {
   const [info, setInfo] = useState<AppInfo>({});
   const [saving, setSaving] = useState(false);
-  const [building, setBuilding] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -66,19 +65,6 @@ const AppInfoManager: React.FC = () => {
     }
   };
 
-  const triggerBuild = async () => {
-    setBuilding(true);
-    try {
-      const { data, error } = await supabase.functions.invoke('trigger-android-build', { body: {} });
-      if (error) throw new Error(error.message);
-      if (data?.error) throw new Error(data.error);
-      toast.success('تم تشغيل عملية البناء على GitHub Actions.');
-    } catch (e: any) {
-      toast.error(`فشل: ${e?.message ?? 'خطأ'}`);
-    } finally {
-      setBuilding(false);
-    }
-  };
 
   return (
     <Card className="border-border bg-card">
@@ -122,9 +108,6 @@ const AppInfoManager: React.FC = () => {
         <div className="flex gap-2">
           <Button onClick={save} disabled={saving} className="flex-1 bg-primary text-primary-foreground">
             <Save className="w-4 h-4 mr-2" />{saving ? 'جارٍ الحفظ...' : 'حفظ وتعديل الكود'}
-          </Button>
-          <Button onClick={triggerBuild} disabled={building} variant="outline">
-            <Rocket className="w-4 h-4 mr-2" />{building ? 'جارٍ التشغيل...' : 'إصدار تحديث'}
           </Button>
         </div>
 
