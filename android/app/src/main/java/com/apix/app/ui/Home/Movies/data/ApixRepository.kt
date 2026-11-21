@@ -634,7 +634,7 @@ class ApixRepository(private val context: Context) {
         val emit: (ExtractorLink) -> Unit = {
             val identity = listOf(it.sourceId.orEmpty(), it.source, it.url,
                 it.headers.toSortedMap().toString(), it.playerType,
-                (it as? DrmExtractorLink)?.let { drm -> listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl).toString() }.orEmpty()
+                (it as? DrmExtractorLink)?.let { drm -> listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl, drm.clearKeys).toString() }.orEmpty()
             ).joinToString("|")
             if (seen.add(identity)) {
                 onLink(it)
@@ -702,26 +702,26 @@ class ApixRepository(private val context: Context) {
             }
         }
 
-        // Movie Engine 3 downloads declarative provider JSON from GitHub and executes it
-        // locally through APiX UniversalExtractor. No Worker endpoint or remote code execution.
-        val engine3 = (config.movieEngine3 as? com.apix.app.ui.Home.Movies.engine.MovieEngine3Config)
-            ?: com.apix.app.ui.Home.Movies.engine.MovieEngine3Config()
-        launch {
+        // Vega provider modules run locally in an isolated JavaScript runtime.
+        // All emitted results flow through the existing APiX link and player pipeline.
+        launch(Dispatchers.IO) {
             try {
-                val remoteProviders = if (engine3.enabled && engine3.sourceRepositoryUrl.isNotBlank()) {
-                    com.apix.app.ui.Home.Movies.engine.MovieSourceRepository(context)
-                        .load(engine3.sourceRepositoryUrl)
-                } else emptyList()
-                val providers = ((config.providers as? List<com.apix.app.ui.Home.Movies.engine.ProviderRule>).orEmpty() + remoteProviders).distinctBy { it.id }
-                if (providers.isNotEmpty()) {
-                    UniversalExtractor(context).resolve(providers, item, season, episode, emit) { stage ->
-                        onProgress("محرك المصادر 3: $stage")
-                    }
-                } else if (engine3.enabled) {
-                    onProgress("محرك المصادر 3: لم يتم العثور على إضافات صالحة في مستودع GitHub")
-                }
+                val summary = com.apix.app.ui.Home.Movies.engine.VegaProviderEngine(context).resolve(
+                    item = item.copy(tmdbId = tmdb),
+                    season = season,
+                    episode = episode,
+                    onLink = emit,
+                    onSub = { subtitle ->
+                        val identity = "${subtitle.languageCode.orEmpty()}|${subtitle.url}"
+                        if (seenSubtitles.add(identity)) onSub(subtitle)
+                    },
+                    onProgress = { stage -> onProgress(stage) },
+                )
+                Log.i(TAG, "Vega engine finished: attempted=${summary.providersAttempted}/${summary.providersTotal}, providersWithLinks=${summary.providersWithLinks}, links=${summary.emittedLinks}")
+                summary.reports.filter { it.status !in setOf("ready", "no_match", "empty") }
+                    .take(12).forEach { Log.w(TAG, "Vega ${it.provider}: ${it.status} ${it.detail}") }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Log.w(TAG, "Movie Engine 3 GitHub source load failed", e) }
+            catch (e: Exception) { Log.w(TAG, "Vega engine failed: ${e.javaClass.simpleName}: ${e.message}") }
         }
     }
 
