@@ -34,7 +34,7 @@ data class VegaSourcesConfig(
         require(!raw.contains("://") || raw.startsWith("https://github.com/")) { "مستودع Vega يجب أن يكون على GitHub عبر HTTPS" }
         require(Regex("^[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}$").matches(repo)) { "مستودع Vega غير صالح" }
         val safeBranch = branch.trim()
-        require(safeBranch.length in 1..120 && safeBranch.matches(Regex("^[A-Za-z0-9._/-]+$") &&
+        require(safeBranch.length in 1..120 && safeBranch.matches(Regex("^[A-Za-z0-9._/-]+$")) &&
             !safeBranch.startsWith('/') && !safeBranch.endsWith('/') && !safeBranch.contains("..") && !safeBranch.contains("//")) {
             "اسم فرع Vega غير صالح"
         }
