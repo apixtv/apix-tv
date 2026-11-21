@@ -26,16 +26,6 @@ import { adminDb } from '@/lib/adminDb';
 import { LogOut, Settings, Tv, Menu, Folder, Shield, Bell, Megaphone, Lock, DoorOpen, Users, Smartphone, Crown, Cloud, Film, Download } from 'lucide-react';
 import { toast } from 'sonner';
 
-const updateAdminManifest = () => {
-  let existingManifest = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
-  if (!existingManifest) {
-    existingManifest = document.createElement('link');
-    existingManifest.rel = 'manifest';
-    document.head.appendChild(existingManifest);
-  }
-  existingManifest.setAttribute('href', '/admin-manifest.json');
-};
-
 const AdminDashboard: React.FC = () => {
   const { user, loading, isAuthorized, logout } = useAdminAuth();
   const [selectedCategory, setSelectedCategory] = useState<{ id: string; name: string } | null>(null);
@@ -63,8 +53,7 @@ const AdminDashboard: React.FC = () => {
   };
 
   useEffect(() => {
-    updateAdminManifest();
-    document.title = 'TV Control - لوحة التحكم';
+    document.title = 'APiX TV - لوحة تحكم المشرف';
   }, []);
 
   useEffect(() => {
