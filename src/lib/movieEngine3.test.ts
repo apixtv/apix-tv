@@ -1,32 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { normalizeMovieEngine3, readMovieWorkerHealth, movieWorkerHealthUrl, validateMovieWorker } from './movieEngine3';
+import { normalizeMovieEngine3, validateSourceRepository } from './movieEngine3';
 
-describe('Movie Engine 3 config', () => {
-  it('preserves a single exact worker URL through JSON roundtrip', () => {
-    const c = normalizeMovieEngine3({ enabled: true, workers: ['https://download.qpis.workers.dev/'] });
-    expect(normalizeMovieEngine3(JSON.parse(JSON.stringify(c))).workers).toEqual(['https://download.qpis.workers.dev/']);
+describe('Movie Engine 3 GitHub source repository config', () => {
+  it('accepts a public GitHub repository URL', () => {
+    expect(validateSourceRepository('https://github.com/example/apix-sources')).toBe('https://github.com/example/apix-sources');
   });
-  it('keeps three workers in admin priority order', () => {
-    expect(normalizeMovieEngine3({ workers: ['https://first.workers.dev/', 'https://second.workers.dev/', 'https://third.workers.dev/'] }).workers)
-      .toEqual(['https://first.workers.dev/', 'https://second.workers.dev/', 'https://third.workers.dev/']);
+  it('accepts a raw GitHub manifest URL', () => {
+    expect(validateSourceRepository('https://raw.githubusercontent.com/example/sources/main/apix-sources.json'))
+      .toBe('https://raw.githubusercontent.com/example/sources/main/apix-sources.json');
   });
-  it('persists disabled without removing worker URLs', () => {
-    const c = normalizeMovieEngine3({ enabled: false, workers: ['https://first.workers.dev/'] });
-    expect(c.enabled).toBe(false); expect(c.workers).toHaveLength(1);
+  it('rejects non-GitHub hosts, HTTP and embedded credentials', () => {
+    expect(() => validateSourceRepository('http://github.com/example/sources')).toThrow();
+    expect(() => validateSourceRepository('https://evil.example/sources')).toThrow();
+    expect(() => validateSourceRepository('https://user:pass@github.com/example/sources')).toThrow();
   });
-  it('only forwards public allowlisted settings', () => {
-    expect(normalizeMovieEngine3({ secretKey: 'private', enabled: true, workers: ['http://bad.test', 'https://user:pass@bad.test', 'https://safe.workers.dev/?token=private', 'https://safe.workers.dev/video.m3u8', 'https://127.0.0.1/', 'https://safe.workers.dev/'], maxAttemptsPerWorker: 99 }))
-      .toEqual({ enabled: true, workers: ['https://safe.workers.dev/'], maxAttemptsPerWorker: 2, timeoutMs: 18000, maxTotalMs: 60000 });
+  it('normalizes only the public repository setting and drops legacy Worker URLs', () => {
+    expect(normalizeMovieEngine3({
+      enabled: true,
+      sourceRepositoryUrl: 'https://github.com/example/sources',
+      workers: ['https://old-worker.example/'],
+      secretKey: 'never-forward',
+    })).toEqual({
+      enabled: true,
+      sourceRepositoryUrl: 'https://github.com/example/sources',
+      workers: [],
+      maxAttemptsPerWorker: 2,
+      timeoutMs: 18000,
+      maxTotalMs: 60000,
+    });
   });
-  it('rejects invalid worker schemes', () => { expect(() => validateMovieWorker('http://worker.test')).toThrow(); });
-  it('distinguishes healthy empty adapters from configured adapters and invalid health', () => {
-    expect(readMovieWorkerHealth({ ok: true, adapterCount: 0 })).toBe(0);
-    expect(readMovieWorkerHealth({ ok: true, adapterCount: 3 })).toBe(3);
-    expect(() => readMovieWorkerHealth({ ok: false })).toThrow();
-    expect(movieWorkerHealthUrl('https://worker.test/v1/resolve')).toBe('https://worker.test/health');
+  it('rejects invalid repository URL without breaking the rest of config', () => {
+    expect(normalizeMovieEngine3({ enabled: true, sourceRepositoryUrl: 'https://evil.example/x' }).sourceRepositoryUrl).toBe('');
   });
-  it('uses exactly the same sanitization in gateway and admin', () => {
-    expect(readFileSync('supabase/functions/movie-gateway/movieEngine3.ts', 'utf8')).toBe(readFileSync('src/lib/movieEngine3.ts', 'utf8'));
+  it('uses exactly the same allowlist in gateway and admin', () => {
+    expect(readFileSync('supabase/functions/movie-gateway/movieEngine3.ts', 'utf8'))
+      .toBe(readFileSync('src/lib/movieEngine3.ts', 'utf8'));
   });
 });
