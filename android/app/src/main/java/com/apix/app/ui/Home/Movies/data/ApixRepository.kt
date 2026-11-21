@@ -702,30 +702,26 @@ class ApixRepository(private val context: Context) {
             }
         }
 
-                // Movie Engine 3 is a separate, ordered Worker failover path. It never calls the
-        // subtitle Worker or the older provider Worker list, and it does not replace the two
-        // existing playback engines above. It emits each Worker source as an ExtractorLink;
-        // ApixUnifiedPlayback then adds it to the existing server selector.
-        val rawEngine3 = (config.movieEngine3 as com.apix.app.ui.Home.Movies.engine.MovieEngine3Config?)
-            ?: com.apix.app.ui.Home.Movies.engine.MovieEngine3Config()
-        val movieEngine3 = rawEngine3.copy(workers = (rawEngine3.workers as List<String>?).orEmpty())
-        if (movieEngine3.enabled && movieEngine3.workers.isNotEmpty()) launch {
+        // Movie Engine 3 downloads declarative provider JSON from GitHub and executes it
+        // locally through APiX UniversalExtractor. No Worker endpoint or remote code execution.
+        val engine3 = config.movieEngine3
+        launch {
             try {
-                val summary = com.apix.app.ui.Home.Movies.engine.MovieEngine3Client().resolve(
-                    settings = movieEngine3,
-                    item = item.copy(tmdbId = tmdb),
-                    season = season,
-                    episode = episode,
-                    onLink = emit,
-                    onSub = { /* Video providers do not supply subtitles; independent engine only. */ },
-                    onProgress = { stage -> onProgress("محرك 3: $stage") },
-                )
-                Log.i(TAG, "Movie Engine 3 finished: workers=${summary.attemptedWorkers.size}, sources=${summary.successfulSources}, links=${summary.emittedLinks}, result=${summary.stoppedBy}")
+                val remoteProviders = if (engine3.enabled && engine3.sourceRepositoryUrl.isNotBlank()) {
+                    com.apix.app.ui.Home.Movies.engine.MovieSourceRepository(context)
+                        .load(engine3.sourceRepositoryUrl)
+                } else emptyList()
+                val providers = (config.providers + remoteProviders).distinctBy { it.id }
+                if (providers.isNotEmpty()) {
+                    UniversalExtractor(context).resolve(providers, item, season, episode, emit) { stage ->
+                        onProgress("محرك المصادر 3: $stage")
+                    }
+                } else if (engine3.enabled) {
+                    onProgress("محرك المصادر 3: لم يتم العثور على إضافات صالحة في مستودع GitHub")
+                }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Log.w(TAG, "Movie Engine 3 failed: ${e.javaClass.simpleName}") }
+            catch (e: Exception) { Log.w(TAG, "Movie Engine 3 GitHub source load failed", e) }
         }
-
-        UniversalExtractor(context).resolve(config.providers, item, season, episode, emit, onProgress)
     }
 
     suspend fun resolveSubtitles(item: ApixItem, season: Int? = null, episode: Int? = null): List<SubtitleData> {
