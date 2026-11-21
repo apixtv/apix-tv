@@ -25,7 +25,7 @@ export function validateSourceRepository(raw: string): string {
   } else if (host === 'github.com') {
     if (url.pathname.split('/').filter(Boolean).length < 2) throw new Error('ضع رابط مستودع GitHub');
   } else throw new Error('المسموح رابط github.com أو raw.githubusercontent.com فقط');
-  return value.replace(/\\/$/, '');
+  return value.replace(/\/$/, '');
 }
 
 /** Public allowlist: repository URL only; no worker endpoints, tokens, or executable code. */
