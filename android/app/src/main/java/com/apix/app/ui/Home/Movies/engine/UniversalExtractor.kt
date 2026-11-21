@@ -102,9 +102,9 @@ class UniversalExtractor(private val context: Context) {
         }
 
         val budget = ProviderBudget()
+        val session = ProviderHttpSession(budget, context)
         return try {
             withTimeout(provider.timeoutMs.coerceIn(5_000L, 120_000L)) {
-                val session = ProviderHttpSession(budget)
                 val registry = HostExtractorRegistry(session)
                 val scope = RuleScope(item, season, episode)
                 val firstUrl = scope.resolve(provider.url)
@@ -160,6 +160,8 @@ class UniversalExtractor(private val context: Context) {
                 if (providerUrls.isNotEmpty()) ProviderRunReport.Status.PARTIAL else ProviderRunReport.Status.FAILED,
                 budget.stepCount(), providerUrls.size, System.currentTimeMillis() - started,
                 ProviderDiagnostics.redact(error.message.orEmpty()).take(220))
+        } finally {
+            session.close()
         }
     }
 
