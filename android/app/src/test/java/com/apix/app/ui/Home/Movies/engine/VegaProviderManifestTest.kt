@@ -28,7 +28,8 @@ class VegaProviderManifestTest {
         val descriptor = VegaProviderDescriptor(
             id = "example", displayName = "Example", version = "1.0",
             icon = null, region = "global", hasSettings = false,
-            modules = setOf("catalog", "stream"),
+            requiredModules = setOf("catalog", "posts", "meta", "stream"),
+            optionalModules = setOf("episodes", "settings"),
         )
 
         assertEquals(
