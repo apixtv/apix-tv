@@ -24,6 +24,9 @@ data class MoviesConfig(
  */
 data class MovieEngine3Config(
     @SerializedName("enabled") val enabled: Boolean = false,
+    /** Public GitHub repository or raw catalog URL; providers are downloaded as declarative JSON. */
+    @SerializedName("sourceRepositoryUrl") val sourceRepositoryUrl: String = "",
+    /** Legacy Worker URLs are retained for config compatibility but are no longer executed. */
     @SerializedName(value = "workers", alternate = ["urls", "workerUrls"])
     val workers: List<String> = emptyList(),
     /** Total attempts per Worker: clamped to 1..2 (one retry maximum). */
