@@ -144,6 +144,78 @@ replaceExactly(
         return entries.asSequence()`,
   "Reject unsafe enabled provider identifiers instead of silently dropping them"
 );
+// Android status notification for the archive download. The message is intentionally
+// generic: extension/provider names are never displayed in the notification shade.
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/data/ApixViewModel.kt",
+  "class ApixViewModel(app: Application) : AndroidViewModel(app) {",
+  `private object VegaExtensionDownloadNotification {
+    private const val CHANNEL_ID = "vega_extension_download"
+    private const val NOTIFICATION_ID = 7403
+
+    fun downloading(context: android.content.Context) = post(context, "جارٍ تحميل الإضافات", true)
+    fun completed(context: android.content.Context) = post(context, "اكتمل تحميل الإضافات", false)
+    fun failed(context: android.content.Context) = post(context, "تعذر تحميل الإضافات", false)
+
+    private fun post(context: android.content.Context, message: String, ongoing: Boolean) {
+        if (!androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        val manager = context.getSystemService(android.app.NotificationManager::class.java) ?: return
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                android.app.NotificationChannel(
+                    CHANNEL_ID, "تحميل الإضافات",
+                    android.app.NotificationManager.IMPORTANCE_LOW,
+                ).apply { description = "حالة تجهيز مصادر المشاهدة" },
+            )
+        }
+        val notification = androidx.core.app.NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(com.apix.app.R.mipmap.ic_launcher)
+            .setContentTitle("APiX TV")
+            .setContentText(message)
+            .setOnlyAlertOnce(true)
+            .setOngoing(ongoing)
+            .setAutoCancel(!ongoing)
+            .setProgress(0, 0, ongoing)
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_LOW)
+            .build()
+        manager.notify(NOTIFICATION_ID, notification)
+    }
+}
+
+class ApixViewModel(app: Application) : AndroidViewModel(app) {`,
+  "Add one generic Android notification for Vega archive preparation"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/data/ApixViewModel.kt",
+  `        // Download/cache the single Vega provider archive in the background at startup.
+        // Playback can then start from the local snapshot without serial source downloads.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                com.apix.app.ui.Home.Movies.engine.VegaProviderEngine(app.applicationContext)
+                    .prepare { label -> android.util.Log.i("VegaBootstrap", label) }
+            }.onFailure { android.util.Log.w("VegaBootstrap", "Provider archive preparation failed", it) }
+        }`,
+  `        // Prepare the provider archive in the background and keep progress generic.
+        viewModelScope.launch(Dispatchers.IO) {
+            var downloadStarted = false
+            runCatching {
+                com.apix.app.ui.Home.Movies.engine.VegaProviderEngine(app.applicationContext)
+                    .prepare { label ->
+                        downloadStarted = true
+                        VegaExtensionDownloadNotification.downloading(app.applicationContext)
+                        android.util.Log.i("VegaBootstrap", label)
+                    }
+            }.onSuccess {
+                if (downloadStarted) VegaExtensionDownloadNotification.completed(app.applicationContext)
+            }.onFailure {
+                VegaExtensionDownloadNotification.failed(app.applicationContext)
+                android.util.Log.w("VegaBootstrap", "Provider archive preparation failed", it)
+            }
+        }`,
+  "Show download, completion and failure notifications without extension names"
+);
+
 // Vega repository validation and playback grouping fixes.
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderRepository.kt",
@@ -339,25 +411,6 @@ replaceExactly(
     console.log("Removed " + removedDuplicates + " duplicate resolvedConfig declarations; kept the early declaration.");
   } else {
     console.log("PlayerScreen resolvedConfig declaration count is valid.");
-  }
-}
-
-for (const relativePath of [
-  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderRepository.kt",
-  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
-  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderRuntime.kt",
-  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderSettingsRepository.kt",
-  "android/app/src/main/java/com/apix/app/ui/Home/Movies/ui/settings/VegaProviderSettingsScreen.kt",
-  "android/app/src/main/java/com/apix/app/ui/Home/Movies/player/ApixUnifiedPlayback.kt",
-  "android/app/src/main/java/com/apix/app/ui/Home/Movies/data/PlaybackModels.kt",
-  "android/app/src/main/java/com/apix/app/ui/Home/Movies/data/ApixViewModel.kt",
-  "android/app/src/main/java/com/apix/app/ApixApplication.kt"
-]) {
-  const inspectedPath = join(root, relativePath);
-  if (existsSync(inspectedPath)) {
-    console.log("===== APiX_VEGA_DIAGNOSTIC_BEGIN " + relativePath + " =====");
-    console.log(readFileSync(inspectedPath, "utf8"));
-    console.log("===== APiX_VEGA_DIAGNOSTIC_END " + relativePath + " =====");
   }
 }
 
