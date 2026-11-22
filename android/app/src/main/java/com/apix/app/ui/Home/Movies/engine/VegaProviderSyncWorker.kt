@@ -65,7 +65,7 @@ class VegaProviderSyncWorker(context: Context, params: WorkerParameters) : Corou
         private const val PERIODIC_NAME = "apix-vega-provider-sync"
         private const val INITIAL_NAME = "apix-vega-provider-sync-initial"
 
-        fun schedule(context: Context) {
+        fun schedule(context: Context, restartInitial: Boolean = false) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
@@ -77,7 +77,11 @@ class VegaProviderSyncWorker(context: Context, params: WorkerParameters) : Corou
             val initial = OneTimeWorkRequestBuilder<VegaProviderSyncWorker>()
                 .setConstraints(constraints)
                 .build()
-            manager.enqueueUniqueWork(INITIAL_NAME, ExistingWorkPolicy.KEEP, initial)
+            manager.enqueueUniqueWork(
+                INITIAL_NAME,
+                if (restartInitial) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                initial,
+            )
         }
     }
 }
