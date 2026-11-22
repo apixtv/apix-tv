@@ -16,9 +16,23 @@ data class MoviesConfig(
     @SerializedName("subtitleEngines") val subtitleEngines: SubtitleEnginesConfig = SubtitleEnginesConfig(),
     /** Engine 3 is a local GitHub/Vega source manager, not a Worker client. */
     @SerializedName("movieEngine3") val movieEngine3: MovieEngine3Config = MovieEngine3Config(),
-    /** The same Engine 3 repository list consumed by the Vega downloader. */
-    @SerializedName("vegaSources") val vegaSources: VegaSourcesConfig = VegaSourcesConfig(),
-)
+    /** Engine 3 is the only source of Vega repository configuration. */
+    @SerializedName("movieEngine3") val movieEngine3: MovieEngine3Config = MovieEngine3Config(),
+) {
+    /** Backwards-compatible adapter for the existing Vega repository/runtime classes. */
+    val vegaSources: VegaSourcesConfig
+        get() {
+            val urls = (movieEngine3.sourceRepositories.ifEmpty { listOf(movieEngine3.sourceRepositoryUrl) })
+                .map { it.trim().removeSuffix(".git").trimEnd('/') }
+                .filter { it.startsWith("https://github.com/") }
+                .distinct()
+                .take(10)
+            return VegaSourcesConfig(
+                enabled = movieEngine3.enabled,
+                repositoryUrl = urls.firstOrNull().orEmpty(),
+                repositories = urls,
+            )
+        }
 
 /** Only public GitHub repository roots are accepted; no credentials or Worker URLs. */
 data class VegaSourcesConfig(
@@ -61,10 +75,10 @@ data class VegaSourcesConfig(
 /** Local source repositories configured from the admin panel. */
 data class MovieEngine3Config(
     @SerializedName("enabled") val enabled: Boolean = false,
-    @SerializedName("sourceRepositories") val sourceRepositories: List<String> = emptyList(),
+    @SerializedName(value = "sourceRepositoryUrls", alternate = ["sourceRepositories"]) val sourceRepositories: List<String> = emptyList(),
     /** Legacy single-repository field retained for old config rows. */
     @SerializedName("sourceRepositoryUrl") val sourceRepositoryUrl: String = "",
-    @SerializedName("showVegaSettingsButton") val showVegaSettingsButton: Boolean = false,
+    @SerializedName(value = "showVegaSettings", alternate = ["showVegaSettingsButton"]) val showVegaSettingsButton: Boolean = false,
     /** Legacy Worker URLs are kept for migration only and are never contacted. */
     @SerializedName(value = "workers", alternate = ["urls", "workerUrls"])
     val workers: List<String> = emptyList(),
