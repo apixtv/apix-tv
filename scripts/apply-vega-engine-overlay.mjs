@@ -106,14 +106,33 @@ replaceExactly(
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/screens/PlayerScreen.kt",
   "val downloaded = withContext(Dispatchers.IO) {",
-  "val downloaded: ByteArray = withContext<ByteArray>(Dispatchers.IO) {",
-  "Declare downloaded Widevine certificate as ByteArray"
+  "val downloaded: ByteArray = withContext(Dispatchers.IO) {",
+  "Declare downloaded Widevine certificate as ByteArray using the block result"
 );
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/screens/PlayerScreen.kt",
   "downloaded.toString(Charsets.US_ASCII)",
   "String(downloaded, Charsets.US_ASCII)",
   "Convert Widevine certificate bytes to ASCII text"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/screens/PlayerScreen.kt",
+  "var redirects = 0\n        while (true) {",
+  "var redirects = 0\n        var downloadedBytes: ByteArray? = null\n        while (downloadedBytes == null) {",
+  "Make certificate download loop return a concrete ByteArray"
+);
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/screens/PlayerScreen.kt",
+  "return@withContext bytes",
+  "downloadedBytes = bytes",
+  "Store successful Widevine response bytes before leaving the loop"
+);
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/screens/PlayerScreen.kt",
+  "            }\n        }\n    }\n    val certificate = if (drm.base64Certificate) {",
+  "            }\n        }\n        downloadedBytes ?: throw java.io.IOException(\"Widevine certificate response did not produce bytes\")\n    }\n    val certificate = if (drm.base64Certificate) {",
+  "Return downloaded certificate bytes as withContext result"
 );
 
 // The skip-marker block needs resolvedConfig before its first use. The original
