@@ -176,5 +176,25 @@ replaceExactly(
     console.log("PlayerScreen resolvedConfig declaration count is valid.");
   }
 }
+
+for (const relativePath of [
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderRepository.kt",
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderRuntime.kt",
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderSettingsRepository.kt",
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/ui/settings/VegaProviderSettingsScreen.kt",
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/player/ApixUnifiedPlayback.kt",
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/data/PlaybackModels.kt",
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/data/ApixViewModel.kt",
+  "android/app/src/main/java/com/apix/app/ApixApplication.kt"
+]) {
+  const inspectedPath = join(root, relativePath);
+  if (existsSync(inspectedPath)) {
+    console.log("===== APiX_VEGA_DIAGNOSTIC_BEGIN " + relativePath + " =====");
+    console.log(readFileSync(inspectedPath, "utf8"));
+    console.log("===== APiX_VEGA_DIAGNOSTIC_END " + relativePath + " =====");
+  }
+}
+
 writeFileSync(marker, new Date().toISOString() + "\n");
 console.log("Applied APiX Vega integration overlay (" + patch.length + " bytes, " + parts.length + " parts).");
