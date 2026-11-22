@@ -257,7 +257,7 @@ replaceExactly(
                                 val audioUrl = resolveHttpUrl(url, rawAudioUrl) ?: continue
                                 add(com.apix.app.ui.Home.Movies.data.ExtractorAudioSource(
                                     name = audio.optString("name").ifBlank {
-                                        audio.optString("language").ifBlank { "Audio ${audioIndex + 1}" }
+                                        audio.optString("language").ifBlank { "Audio \${audioIndex + 1}" }
                                     },
                                     url = audioUrl,
                                 ))
@@ -283,12 +283,12 @@ replaceExactly(
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
   `                                } else extracted.apply {
-                                    sourceId = "vega:${provider.value}:${sourceName.lowercase(Locale.ROOT)}"
+                                    sourceId = "vega:\${provider.value}:\${sourceName.lowercase(Locale.ROOT)}"
                                     tags = streamTags
                                     this.skipIntervals = skipIntervals
                                 }`,
   `                                } else ExtractorLink(provider.displayName, variantName, extracted.url, extracted.type).apply {
-                                    sourceId = "vega:${provider.value}"
+                                    sourceId = "vega:\${provider.value}"
                                     quality = extracted.quality.takeIf { it > 0 } ?: quality
                                     headers = extracted.headers
                                     referer = extracted.referer
@@ -334,8 +334,8 @@ replaceExactly(
 );
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
-  `        link.sourceId = "vega:${provider.value}:${sourceName.lowercase(Locale.ROOT)}"`,
-  `        link.sourceId = "vega:${provider.value}"`,
+  `        link.sourceId = "vega:\${provider.value}:\${sourceName.lowercase(Locale.ROOT)}"`,
+  `        link.sourceId = "vega:\${provider.value}"`,
   "Give each Vega extension exactly one stable APiX server identity"
 );
 
@@ -343,13 +343,13 @@ replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/player/ApixUnifiedPlayback.kt",
   `    private fun qualityLabel(link: ExtractorLink): String = when {
         link.quality >= 2160 -> "4K"
-        link.quality > 0 && link.quality != 400 -> "${link.quality}p"
+        link.quality > 0 && link.quality != 400 -> "\${link.quality}p"
         else -> stripQuality(link.name).ifBlank { "Auto" }
     }`,
   `    private fun qualityLabel(link: ExtractorLink): String {
         val base = when {
             link.quality >= 2160 -> "4K"
-            link.quality > 0 && link.quality != 400 -> "${link.quality}p"
+            link.quality > 0 && link.quality != 400 -> "\${link.quality}p"
             else -> stripQuality(link.name).ifBlank { "Auto" }
         }
         val detail = stripQuality(link.name).takeIf {
