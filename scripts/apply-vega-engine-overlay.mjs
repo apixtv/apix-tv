@@ -135,6 +135,13 @@ replaceExactly(
   "Return downloaded certificate bytes as withContext result"
 );
 
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderManifest.kt",
+  '        require(entries.size <= MAX_MANIFEST_ENTRIES) { "Vega manifest exceeds the supported entry limit" }\\n        return entries.asSequence()',
+  '        require(entries.size <= MAX_MANIFEST_ENTRIES) { "Vega manifest exceeds the supported entry limit" }\\n        require(entries.filter { includeDisabled || !it.disabled }.all { it.value.matches(validId) }) { "Vega provider identifier contains unsafe characters" }\\n        return entries.asSequence()',
+  "Reject unsafe enabled provider identifiers instead of silently dropping them"
+);
+
 // The skip-marker block needs resolvedConfig before its first use. The original
 // declaration remains later in PlayerScreen, so keep only the first declaration.
 {

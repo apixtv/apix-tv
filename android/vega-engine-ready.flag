@@ -1,4 +1,4 @@
 ready
-overlay-script=widevine-bytearray-result-v7
+overlay-script=provider-identifier-validation-v8
 cronet-bundled=500.1.0
 build-workflow=original-release-debug-sequence
