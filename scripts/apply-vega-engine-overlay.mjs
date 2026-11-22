@@ -296,13 +296,13 @@ replaceExactly(
                                 }`,
   `                                } else ExtractorLink(provider.displayName, variantName, extracted.url, extracted.type).apply {
                                     sourceId = "vega:\${provider.value}"
-                                    quality = extracted.quality.takeIf { it > 0 } ?: quality
-                                    headers = extracted.headers
+                                    this.quality = extracted.quality.takeIf { it > 0 } ?: quality
+                                    this.headers = extracted.headers
                                     referer = extracted.referer
                                     playerType = extracted.playerType
                                     backupUrl = extracted.backupUrl
                                     subtitleUrl = extracted.subtitleUrl
-                                    audioSources = audioSources.ifEmpty { extracted.audioSources }
+                                    this.audioSources = audioSources.ifEmpty { extracted.audioSources }
                                     forcedAspectRatio = extracted.forcedAspectRatio
                                     lockAspectRatio = extracted.lockAspectRatio
                                     webViewOrientation = extracted.webViewOrientation
@@ -381,7 +381,7 @@ replaceExactly(
                 if (link.audioSources.isNotEmpty()) {
                     server.audioSources = (server.audioSources + link.audioSources.map {
                         AudioSource(name = it.name, url = it.url)
-                    }).distinctBy { it.url.lowercase(Locale.ROOT) }
+                    }).distinctBy { it.url.orEmpty().lowercase(Locale.ROOT) }
                 }
                 // never let the same quality show twice inside one server
                 val label = qualityLabel(link)`,
