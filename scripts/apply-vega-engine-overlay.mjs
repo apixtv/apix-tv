@@ -217,6 +217,203 @@ replaceExactly(
 );
 
 // Vega repository validation and playback grouping fixes.
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderRepository.kt",
+  "internal class VegaProviderRepository(context: Context) {",
+  `internal class VegaProviderRepository(
+    context: Context,
+    private val fixedConfig: VegaSourcesConfig? = null,
+) {
+    val sourceRepositoryUrl: String
+        get() = fixedConfig?.repositoryUrl ?: "https://github.com/Zenda-Cross/vega-providers"
+    val sourceIdentity: String = Integer.toHexString(sourceRepositoryUrl.lowercase().hashCode())`,
+  "Give each Vega repository a stable identity"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderRepository.kt",
+  `    private val root = File(appContext.filesDir, CACHE_DIR)`,
+  `    private val root = File(
+        appContext.filesDir,
+        if (sourceRepositoryUrl.trimEnd('/').equals("https://github.com/Zenda-Cross/vega-providers", true))
+            CACHE_DIR else "$CACHE_DIR-$sourceIdentity",
+    )`,
+  "Keep separate local caches for each configured Vega repository"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderRepository.kt",
+  "val config = MovieGateway(appContext).refreshConfigIfStale().vegaSources",
+  "val config = fixedConfig ?: MovieGateway(appContext).refreshConfigIfStale().vegaSources",
+  "Use the repository URL supplied by Engine 3 for each independent cache"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  `internal class VegaProviderEngine(context: Context) {
+    private val appContext = context.applicationContext
+    private val repository = VegaProviderRepository(appContext)`,
+  `internal class VegaProviderEngine(
+    context: Context,
+    private val repositoryOverride: VegaProviderRepository? = null,
+    private val sharedProviderSemaphore: Semaphore? = null,
+) {
+    private val appContext = context.applicationContext
+    private val repository = repositoryOverride ?: VegaProviderRepository(appContext)`,
+  "Allow a dedicated Vega engine instance for each GitHub repository"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  `    data class Summary(
+        val providersTotal: Int,
+        val providersAttempted: Int,
+        val providersWithLinks: Int,
+        val emittedLinks: Int,
+        val reports: List<ProviderResult>,
+    )
+
+    suspend fun prepare(onProgress: (String) -> Unit = {}): VegaProviderRepository.Snapshot =
+        repository.ensureReady(onProgress = onProgress)`,
+  `    data class Summary(
+        val providersTotal: Int,
+        val providersAttempted: Int,
+        val providersWithLinks: Int,
+        val emittedLinks: Int,
+        val reports: List<ProviderResult>,
+    )
+
+    data class RepositoryInstallResult(
+        val repositoryUrl: String,
+        val snapshot: VegaProviderRepository.Snapshot? = null,
+        val error: String? = null,
+    )
+
+    private suspend fun configuredRepositories(): List<VegaProviderRepository> {
+        repositoryOverride?.let { return listOf(it) }
+        val config = MovieGateway(appContext).refreshConfigIfStale().vegaSources
+        return config.repositoryConfigs().map { repoConfig ->
+            VegaProviderRepository(appContext, repoConfig)
+        }
+    }
+
+    suspend fun prepareAll(
+        forceRefresh: Boolean = false,
+        onProgress: (String) -> Unit = {},
+    ): List<RepositoryInstallResult> {
+        val repositories = try {
+            configuredRepositories()
+        } catch (error: Exception) {
+            return listOf(RepositoryInstallResult(
+                repositoryUrl = repositoryOverride?.sourceRepositoryUrl ?: "محرك المصادر 3",
+                error = error.message ?: error.javaClass.simpleName,
+            ))
+        }
+        return repositories.map { source ->
+            try {
+                RepositoryInstallResult(
+                    repositoryUrl = source.sourceRepositoryUrl,
+                    snapshot = source.ensureReady(forceRefresh = forceRefresh, onProgress = onProgress),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                Log.w(TAG, "Vega repository download failed: ${source.sourceRepositoryUrl}", error)
+                RepositoryInstallResult(
+                    repositoryUrl = source.sourceRepositoryUrl,
+                    error = (error.message ?: error.javaClass.simpleName).take(240),
+                )
+            }
+        }
+    }
+
+    suspend fun prepare(onProgress: (String) -> Unit = {}): VegaProviderRepository.Snapshot {
+        val results = prepareAll(onProgress = onProgress)
+        return results.mapNotNull { it.snapshot }.firstOrNull()
+            ?: throw java.io.IOException(results.mapNotNull { it.error }.joinToString(" | ").ifBlank { "لم يتم تثبيت أي مستودع Vega" })
+    }`,
+  "Download all configured Vega repositories and return the actual installed provider inventory"
+);
+
+// Keep the current single-repository resolver as an internal worker; the public resolver
+// fans out across repositories but uses one shared provider semaphore for the whole task.
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  "    suspend fun resolve(\n",
+  "    private suspend fun resolveSingle(\n",
+  "Separate one-repository resolution from the multi-repository entry point"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  `    private suspend fun resolveSingle(
+        item: ApixItem,
+        season: Int?,
+        episode: Int?,
+        onLink: (ExtractorLink) -> Unit,
+        onSub: (SubtitleData) -> Unit,
+        onProgress: (String) -> Unit = {},
+    ): Summary = coroutineScope {`,
+  `    suspend fun resolve(
+        item: ApixItem,
+        season: Int?,
+        episode: Int?,
+        onLink: (ExtractorLink) -> Unit,
+        onSub: (SubtitleData) -> Unit,
+        onProgress: (String) -> Unit = {},
+    ): Summary = coroutineScope {
+        val sources = runCatching { configuredRepositories() }.getOrDefault(emptyList())
+        val semaphore = Semaphore(MAX_CONCURRENT_PROVIDERS)
+        val jobs = sources.map { source ->
+            async(Dispatchers.IO) {
+                VegaProviderEngine(appContext, source, semaphore).resolveSingle(
+                    item, season, episode, onLink, onSub, onProgress,
+                )
+            }
+        }
+        val summaries = jobs.map { it.await() }
+        Summary(
+            providersTotal = summaries.sumOf { it.providersTotal },
+            providersAttempted = summaries.sumOf { it.providersAttempted },
+            providersWithLinks = summaries.sumOf { it.providersWithLinks },
+            emittedLinks = summaries.sumOf { it.emittedLinks },
+            reports = summaries.flatMap { it.reports },
+        )
+    }
+
+    private suspend fun resolveSingle(
+        item: ApixItem,
+        season: Int?,
+        episode: Int?,
+        onLink: (ExtractorLink) -> Unit,
+        onSub: (SubtitleData) -> Unit,
+        onProgress: (String) -> Unit = {},
+    ): Summary = coroutineScope {`,
+  "Run every configured Vega repository while sharing one global concurrency limit"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  "val semaphore = Semaphore(MAX_CONCURRENT_PROVIDERS)",
+  "val semaphore = sharedProviderSemaphore ?: Semaphore(MAX_CONCURRENT_PROVIDERS)",
+  "Share the global source semaphore between repository engines"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  "sourceId = \"vega:\\${provider.value}\"",
+  "sourceId = \"vega:\\${repository.sourceIdentity}:\\${provider.value}\"",
+  "Give each extension a stable identity scoped to its GitHub repository"
+);
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  "link.sourceId = \"vega:\\${provider.value}\"",
+  "link.sourceId = \"vega:\\${repository.sourceIdentity}:\\${provider.value}\"",
+  "Keep direct Vega links scoped to the repository that delivered them"
+);
+
+
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderRepository.kt",
   "val incomplete = descriptors.filter { it.role == ProviderRole.PARTIAL }",
