@@ -856,6 +856,24 @@ replaceExactly(
   "Read Engine 3 visibility switch from the current movie config"
 );
 
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/data/ApixViewModel.kt",
+  `            }.onSuccess { catalog ->
+                state.value = state.value.copy(`,
+  `            }.onSuccess { catalog ->
+                val showVegaSettings = withContext(Dispatchers.IO) { repo.shouldShowVegaSettings() }
+                state.value = state.value.copy(`,
+  "Fetch Engine 3 visibility configuration off the Android main thread"
+);
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/data/ApixViewModel.kt",
+  "showVegaSettings = repo.shouldShowVegaSettings(),",
+  "showVegaSettings = showVegaSettings,",
+  "Use the already-fetched Engine 3 visibility value in Compose state"
+);
+
+
+
 // The source diagnostics entry exists only when Engine 3 explicitly enables it.
 {
   const settingsPath = join(root, "android/app/src/main/java/com/apix/app/ui/Home/Movies/ui/settings/SettingsScreen.kt");
