@@ -530,20 +530,20 @@ replaceExactly(
 
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
-  "val totalLinks = AtomicInteger(0)\\n        val semaphore = Semaphore(MAX_CONCURRENT_PROVIDERS)",
+  "val totalLinks = AtomicInteger(0)\n        val semaphore = Semaphore(MAX_CONCURRENT_PROVIDERS)",
   "val totalLinks = AtomicInteger(0)\\n        val semaphore = sharedProviderSemaphore ?: Semaphore(MAX_CONCURRENT_PROVIDERS)",
   "Share the global provider concurrency limit across all source repositories"
 );
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
-  "sourceId = \"vega:\\${provider.value}\"",
-  "sourceId = \"vega:\\${repository.sourceIdentity}:\\${provider.value}\"",
+  \`sourceId = "vega:\${provider.value}"\`,
+  \`sourceId = "vega:\${repository.sourceIdentity}:\${provider.value}"\`,
   "Scope server IDs to the GitHub repository containing the extension"
 );
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
-  "link.sourceId = \"vega:\\${provider.value}\"",
-  "link.sourceId = \"vega:\\${repository.sourceIdentity}:\\${provider.value}\"",
+  \`link.sourceId = "vega:\${provider.value}"\`,
+  \`link.sourceId = "vega:\${repository.sourceIdentity}:\${provider.value}"\`,
   "Scope direct server IDs to the GitHub repository containing the extension"
 );
 
