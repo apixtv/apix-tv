@@ -515,20 +515,22 @@ replaceExactly(
 
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
-  "val totalLinks = AtomicInteger(0)\n        val semaphore = Semaphore(MAX_CONCURRENT_PROVIDERS)",
-  "val totalLinks = AtomicInteger(0)\\n        val semaphore = sharedProviderSemaphore ?: Semaphore(MAX_CONCURRENT_PROVIDERS)",
+  `        val totalLinks = AtomicInteger(0)
+        val semaphore = Semaphore(MAX_CONCURRENT_PROVIDERS)`,
+  `        val totalLinks = AtomicInteger(0)
+        val semaphore = sharedProviderSemaphore ?: Semaphore(MAX_CONCURRENT_PROVIDERS)`,
   "Share the global provider concurrency limit across all source repositories"
 );
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
-  \`sourceId = "vega:\${provider.value}"\`,
-  \`sourceId = "vega:\${repository.sourceIdentity}:\${provider.value}"\`,
+  `sourceId = "vega:\${provider.value}"`,
+  `sourceId = "vega:\${repository.sourceIdentity}:\${provider.value}"`,
   "Scope server IDs to the GitHub repository containing the extension"
 );
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
-  \`link.sourceId = "vega:\${provider.value}"\`,
-  \`link.sourceId = "vega:\${repository.sourceIdentity}:\${provider.value}"\`,
+  `link.sourceId = "vega:\${provider.value}"`,
+  `link.sourceId = "vega:\${repository.sourceIdentity}:\${provider.value}"`,
   "Scope direct server IDs to the GitHub repository containing the extension"
 );
 
@@ -595,6 +597,38 @@ replaceExactly(
                 val label = qualityLabel(link)`,
   "Merge per-stream audio tracks without splitting the extension server"
 );
+
+// Replace the settings-schema screen with an actual installed-source inventory.
+writeFileSync(
+  join(root, "android/app/src/main/java/com/apix/app/ui/Home/Movies/ui/settings/VegaProviderSettingsScreen.kt"),
+  "package com.apix.app.ui.Home.Movies.ui.settings\n\nimport android.content.Context\nimport androidx.compose.foundation.background\nimport androidx.compose.foundation.layout.Arrangement\nimport androidx.compose.foundation.layout.Column\nimport androidx.compose.foundation.layout.Row\nimport androidx.compose.foundation.layout.Spacer\nimport androidx.compose.foundation.layout.fillMaxSize\nimport androidx.compose.foundation.layout.fillMaxWidth\nimport androidx.compose.foundation.layout.height\nimport androidx.compose.foundation.layout.padding\nimport androidx.compose.foundation.lazy.LazyColumn\nimport androidx.compose.foundation.lazy.items\nimport androidx.compose.foundation.shape.RoundedCornerShape\nimport androidx.compose.material3.Button\nimport androidx.compose.material3.Card\nimport androidx.compose.material3.CardDefaults\nimport androidx.compose.material3.CircularProgressIndicator\nimport androidx.compose.material3.MaterialTheme\nimport androidx.compose.material3.Text\nimport androidx.compose.runtime.Composable\nimport androidx.compose.runtime.LaunchedEffect\nimport androidx.compose.runtime.getValue\nimport androidx.compose.runtime.mutableStateOf\nimport androidx.compose.runtime.remember\nimport androidx.compose.runtime.rememberCoroutineScope\nimport androidx.compose.runtime.setValue\nimport androidx.compose.ui.Alignment\nimport androidx.compose.ui.Modifier\nimport androidx.compose.ui.unit.dp\nimport com.apix.app.ui.Home.Movies.engine.VegaProviderEngine\nimport com.apix.app.ui.Home.Movies.engine.VegaProviderRepository\nimport com.apix.app.ui.Home.Movies.ui.components.AppTopBar\nimport com.apix.app.ui.Home.Movies.ui.theme.ApixBackground\nimport com.apix.app.ui.Home.Movies.ui.theme.ApixGold\nimport kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.launch\nimport kotlinx.coroutines.withContext\nimport java.util.Date\n\n@Composable\nfun VegaProviderSettingsScreen(context: Context, onBack: () -> Unit) {\n    val engine = remember(context) { VegaProviderEngine(context) }\n    val scope = rememberCoroutineScope()\n    var reports by remember { mutableStateOf<List<VegaProviderEngine.RepositoryInstallResult>>(emptyList()) }\n    var loading by remember { mutableStateOf(true) }\n    var forceRefresh by remember { mutableStateOf(false) }\n\n    fun load(force: Boolean) {\n        scope.launch {\n            loading = true\n            forceRefresh = force\n            reports = withContext(Dispatchers.IO) { engine.prepareAll(forceRefresh = force) }\n            loading = false\n        }\n    }\n\n    LaunchedEffect(engine) { load(false) }\n\n    val snapshots = reports.mapNotNull { it.snapshot }\n    val providers = snapshots.flatMap { it.providers }\n    val enabledCount = providers.count { !it.disabled }\n    val completeCount = providers.count {\n        !it.disabled && it.role == VegaProviderRepository.ProviderRole.FULL_PROVIDER\n    }\n\n    Column(Modifier.fillMaxSize().background(ApixBackground)) {\n        AppTopBar(\"تشخيص مصادر Vega\", onBack = onBack)\n        LazyColumn(\n            modifier = Modifier.fillMaxSize(),\n            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),\n            verticalArrangement = Arrangement.spacedBy(10.dp),\n        ) {\n            item {\n                Text(\n                    \"هذه القائمة تُقرأ من manifest.json وملفات dist المثبتة فعلياً على الجهاز، وليست أسماء ثابتة أو إعدادات يدوية.\",\n                    color = MaterialTheme.colorScheme.onSurfaceVariant,\n                )\n                Spacer(Modifier.height(12.dp))\n                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {\n                    Button(onClick = { load(false) }, enabled = !loading) { Text(\"تحديث الحالة\") }\n                    Button(onClick = { load(true) }, enabled = !loading) { Text(\"إعادة تنزيل الإضافات\") }\n                }\n                if (loading) {\n                    Spacer(Modifier.height(14.dp))\n                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {\n                        CircularProgressIndicator(color = ApixGold)\n                        Text(\n                            if (forceRefresh) \"جارٍ تنزيل المستودعات وفحصها…\" else \"جارٍ فحص الملفات المثبتة…\",\n                            color = MaterialTheme.colorScheme.onSurface,\n                        )\n                    }\n                }\n                Spacer(Modifier.height(12.dp))\n                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {\n                    InventoryCount(\"المستودعات\", reports.size, Modifier.weight(1f))\n                    InventoryCount(\"الإضافات\", providers.size, Modifier.weight(1f))\n                    InventoryCount(\"المفعّلة\", enabledCount, Modifier.weight(1f))\n                    InventoryCount(\"المكتملة\", completeCount, Modifier.weight(1f))\n                }\n            }\n            if (!loading && reports.isEmpty()) {\n                item { Text(\"لم يصل أي رابط مستودع من محرك المصادر 3.\", color = MaterialTheme.colorScheme.error) }\n            }\n            items(reports, key = { it.repositoryUrl }) { report ->\n                val snapshot = report.snapshot\n                Card(\n                    modifier = Modifier.fillMaxWidth(),\n                    shape = RoundedCornerShape(14.dp),\n                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),\n                ) {\n                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {\n                        Text(report.repositoryUrl, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall)\n                        if (snapshot == null) {\n                            Text(\"فشل تنزيل هذا المستودع أو تثبيته\", color = MaterialTheme.colorScheme.error)\n                            Text(report.error ?: \"لم يرجع المحرك تفاصيل الخطأ\", color = MaterialTheme.colorScheme.onSurfaceVariant)\n                        } else {\n                            Text(\n                                \"تم التثبيت • ${snapshot.providers.size} إضافة • ${snapshot.providers.count { !it.disabled }} مفعّلة\",\n                                color = ApixGold,\n                            )\n                            Text(\"آخر تثبيت: ${Date(snapshot.installedAt)}\", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)\n                            Text(\"ملفات الإضافات الفعلية:\", color = MaterialTheme.colorScheme.onSurface)\n                            snapshot.providers.forEach { provider ->\n                                val role = when (provider.role) {\n                                    VegaProviderRepository.ProviderRole.FULL_PROVIDER -> \"مصدر مكتمل\"\n                                    VegaProviderRepository.ProviderRole.STREAM_HELPER -> \"مساعد بث\"\n                                    VegaProviderRepository.ProviderRole.PARTIAL -> \"ملفات ناقصة\"\n                                }\n                                Column(\n                                    Modifier.fillMaxWidth().padding(top = 6.dp, start = 8.dp),\n                                    verticalArrangement = Arrangement.spacedBy(2.dp),\n                                ) {\n                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {\n                                        Text(provider.displayName, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall)\n                                        Text(\n                                            if (provider.disabled) \"معطّلة\" else role,\n                                            color = if (provider.disabled) MaterialTheme.colorScheme.onSurfaceVariant else ApixGold,\n                                            style = MaterialTheme.typography.bodySmall,\n                                        )\n                                    }\n                                    Text(\n                                        \"${provider.value} • v${provider.version}\",\n                                        color = MaterialTheme.colorScheme.onSurfaceVariant,\n                                        style = MaterialTheme.typography.bodySmall,\n                                    )\n                                    Text(\n                                        \"الملفات: ${provider.modules.sorted().joinToString(\", \").ifBlank { \"لا توجد ملفات صالحة\" }}\",\n                                        color = MaterialTheme.colorScheme.onSurfaceVariant,\n                                        style = MaterialTheme.typography.bodySmall,\n                                    )\n                                }\n                            }\n                        }\n                    }\n                }\n            }\n        }\n    }\n}\n\n@Composable\nprivate fun InventoryCount(label: String, value: Int, modifier: Modifier = Modifier) {\n    Card(\n        modifier = modifier,\n        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),\n    ) {\n        Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {\n            Text(value.toString(), color = ApixGold, style = MaterialTheme.typography.titleLarge)\n            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)\n        }\n    }\n}\n",
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/data/ApixViewModel.kt",
+  `                    workerStatus = if (catalog.workerUrl.isNotBlank()) "متصل بالوركر" else "تحميل محلي",
+                    language = repo.getLanguage(),`,
+  `                    workerStatus = if (catalog.workerUrl.isNotBlank()) "متصل بالوركر" else "تحميل محلي",
+                    showVegaSettings = repo.shouldShowVegaSettings(),
+                    language = repo.getLanguage(),`,
+  "Read Engine 3 visibility switch from the current movie config"
+);
+
+// The source diagnostics entry exists only when Engine 3 explicitly enables it.
+{
+  const settingsPath = join(root, "android/app/src/main/java/com/apix/app/ui/Home/Movies/ui/settings/SettingsScreen.kt");
+  let settingsSource = readFileSync(settingsPath, "utf8");
+  if (!settingsSource.includes("if (state.showVegaSettings)")) {
+    const rowPattern = /(\s*)SettingsRow\("مصادر المشاهدة \\(Vega\\)"[^\n]*\) \{\n([\s\S]*?)\n\1\}/;
+    if (!rowPattern.test(settingsSource)) {
+      throw new Error("Vega diagnostics settings row could not be found in generated SettingsScreen.");
+    }
+    settingsSource = settingsSource.replace(rowPattern, (match, indent) =>
+      indent + "if (state.showVegaSettings) {\n" + match.trimStart() + "\n" + indent + "}"
+    );
+    writeFileSync(settingsPath, settingsSource);
+  }
+}
 
 // The skip-marker block needs resolvedConfig before its first use. The original
 // declaration remains later in PlayerScreen, so keep only the first declaration.
