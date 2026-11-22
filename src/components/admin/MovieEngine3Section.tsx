@@ -44,6 +44,18 @@ export default function MovieEngine3Section({ value, onChange }: {
         <Switch id="movie-engine-3" checked={value.enabled} onCheckedChange={enabled => onChange({ ...value, enabled })} />
       </div>
 
+      <div className="rounded-lg border border-primary/40 bg-primary/5 p-3 space-y-2">
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-1">
+            <Label htmlFor="show-vega-settings" className="font-bold">إظهار زر إعدادات مصادر Vega في التطبيق</Label>
+            <p className="text-xs text-muted-foreground">فعّل هذا الخيار لإظهار صفحة تشخيص الإضافات التي تم تنزيلها على الهاتف. أوقفه لإخفاء الزر من التطبيق.</p>
+          </div>
+          <Switch id="show-vega-settings" checked={value.showVegaSettings}
+            onCheckedChange={showVegaSettings => onChange({ ...value, showVegaSettings })} />
+        </div>
+        <p className="text-xs text-muted-foreground">يُحفظ هذا الخيار مع زر «حفظ إعدادات الأفلام» أسفل الصفحة.</p>
+      </div>
+
       <div className="flex items-center justify-between gap-3">
         <div className="space-y-1">
           <Label>روابط مستودعات المصادر</Label>
@@ -79,14 +91,6 @@ export default function MovieEngine3Section({ value, onChange }: {
       )}
       {error && <p className="text-sm text-destructive">{error}</p>}
 
-      <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
-        <div className="space-y-1">
-          <Label htmlFor="show-vega-settings">إظهار زر إعدادات مصادر Vega في التطبيق</Label>
-          <p className="text-xs text-muted-foreground">عند التفعيل يظهر قسم تشخيص الإضافات المثبتة للمستخدم.</p>
-        </div>
-        <Switch id="show-vega-settings" checked={value.showVegaSettings}
-          onCheckedChange={showVegaSettings => onChange({ ...value, showVegaSettings })} />
-      </div>
     </section>
   );
 }
