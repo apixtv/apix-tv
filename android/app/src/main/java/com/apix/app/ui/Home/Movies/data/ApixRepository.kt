@@ -841,6 +841,9 @@ class ApixRepository(private val context: Context) {
     /** Pushes queued favorite changes to the VIP account in the background. */
     suspend fun pushFavorites() { favoriteStore.sync() }
 
+    fun shouldShowVegaSettings(): Boolean =
+        gateway.refreshConfigIfStale().movieEngine3.showVegaSettingsButton
+
     fun getLanguage(): String = prefs.getString(KEY_LANGUAGE, "ar") ?: "ar"
     fun setLanguage(value: String) { prefs.edit().putString(KEY_LANGUAGE, value).apply() }
     fun getDownloadsEnabled(): Boolean = prefs.getBoolean(KEY_DOWNLOADS, true)
