@@ -201,13 +201,7 @@ replaceExactly(
 );
 
 
-replaceExactly(
-  "android/app/src/main/java/com/apix/app/ui/Home/Movies/data/ApixViewModel.kt",
-  `        // Schedule the initial and periodic Engine 3 repository installation.
-        com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(app.applicationContext, restartInitial = true)`,
-  `        // The initial sync is scheduled by ApixLauncherActivity after notification permission is resolved.`,
-  "Defer source installation until notification permission has been handled"
-);
+
 
 // Vega repository validation and playback grouping fixes.
 
@@ -360,9 +354,25 @@ replaceExactly(
         val semaphore = Semaphore(MAX_CONCURRENT_PROVIDERS)
         val jobs = sources.map { source ->
             async(Dispatchers.IO) {
-                VegaProviderEngine(appContext, source, semaphore).resolveSingle(
-                    item, season, episode, onLink, onSub, onProgress,
-                )
+                try {
+                    VegaProviderEngine(appContext, source, semaphore).resolveSingle(
+                        item, season, episode, onLink, onSub, onProgress,
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    Summary(
+                        providersTotal = 0,
+                        providersAttempted = 0,
+                        providersWithLinks = 0,
+                        emittedLinks = 0,
+                        reports = listOf(ProviderResult(
+                            provider = source.sourceRepositoryUrl,
+                            status = "error",
+                            detail = (error.message ?: error.javaClass.simpleName).take(240),
+                        )),
+                    )
+                }
             }
         }
         val summaries = jobs.map { it.await() }
@@ -618,7 +628,7 @@ replaceExactly(
         if (!granted) {
             Toast.makeText(context, "تم رفض إشعارات التحميل؛ سيستمر تنزيل المصادر ويمكن فحصها من صفحة التشخيص", Toast.LENGTH_LONG).show()
         }
-        com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(context, restartInitial = true)
+        com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(context)
     }
     LaunchedEffect(Unit) {
         val permissionGranted = Build.VERSION.SDK_INT < 33 ||
@@ -626,12 +636,12 @@ replaceExactly(
         val alreadyPrompted = context.getSharedPreferences("vega_download_permission", android.content.Context.MODE_PRIVATE)
             .getBoolean("prompted", false)
         if (permissionGranted) {
-            com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(context, restartInitial = true)
+            com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(context)
         } else if (!alreadyPrompted) {
             vegaNotificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         } else {
             // Permission was declined previously: keep installation functional but silent.
-            com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(context, restartInitial = true)
+            com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(context)
         }
     }
 
