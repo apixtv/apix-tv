@@ -306,7 +306,7 @@ replaceExactly(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                Log.w(TAG, "Vega repository download failed: ${source.sourceRepositoryUrl}", error)
+                Log.w(TAG, "Vega repository download failed: \${source.sourceRepositoryUrl}", error)
                 RepositoryInstallResult(
                     repositoryUrl = source.sourceRepositoryUrl,
                     error = (error.message ?: error.javaClass.simpleName).take(240),
