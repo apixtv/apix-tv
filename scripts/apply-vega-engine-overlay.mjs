@@ -350,18 +350,18 @@ replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/player/ApixUnifiedPlayback.kt",
   `                val dedupeKey = listOf(
                     key, link.url,
-                    link.headers.toSortedMap().entries.joinToString("&") { "${it.key}=${it.value}" },
+                    link.headers.toSortedMap().entries.joinToString("&") { "\${it.key}=\${it.value}" },
                     link.playerType,
                     (link as? DrmExtractorLink)?.let { drm -> listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl, drm.clearKeys).joinToString(":") }.orEmpty(),
                 ).joinToString("|")`,
   `                val dedupeKey = listOf(
                     key,
                     link.url,
-                    link.headers.toSortedMap().entries.joinToString("&") { "${it.key}=${it.value}" },
+                    link.headers.toSortedMap().entries.joinToString("&") { "\${it.key}=\${it.value}" },
                     link.playerType,
                     link.tags.sorted().joinToString(","),
                     link.audioSources.sortedBy { it.url.orEmpty().lowercase(Locale.ROOT) }
-                        .joinToString(",") { "${it.name.orEmpty()}:${it.url.orEmpty()}" },
+                        .joinToString(",") { "\${it.name.orEmpty()}:\${it.url.orEmpty()}" },
                     (link as? DrmExtractorLink)?.let { drm -> listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl, drm.clearKeys).joinToString(":") }.orEmpty(),
                 ).joinToString("|")`,
   "Keep same-URL links with distinct audio tracks and tags instead of deduplicating them"
