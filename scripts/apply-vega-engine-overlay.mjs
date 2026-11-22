@@ -196,8 +196,7 @@ replaceExactly(
                     .prepare { label -> android.util.Log.i("VegaBootstrap", label) }
             }.onFailure { android.util.Log.w("VegaBootstrap", "Provider archive preparation failed", it) }
         }`,
-  `        // Schedule the initial and periodic Engine 3 repository installation.
-        com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(app.applicationContext, restartInitial = true)`,
+  `        // Initial installation is scheduled by ApixShell after the notification-permission check.`,
   "Schedule background Engine 3 downloads through the notification-aware WorkManager"
 );
 
