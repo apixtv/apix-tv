@@ -272,12 +272,19 @@ replaceExactly(
 
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
-  `                                            sourceName = sourceName,
-                                            url = extracted.url,`,
-  `                                            sourceName = sourceName,
-                                            variantName = variantName,
-                                            url = extracted.url,`,
+  `                                        sourceName = sourceName,
+                                        url = extracted.url,`,
+  `                                        sourceName = sourceName,
+                                        variantName = variantName,
+                                        url = extracted.url,`,
   "Retain the per-stream variant label for resolved hoster links"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  "link.audioSources = extracted.audioSources",
+  "link.audioSources = audioSources.ifEmpty { extracted.audioSources }",
+  "Preserve the Vega stream audio tracks after protected host resolution"
 );
 
 replaceExactly(
