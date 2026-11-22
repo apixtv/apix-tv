@@ -658,26 +658,52 @@ class ApixRepository(private val context: Context) {
         val vidySucceeded = java.util.concurrent.atomic.AtomicBoolean(false)
         val vixsrcSucceeded = java.util.concurrent.atomic.AtomicBoolean(false)
 
-        if (config.enabled && (tmdb > 0 || item.aniListId > 0)) launch {
+        // The two fixed APiX servers get the first attempt. Vega starts as soon as
+        // either fixed server emits a playable link, or after both fixed attempts fail.
+        val runPrimaryOne = config.enabled && (tmdb > 0 || item.aniListId > 0)
+        val runPrimaryTwo = config.vixsrcEnabled && tmdb > 0
+        val primaryAttemptCount = (if (runPrimaryOne) 1 else 0) + (if (runPrimaryTwo) 1 else 0)
+        val primaryCompleted = java.util.concurrent.atomic.AtomicInteger(0)
+        val primaryHasPlayable = java.util.concurrent.atomic.AtomicBoolean(false)
+        val primaryGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+        fun signalPrimaryPlayable() {
+            primaryHasPlayable.set(true)
+            primaryGate.complete(Unit)
+        }
+        fun signalPrimaryFinished() {
+            val finished = primaryCompleted.incrementAndGet()
+            if (finished >= primaryAttemptCount && !primaryHasPlayable.get()) {
+                primaryGate.complete(Unit)
+            }
+        }
+
+        if (primaryAttemptCount == 0) primaryGate.complete(Unit)
+
+        if (runPrimaryOne) launch(Dispatchers.IO) {
             try {
                 VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, {
                     vidySucceeded.set(true)
+                    signalPrimaryPlayable()
                     emit(it)
                 }, onProgress)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "Vidy resolution failed", e) }
+            finally { signalPrimaryFinished() }
         }
-        if (config.vixsrcEnabled && tmdb > 0) launch {
+        if (runPrimaryTwo) launch(Dispatchers.IO) {
             try {
                 VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
                     season, episode, { link ->
                         vixsrcSucceeded.set(true)
+                        signalPrimaryPlayable()
                         emit(newExtractorLink("سيرفر الأساسي 2", "Auto", link.url, link.type) {
                             quality = 0; referer = link.referer; headers = link.headers
                         })
                     }, { /* server subtitles ignored: only the independent subtitle engine feeds the player */ })
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "VixSrc resolution failed", e) }
+            finally { signalPrimaryFinished() }
         }
 
         // Retry in background if one primary server didn't succeed in initial pass
@@ -706,6 +732,7 @@ class ApixRepository(private val context: Context) {
         // All emitted results flow through the existing APiX link and player pipeline.
         launch(Dispatchers.IO) {
             try {
+                primaryGate.await()
                 val summary = com.apix.app.ui.Home.Movies.engine.VegaProviderEngine(context).resolve(
                     item = item.copy(tmdbId = tmdb),
                     season = season,
