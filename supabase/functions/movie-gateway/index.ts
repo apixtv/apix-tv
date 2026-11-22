@@ -56,8 +56,9 @@ Deno.serve(async req => {
       if (configError) throw configError;
       const config = configRow?.value || {};
       const movieEngine3 = normalizeMovieEngine3(config.movieEngine3);
-      // Engine 3 is the authoritative source list. Forward the same GitHub Vega
-      // repositories to Android's downloader; never translate them into Worker URLs.
+      // Engine 3 is the authoritative source list. Forward the exact ordered GitHub
+      // repository allowlist and visibility flag to Android. These are repository roots
+      // for manifest.json + dist downloads, never Worker base URLs or raw file URLs.
       const vegaSources = {
         enabled: movieEngine3.enabled && movieEngine3.sourceRepositoryUrls.length > 0,
         repositories: movieEngine3.sourceRepositoryUrls,
