@@ -70,7 +70,8 @@ export default function MovieEngine3Section({ value, onChange }: {
           </div>
         ))}
       </div>
-      <Button type="button" variant="outline" onClick={save}><Github className="mr-1 h-4 w-4" /> حفظ روابط المستودعات</Button>
+      <Button type="button" variant="outline" onClick={save}><Github className="mr-1 h-4 w-4" /> اعتماد الروابط</Button>
+      <p className="text-xs text-muted-foreground">بعد اعتماد الروابط، اضغط «حفظ إعدادات الأفلام» أسفل اللوحة لإرسالها إلى التطبيق.</p>
       {value.sourceRepositoryUrls?.length > 0 && (
         <div className="space-y-1">
           {value.sourceRepositoryUrls.map(url => <p key={url} dir="ltr" className="break-all text-xs text-muted-foreground"><Link2 className="inline h-3 w-3" /> {url}</p>)}
