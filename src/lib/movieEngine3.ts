@@ -49,7 +49,9 @@ export function normalizeMovieEngine3(raw: unknown): MovieEngine3Config {
   const r = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
   const candidates = Array.isArray(r.sourceRepositoryUrls)
     ? r.sourceRepositoryUrls
-    : typeof r.sourceRepositoryUrl === 'string' ? [r.sourceRepositoryUrl] : [];
+    : Array.isArray(r.sourceRepositories)
+      ? r.sourceRepositories
+      : typeof r.sourceRepositoryUrl === 'string' ? [r.sourceRepositoryUrl] : [];
   const sourceRepositoryUrls = [...new Set(candidates
     .filter((item): item is string => typeof item === 'string')
     .map(item => {
@@ -64,7 +66,7 @@ export function normalizeMovieEngine3(raw: unknown): MovieEngine3Config {
     enabled: r.enabled === true,
     sourceRepositoryUrl: sourceRepositoryUrls[0] ?? '',
     sourceRepositoryUrls,
-    showVegaSettings: r.showVegaSettings === true,
+    showVegaSettings: r.showVegaSettings === true || r.showVegaSettingsButton === true,
     workers: [],
     maxAttemptsPerWorker: bounded(r.maxAttemptsPerWorker, 1, 2, 2),
     timeoutMs: bounded(r.timeoutMs, 5000, 25000, 18000),
