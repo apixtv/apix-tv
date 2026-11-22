@@ -35,8 +35,8 @@ const patchPath = join(tmpdir(), "apix-vega-engine-" + process.pid + ".patch");
 writeFileSync(patchPath, patch);
 
 try {
-  execFileSync("git", ["apply", "--verbose", "--exclude=android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/UniversalExtractor.kt", "--check", patchPath], { cwd: root, stdio: "inherit" });
-  execFileSync("git", ["apply", "--whitespace=nowarn", "--exclude=android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/UniversalExtractor.kt", patchPath], { cwd: root, stdio: "inherit" });
+  execFileSync("git", ["apply", "--verbose", "--exclude=android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/UniversalExtractor.kt", "--exclude=supabase/functions/movie-gateway/index.ts", "--check", patchPath], { cwd: root, stdio: "inherit" });
+  execFileSync("git", ["apply", "--whitespace=nowarn", "--exclude=android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/UniversalExtractor.kt", "--exclude=supabase/functions/movie-gateway/index.ts", patchPath], { cwd: root, stdio: "inherit" });
 } catch (error) {
   throw new Error("Vega overlay could not be applied cleanly to this checkout. See git apply output.", { cause: error });
 }
