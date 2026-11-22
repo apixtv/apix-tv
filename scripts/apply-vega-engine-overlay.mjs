@@ -205,7 +205,7 @@ replaceExactly(
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/data/ApixViewModel.kt",
   `        // Schedule the initial and periodic Engine 3 repository installation.
-        com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(app.applicationContext)`,
+        com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(app.applicationContext, restartInitial = true)`,
   `        // The initial sync is scheduled by ApixLauncherActivity after notification permission is resolved.`,
   "Defer source installation until notification permission has been handled"
 );
