@@ -59,9 +59,9 @@ Deno.serve(async req => {
       // Engine 3 is the authoritative source list. Forward the same GitHub Vega
       // repositories to Android's downloader; never translate them into Worker URLs.
       const vegaSources = {
-        enabled: movieEngine3.enabled && movieEngine3.sourceRepositories.length > 0,
-        repositories: movieEngine3.sourceRepositories,
-        repositoryUrl: movieEngine3.sourceRepositories[0] || "",
+        enabled: movieEngine3.enabled && movieEngine3.sourceRepositoryUrls.length > 0,
+        repositories: movieEngine3.sourceRepositoryUrls,
+        repositoryUrl: movieEngine3.sourceRepositoryUrls[0] || "",
         branch: "main",
         refreshHours: 12,
       };
