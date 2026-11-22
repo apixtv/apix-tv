@@ -14,25 +14,38 @@ data class MoviesConfig(
     @SerializedName("providers") val providers: List<ProviderRule> = emptyList(),
     /** Independent subtitle engines controlled by the same remote config. */
     @SerializedName("subtitleEngines") val subtitleEngines: SubtitleEnginesConfig = SubtitleEnginesConfig(),
-    /** Independent movie engine 3. The admin panel supplies ordered Worker base URLs. */
+    /** Engine 3 is a local GitHub/Vega source manager, not a Worker client. */
     @SerializedName("movieEngine3") val movieEngine3: MovieEngine3Config = MovieEngine3Config(),
-    /** Public GitHub source repository refreshed in the background. */
+    /** The same Engine 3 repository list consumed by the Vega downloader. */
     @SerializedName("vegaSources") val vegaSources: VegaSourcesConfig = VegaSourcesConfig(),
 )
 
-/** Only a public GitHub repository is accepted; credentials are never embedded in the APK. */
+/** Only public GitHub repository roots are accepted; no credentials or Worker URLs. */
 data class VegaSourcesConfig(
     @SerializedName("enabled") val enabled: Boolean = true,
     @SerializedName("repositoryUrl") val repositoryUrl: String = "https://github.com/Zenda-Cross/vega-providers",
+    @SerializedName("repositories") val repositories: List<String> = emptyList(),
     @SerializedName("branch") val branch: String = "main",
     @SerializedName("refreshHours") val refreshHours: Int = 12,
 ) {
+    fun repositoryConfigs(): List<VegaSourcesConfig> {
+        require(enabled) { "مصادر Vega معطّلة من لوحة الإدارة" }
+        val urls = (repositories.ifEmpty { listOf(repositoryUrl) })
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(10)
+        require(urls.isNotEmpty()) { "لم يتم ضبط أي رابط لمستودع Vega في محرك المصادر 3" }
+        return urls.map { copy(repositoryUrl = it, repositories = listOf(it)) }
+            .onEach { it.validatedArchiveUrl() }
+    }
+
     fun validatedArchiveUrl(): String {
         require(enabled) { "مصادر Vega معطّلة من لوحة الإدارة" }
         val raw = repositoryUrl.trim().removeSuffix(".git").trimEnd('/')
         val repo = if (raw.startsWith("https://github.com/")) raw.removePrefix("https://github.com/") else raw
         require(!raw.contains("://") || raw.startsWith("https://github.com/")) { "مستودع Vega يجب أن يكون على GitHub عبر HTTPS" }
-        require(Regex("^[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}$").matches(repo)) { "مستودع Vega غير صالح" }
+        require(Regex("^[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}$").matches(repo)) { "مستودع Vega غير صالح: $repositoryUrl" }
         val safeBranch = branch.trim()
         require(safeBranch.length in 1..120 && safeBranch.matches(Regex("^[A-Za-z0-9._/-]+$")) &&
             !safeBranch.startsWith('/') && !safeBranch.endsWith('/') && !safeBranch.contains("..") && !safeBranch.contains("//")) {
@@ -45,21 +58,18 @@ data class VegaSourcesConfig(
     fun refreshIntervalMs(): Long = refreshHours.coerceIn(12, 168) * 60L * 60L * 1000L
 }
 
-/**
- * Ordered Worker failover for Movie Engine 3. Only one Worker is contacted at a time.
- * Each Worker internally runs its own source adapters and returns source-level JSON configs.
- */
+/** Local source repositories configured from the admin panel. */
 data class MovieEngine3Config(
     @SerializedName("enabled") val enabled: Boolean = false,
-    /** Public GitHub repository or raw catalog URL; providers are downloaded as declarative JSON. */
+    @SerializedName("sourceRepositories") val sourceRepositories: List<String> = emptyList(),
+    /** Legacy single-repository field retained for old config rows. */
     @SerializedName("sourceRepositoryUrl") val sourceRepositoryUrl: String = "",
-    /** Legacy Worker URLs are retained for config compatibility but are no longer executed. */
+    @SerializedName("showVegaSettingsButton") val showVegaSettingsButton: Boolean = false,
+    /** Legacy Worker URLs are kept for migration only and are never contacted. */
     @SerializedName(value = "workers", alternate = ["urls", "workerUrls"])
     val workers: List<String> = emptyList(),
-    /** Total attempts per Worker: clamped to 1..2 (one retry maximum). */
     @SerializedName("maxAttemptsPerWorker") val maxAttemptsPerWorker: Int = 2,
     @SerializedName("timeoutMs") val timeoutMs: Long = 18_000L,
-    /** Maximum wall-clock budget across the ordered Worker list. */
     @SerializedName("maxTotalMs") val maxTotalMs: Long = 60_000L,
 )
 
