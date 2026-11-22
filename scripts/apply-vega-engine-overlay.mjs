@@ -149,7 +149,7 @@ replaceExactly(
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/data/ApixViewModel.kt",
   "class ApixViewModel(app: Application) : AndroidViewModel(app) {",
-  `private object VegaExtensionDownloadNotification {
+  `internal object VegaExtensionDownloadNotification {
     private const val CHANNEL_ID = "vega_extension_download"
     private const val NOTIFICATION_ID = 7403
 
@@ -196,24 +196,9 @@ replaceExactly(
                     .prepare { label -> android.util.Log.i("VegaBootstrap", label) }
             }.onFailure { android.util.Log.w("VegaBootstrap", "Provider archive preparation failed", it) }
         }`,
-  `        // Prepare the provider archive in the background and keep progress generic.
-        viewModelScope.launch(Dispatchers.IO) {
-            var downloadStarted = false
-            runCatching {
-                com.apix.app.ui.Home.Movies.engine.VegaProviderEngine(app.applicationContext)
-                    .prepare { label ->
-                        downloadStarted = true
-                        VegaExtensionDownloadNotification.downloading(app.applicationContext)
-                        android.util.Log.i("VegaBootstrap", label)
-                    }
-            }.onSuccess {
-                if (downloadStarted) VegaExtensionDownloadNotification.completed(app.applicationContext)
-            }.onFailure {
-                VegaExtensionDownloadNotification.failed(app.applicationContext)
-                android.util.Log.w("VegaBootstrap", "Provider archive preparation failed", it)
-            }
-        }`,
-  "Show download, completion and failure notifications without extension names"
+  `        // Schedule the initial and periodic Engine 3 repository installation.
+        com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(app.applicationContext)`,
+  "Schedule background Engine 3 downloads through the notification-aware WorkManager"
 );
 
 // Vega repository validation and playback grouping fixes.
