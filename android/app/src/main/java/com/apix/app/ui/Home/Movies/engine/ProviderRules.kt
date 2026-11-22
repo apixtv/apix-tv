@@ -12,14 +12,11 @@ data class MoviesConfig(
     @SerializedName("playerType") val playerType: String = "kt",
     @SerializedName("timpdKeys") val timpdKeys: List<String> = emptyList(),
     @SerializedName("providers") val providers: List<ProviderRule> = emptyList(),
-    /** Independent subtitle engines controlled by the same remote config. */
     @SerializedName("subtitleEngines") val subtitleEngines: SubtitleEnginesConfig = SubtitleEnginesConfig(),
-    /** Engine 3 is a local GitHub/Vega source manager, not a Worker client. */
-    @SerializedName("movieEngine3") val movieEngine3: MovieEngine3Config = MovieEngine3Config(),
-    /** Engine 3 is the only source of Vega repository configuration. */
+    /** Engine 3 is a local GitHub/Vega source manager; the old Worker list is never called. */
     @SerializedName("movieEngine3") val movieEngine3: MovieEngine3Config = MovieEngine3Config(),
 ) {
-    /** Backwards-compatible adapter for the existing Vega repository/runtime classes. */
+    /** Backwards-compatible adapter used by the existing Vega download/runtime classes. */
     val vegaSources: VegaSourcesConfig
         get() {
             val urls = (movieEngine3.sourceRepositories.ifEmpty { listOf(movieEngine3.sourceRepositoryUrl) })
@@ -33,6 +30,7 @@ data class MoviesConfig(
                 repositories = urls,
             )
         }
+}
 
 /** Only public GitHub repository roots are accepted; no credentials or Worker URLs. */
 data class VegaSourcesConfig(
@@ -58,11 +56,16 @@ data class VegaSourcesConfig(
         require(enabled) { "مصادر Vega معطّلة من لوحة الإدارة" }
         val raw = repositoryUrl.trim().removeSuffix(".git").trimEnd('/')
         val repo = if (raw.startsWith("https://github.com/")) raw.removePrefix("https://github.com/") else raw
-        require(!raw.contains("://") || raw.startsWith("https://github.com/")) { "مستودع Vega يجب أن يكون على GitHub عبر HTTPS" }
-        require(Regex("^[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}$").matches(repo)) { "مستودع Vega غير صالح: $repositoryUrl" }
+        require(!raw.contains("://") || raw.startsWith("https://github.com/")) {
+            "مستودع Vega يجب أن يكون على GitHub عبر HTTPS"
+        }
+        require(Regex("^[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}$").matches(repo)) {
+            "مستودع Vega غير صالح: $repositoryUrl"
+        }
         val safeBranch = branch.trim()
         require(safeBranch.length in 1..120 && safeBranch.matches(Regex("^[A-Za-z0-9._/-]+$")) &&
-            !safeBranch.startsWith('/') && !safeBranch.endsWith('/') && !safeBranch.contains("..") && !safeBranch.contains("//")) {
+            !safeBranch.startsWith('/') && !safeBranch.endsWith('/') &&
+            !safeBranch.contains("..") && !safeBranch.contains("//")) {
             "اسم فرع Vega غير صالح"
         }
         val encodedBranch = safeBranch.split('/').joinToString("/") { android.net.Uri.encode(it) }
@@ -75,10 +78,12 @@ data class VegaSourcesConfig(
 /** Local source repositories configured from the admin panel. */
 data class MovieEngine3Config(
     @SerializedName("enabled") val enabled: Boolean = false,
-    @SerializedName(value = "sourceRepositoryUrls", alternate = ["sourceRepositories"]) val sourceRepositories: List<String> = emptyList(),
+    @SerializedName(value = "sourceRepositoryUrls", alternate = ["sourceRepositories"])
+    val sourceRepositories: List<String> = emptyList(),
     /** Legacy single-repository field retained for old config rows. */
     @SerializedName("sourceRepositoryUrl") val sourceRepositoryUrl: String = "",
-    @SerializedName(value = "showVegaSettings", alternate = ["showVegaSettingsButton"]) val showVegaSettingsButton: Boolean = false,
+    @SerializedName(value = "showVegaSettings", alternate = ["showVegaSettingsButton"])
+    val showVegaSettingsButton: Boolean = false,
     /** Legacy Worker URLs are kept for migration only and are never contacted. */
     @SerializedName(value = "workers", alternate = ["urls", "workerUrls"])
     val workers: List<String> = emptyList(),
@@ -86,7 +91,6 @@ data class MovieEngine3Config(
     @SerializedName("timeoutMs") val timeoutMs: Long = 18_000L,
     @SerializedName("maxTotalMs") val maxTotalMs: Long = 60_000L,
 )
-
 
 /** Subtitle-engine switches and fallback configuration delivered by the Control Panel. */
 data class SubtitleEnginesConfig(
