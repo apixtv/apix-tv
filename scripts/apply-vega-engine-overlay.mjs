@@ -144,6 +144,170 @@ replaceExactly(
         return entries.asSequence()`,
   "Reject unsafe enabled provider identifiers instead of silently dropping them"
 );
+// Vega repository validation and playback grouping fixes.
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderRepository.kt",
+  "val incomplete = descriptors.filter { it.role == ProviderRole.PARTIAL }",
+  "val incomplete = descriptors.filter { !it.disabled && it.role == ProviderRole.PARTIAL }",
+  "Do not reject a valid archive because of disabled legacy partial providers"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  "val sourceName = stream.optString(\"server\").ifBlank { provider.displayName }",
+  "val backendServerName = stream.optString(\"server\").ifBlank { provider.displayName }\\n                    val sourceName = provider.displayName",
+  "Use the original Vega extension name as its APiX server"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  `                    val streamTags = stream.optJSONArray("tags").stringList()
+                    val skipIntervals = parseSkipIntervals(stream.optJSONArray("skip"))
+                    val extractor = createLink(provider, sourceName, url, streamType, quality, headers, drm, streamTags, skipIntervals)`,
+  `                    val streamTags = stream.optJSONArray("tags").stringList()
+                    val qualityText = stream.optString("quality").ifBlank { stream.optString("tag") }
+                    val variantName = listOfNotNull(
+                        qualityText.takeIf { it.isNotBlank() },
+                        backendServerName.takeIf { it.isNotBlank() && !it.equals(provider.displayName, true) },
+                        streamTags.joinToString(" · ").takeIf { it.isNotBlank() },
+                    ).distinct().joinToString(" • ").ifBlank { provider.displayName }
+                    val audioArray = stream.optJSONArray("audioSources") ?: stream.optJSONArray("audio")
+                    val audioSources = if (audioArray == null) {
+                        emptyList<com.apix.app.ui.Home.Movies.data.ExtractorAudioSource>()
+                    } else {
+                        buildList {
+                            for (audioIndex in 0 until audioArray.length()) {
+                                val audio = audioArray.optJSONObject(audioIndex) ?: continue
+                                val rawAudioUrl = audio.optString("url")
+                                    .ifBlank { audio.optString("link") }
+                                    .ifBlank { audio.optString("uri") }
+                                val audioUrl = resolveHttpUrl(url, rawAudioUrl) ?: continue
+                                add(com.apix.app.ui.Home.Movies.data.ExtractorAudioSource(
+                                    name = audio.optString("name").ifBlank {
+                                        audio.optString("language").ifBlank { "Audio ${audioIndex + 1}" }
+                                    },
+                                    url = audioUrl,
+                                ))
+                            }
+                        }
+                    }
+                    val skipIntervals = parseSkipIntervals(stream.optJSONArray("skip"))
+                    val extractor = createLink(provider, sourceName, variantName, url, streamType, quality, headers, drm, streamTags, skipIntervals)
+                    extractor.audioSources = audioSources`,
+  "Keep each extension as one server while preserving its stream qualities and audio tracks"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  `                                            sourceName = sourceName,
+                                            url = extracted.url,`,
+  `                                            sourceName = sourceName,
+                                            variantName = variantName,
+                                            url = extracted.url,`,
+  "Retain the per-stream variant label for resolved hoster links"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  `                                } else extracted.apply {
+                                    sourceId = "vega:${provider.value}:${sourceName.lowercase(Locale.ROOT)}"
+                                    tags = streamTags
+                                    this.skipIntervals = skipIntervals
+                                }`,
+  `                                } else ExtractorLink(provider.displayName, variantName, extracted.url, extracted.type).apply {
+                                    sourceId = "vega:${provider.value}"
+                                    quality = extracted.quality.takeIf { it > 0 } ?: quality
+                                    headers = extracted.headers
+                                    referer = extracted.referer
+                                    playerType = extracted.playerType
+                                    backupUrl = extracted.backupUrl
+                                    subtitleUrl = extracted.subtitleUrl
+                                    audioSources = audioSources.ifEmpty { extracted.audioSources }
+                                    forcedAspectRatio = extracted.forcedAspectRatio
+                                    lockAspectRatio = extracted.lockAspectRatio
+                                    webViewOrientation = extracted.webViewOrientation
+                                    drmLicenseHeaders = extracted.drmLicenseHeaders
+                                    sourceSubtitleTracks = extracted.sourceSubtitleTracks
+                                    tags = (extracted.tags + streamTags).distinct()
+                                    this.skipIntervals = extracted.skipIntervals.ifEmpty { skipIntervals }
+                                }`,
+  "Keep resolved links under the extension server and preserve their playback metadata"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  `    private fun createLink(
+        provider: VegaProviderRepository.Provider,
+        sourceName: String,
+        url: String,`,
+  `    private fun createLink(
+        provider: VegaProviderRepository.Provider,
+        sourceName: String,
+        variantName: String,
+        url: String,`,
+  "Separate Vega server display name from the stream variant label"
+);
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  "DrmExtractorLink(sourceName, sourceName, url, type)",
+  "DrmExtractorLink(sourceName, variantName, url, type)",
+  "Use the Vega stream variant label for DRM links"
+);
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  "else ExtractorLink(sourceName, sourceName, url, type)",
+  "else ExtractorLink(sourceName, variantName, url, type)",
+  "Use the Vega stream variant label for clear links"
+);
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
+  `        link.sourceId = "vega:${provider.value}:${sourceName.lowercase(Locale.ROOT)}"`,
+  `        link.sourceId = "vega:${provider.value}"`,
+  "Give each Vega extension exactly one stable APiX server identity"
+);
+
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/player/ApixUnifiedPlayback.kt",
+  `    private fun qualityLabel(link: ExtractorLink): String = when {
+        link.quality >= 2160 -> "4K"
+        link.quality > 0 && link.quality != 400 -> "${link.quality}p"
+        else -> stripQuality(link.name).ifBlank { "Auto" }
+    }`,
+  `    private fun qualityLabel(link: ExtractorLink): String {
+        val base = when {
+            link.quality >= 2160 -> "4K"
+            link.quality > 0 && link.quality != 400 -> "${link.quality}p"
+            else -> stripQuality(link.name).ifBlank { "Auto" }
+        }
+        val detail = stripQuality(link.name).takeIf {
+            it.isNotBlank() && !it.equals(link.source, ignoreCase = true)
+        }
+        return if (detail != null && !base.equals(detail, ignoreCase = true)) "$base • $detail" else base
+    }`,
+  "Show distinct stream and audio labels below each extension server"
+);
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/player/ApixUnifiedPlayback.kt",
+  "        val audioSources: List<AudioSource> = emptyList(),",
+  "        var audioSources: List<AudioSource> = emptyList(),",
+  "Allow audio tracks from all qualities of one extension to be merged"
+);
+replaceExactly(
+  "android/app/src/main/java/com/apix/app/ui/Home/Movies/player/ApixUnifiedPlayback.kt",
+  `                }
+                // never let the same quality show twice inside one server
+                val label = qualityLabel(link)`,
+  `                }
+                if (link.audioSources.isNotEmpty()) {
+                    server.audioSources = (server.audioSources + link.audioSources.map {
+                        AudioSource(name = it.name, url = it.url)
+                    }).distinctBy { it.url.lowercase(Locale.ROOT) }
+                }
+                // never let the same quality show twice inside one server
+                val label = qualityLabel(link)`,
+  "Merge per-stream audio tracks without splitting the extension server"
+);
+
 // The skip-marker block needs resolvedConfig before its first use. The original
 // declaration remains later in PlayerScreen, so keep only the first declaration.
 {
