@@ -155,7 +155,8 @@ replaceExactly(
 replaceExactly(
   "android/app/src/main/java/com/apix/app/ui/Home/Movies/engine/VegaProviderEngine.kt",
   "val sourceName = stream.optString(\"server\").ifBlank { provider.displayName }",
-  "val backendServerName = stream.optString(\"server\").ifBlank { provider.displayName }\\n                    val sourceName = provider.displayName",
+  `val backendServerName = stream.optString("server").ifBlank { provider.displayName }
+                    val sourceName = provider.displayName`,
   "Use the original Vega extension name as its APiX server"
 );
 
