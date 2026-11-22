@@ -20,6 +20,12 @@ class VegaProviderSyncWorker(context: Context, params: WorkerParameters) : Corou
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         var downloadStarted = false
         try {
+            val configured = MovieGateway(applicationContext).refreshConfigIfStale().movieEngine3
+            val configuredUrls = (configured.sourceRepositories + configured.sourceRepositoryUrl)
+                .map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (!configured.enabled || configuredUrls.isEmpty()) {
+                return@withContext Result.success(androidx.work.workDataOf("disabled" to true))
+            }
             val results = VegaProviderEngine(applicationContext).prepareAll { stage ->
                 if (stage.contains("تنزيل حزمة مصادر Vega")) {
                     downloadStarted = true
@@ -30,7 +36,7 @@ class VegaProviderSyncWorker(context: Context, params: WorkerParameters) : Corou
             val failures = results.filter { it.snapshot == null }
             if (failures.isNotEmpty()) {
                 VegaExtensionDownloadNotification.failed(applicationContext)
-                if (successful.isEmpty() && runAttemptCount < 4) return@withContext Result.retry()
+                if (runAttemptCount < 4) return@withContext Result.retry()
             } else if (downloadStarted) {
                 VegaExtensionDownloadNotification.completed(applicationContext)
             }
