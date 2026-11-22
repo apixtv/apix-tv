@@ -55,6 +55,16 @@ Deno.serve(async req => {
         .maybeSingle();
       if (configError) throw configError;
       const config = configRow?.value || {};
+      const movieEngine3 = normalizeMovieEngine3(config.movieEngine3);
+      // Engine 3 is the authoritative source list. Forward the same GitHub Vega
+      // repositories to Android's downloader; never translate them into Worker URLs.
+      const vegaSources = {
+        enabled: movieEngine3.enabled && movieEngine3.sourceRepositories.length > 0,
+        repositories: movieEngine3.sourceRepositories,
+        repositoryUrl: movieEngine3.sourceRepositories[0] || "",
+        branch: "main",
+        refreshHours: 12,
+      };
       return reply({
         config: {
           enabled: config.enabled !== false,
@@ -65,7 +75,8 @@ Deno.serve(async req => {
           timpdKeys: [],
           providers: config.providers || [],
           subtitleEngines: safeSubtitleEngines(config.subtitleEngines),
-          movieEngine3: normalizeMovieEngine3(config.movieEngine3)
+          movieEngine3,
+          vegaSources
         }
       });
     }
