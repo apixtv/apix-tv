@@ -197,7 +197,7 @@ replaceExactly(
             }.onFailure { android.util.Log.w("VegaBootstrap", "Provider archive preparation failed", it) }
         }`,
   `        // Schedule the initial and periodic Engine 3 repository installation.
-        com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(app.applicationContext)`,
+        com.apix.app.ui.Home.Movies.engine.VegaProviderSyncWorker.schedule(app.applicationContext, restartInitial = true)`,
   "Schedule background Engine 3 downloads through the notification-aware WorkManager"
 );
 
@@ -661,13 +661,41 @@ replaceExactly(
   const settingsPath = join(root, "android/app/src/main/java/com/apix/app/ui/Home/Movies/ui/settings/SettingsScreen.kt");
   let settingsSource = readFileSync(settingsPath, "utf8");
   if (!settingsSource.includes("if (state.showVegaSettings)")) {
-    const rowPattern = /(\s*)SettingsRow\("مصادر المشاهدة \(Vega\)"[^\n]*\) \{\n([\s\S]*?)\n\1\}/;
-    if (!rowPattern.test(settingsSource)) {
-      throw new Error("Vega diagnostics settings row could not be found in generated SettingsScreen.");
+    const rowMarker = 'SettingsRow("مصادر المشاهدة (Vega)"';
+    const start = settingsSource.indexOf(rowMarker);
+    if (start < 0) throw new Error("Vega diagnostics settings row could not be found in generated SettingsScreen.");
+    const lineStart = settingsSource.lastIndexOf("\n", start) + 1;
+    const indent = settingsSource.slice(lineStart, start).match(/^\s*/)?.[0] ?? "";
+    const opening = settingsSource.indexOf("{", start);
+    if (opening < 0) throw new Error("Vega diagnostics settings row has no opening block.");
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let end = -1;
+    for (let i = opening; i < settingsSource.length; i++) {
+      const ch = settingsSource[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') { inString = true; continue; }
+      if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) { end = i + 1; break; }
+      }
     }
-    settingsSource = settingsSource.replace(rowPattern, (match, indent) =>
-      indent + "if (state.showVegaSettings) {\n" + match.trimStart() + "\n" + indent + "}"
-    );
+    if (end < 0) throw new Error("Vega diagnostics settings row block is not balanced.");
+    const row = settingsSource.slice(lineStart, end).trimEnd();
+    const indented = row.split("\n").map(line => indent + "    " + line.trimStart()).join("\n");
+    settingsSource =
+      settingsSource.slice(0, lineStart) +
+      indent + "if (state.showVegaSettings) {\n" +
+      indented + "\n" +
+      indent + "}\n" +
+      settingsSource.slice(end);
     writeFileSync(settingsPath, settingsSource);
   }
 }
