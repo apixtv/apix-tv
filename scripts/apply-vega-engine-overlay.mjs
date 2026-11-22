@@ -619,7 +619,7 @@ replaceExactly(
   const settingsPath = join(root, "android/app/src/main/java/com/apix/app/ui/Home/Movies/ui/settings/SettingsScreen.kt");
   let settingsSource = readFileSync(settingsPath, "utf8");
   if (!settingsSource.includes("if (state.showVegaSettings)")) {
-    const rowPattern = /(\s*)SettingsRow\("مصادر المشاهدة \\(Vega\\)"[^\n]*\) \{\n([\s\S]*?)\n\1\}/;
+    const rowPattern = /(\s*)SettingsRow\("مصادر المشاهدة \(Vega\)"[^\n]*\) \{\n([\s\S]*?)\n\1\}/;
     if (!rowPattern.test(settingsSource)) {
       throw new Error("Vega diagnostics settings row could not be found in generated SettingsScreen.");
     }
