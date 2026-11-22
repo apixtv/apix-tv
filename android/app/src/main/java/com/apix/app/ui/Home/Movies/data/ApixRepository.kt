@@ -632,9 +632,18 @@ class ApixRepository(private val context: Context) {
         onProgress("جلب مصادر الفيديو...")
         val seen = Collections.synchronizedSet(mutableSetOf<String>())
         val emit: (ExtractorLink) -> Unit = {
-            val identity = listOf(it.sourceId.orEmpty(), it.source, it.url,
-                it.headers.toSortedMap().toString(), it.playerType,
-                (it as? DrmExtractorLink)?.let { drm -> listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl, drm.clearKeys).toString() }.orEmpty()
+            val identity = listOf(
+                it.sourceId.orEmpty(),
+                it.source,
+                it.url,
+                it.headers.toSortedMap().toString(),
+                it.playerType,
+                it.tags.sorted().joinToString(","),
+                it.audioSources.sortedBy { audio -> audio.url.lowercase() }
+                    .joinToString(",") { audio -> "${audio.name}:${audio.url}" },
+                (it as? DrmExtractorLink)?.let { drm ->
+                    listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl, drm.clearKeys).toString()
+                }.orEmpty(),
             ).joinToString("|")
             if (seen.add(identity)) {
                 onLink(it)
