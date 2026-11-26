@@ -617,7 +617,7 @@ class ApixRepository(private val context: Context) {
         // 1. Resolve internal & worker subtitles first before launching video playback
         onProgress("جلب الترجمات...")
         val preloadedSubs = runCatching {
-            withTimeoutOrNull(25_000L) {
+            withTimeoutOrNull(4000L) {
                 resolveSubtitles(item.copy(tmdbId = tmdb), season, episode)
             }.orEmpty()
         }.getOrDefault(emptyList())
@@ -632,18 +632,9 @@ class ApixRepository(private val context: Context) {
         onProgress("جلب مصادر الفيديو...")
         val seen = Collections.synchronizedSet(mutableSetOf<String>())
         val emit: (ExtractorLink) -> Unit = {
-            val identity = listOf(
-                it.sourceId.orEmpty(),
-                it.source,
-                it.url,
-                it.headers.toSortedMap().toString(),
-                it.playerType,
-                it.tags.sorted().joinToString(","),
-                it.audioSources.sortedBy { audio -> audio.url.lowercase() }
-                    .joinToString(",") { audio -> "${audio.name}:${audio.url}" },
-                (it as? DrmExtractorLink)?.let { drm ->
-                    listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl, drm.clearKeys).toString()
-                }.orEmpty(),
+            val identity = listOf(it.sourceId.orEmpty(), it.source, it.url,
+                it.headers.toSortedMap().toString(), it.playerType,
+                (it as? DrmExtractorLink)?.let { drm -> listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl).toString() }.orEmpty()
             ).joinToString("|")
             if (seen.add(identity)) {
                 onLink(it)
@@ -667,52 +658,26 @@ class ApixRepository(private val context: Context) {
         val vidySucceeded = java.util.concurrent.atomic.AtomicBoolean(false)
         val vixsrcSucceeded = java.util.concurrent.atomic.AtomicBoolean(false)
 
-        // The two fixed APiX servers get the first attempt. Vega starts as soon as
-        // either fixed server emits a playable link, or after both fixed attempts fail.
-        val runPrimaryOne = config.enabled && (tmdb > 0 || item.aniListId > 0)
-        val runPrimaryTwo = config.vixsrcEnabled && tmdb > 0
-        val primaryAttemptCount = (if (runPrimaryOne) 1 else 0) + (if (runPrimaryTwo) 1 else 0)
-        val primaryCompleted = java.util.concurrent.atomic.AtomicInteger(0)
-        val primaryHasPlayable = java.util.concurrent.atomic.AtomicBoolean(false)
-        val primaryGate = kotlinx.coroutines.CompletableDeferred<Unit>()
-
-        fun signalPrimaryPlayable() {
-            primaryHasPlayable.set(true)
-            primaryGate.complete(Unit)
-        }
-        fun signalPrimaryFinished() {
-            val finished = primaryCompleted.incrementAndGet()
-            if (finished >= primaryAttemptCount && !primaryHasPlayable.get()) {
-                primaryGate.complete(Unit)
-            }
-        }
-
-        if (primaryAttemptCount == 0) primaryGate.complete(Unit)
-
-        if (runPrimaryOne) launch(Dispatchers.IO) {
+        if (config.enabled && (tmdb > 0 || item.aniListId > 0)) launch {
             try {
                 VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, {
                     vidySucceeded.set(true)
-                    signalPrimaryPlayable()
                     emit(it)
                 }, onProgress)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "Vidy resolution failed", e) }
-            finally { signalPrimaryFinished() }
         }
-        if (runPrimaryTwo) launch(Dispatchers.IO) {
+        if (config.vixsrcEnabled && tmdb > 0) launch {
             try {
                 VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
                     season, episode, { link ->
                         vixsrcSucceeded.set(true)
-                        signalPrimaryPlayable()
                         emit(newExtractorLink("سيرفر الأساسي 2", "Auto", link.url, link.type) {
                             quality = 0; referer = link.referer; headers = link.headers
                         })
                     }, { /* server subtitles ignored: only the independent subtitle engine feeds the player */ })
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "VixSrc resolution failed", e) }
-            finally { signalPrimaryFinished() }
         }
 
         // Retry in background if one primary server didn't succeed in initial pass
@@ -737,28 +702,30 @@ class ApixRepository(private val context: Context) {
             }
         }
 
-        // Vega provider modules run locally in an isolated JavaScript runtime.
-        // All emitted results flow through the existing APiX link and player pipeline.
-        launch(Dispatchers.IO) {
+                // Movie Engine 3 is a separate, ordered Worker failover path. It never calls the
+        // subtitle Worker or the older provider Worker list, and it does not replace the two
+        // existing playback engines above. It emits each Worker source as an ExtractorLink;
+        // ApixUnifiedPlayback then adds it to the existing server selector.
+        val rawEngine3 = (config.movieEngine3 as com.apix.app.ui.Home.Movies.engine.MovieEngine3Config?)
+            ?: com.apix.app.ui.Home.Movies.engine.MovieEngine3Config()
+        val movieEngine3 = rawEngine3.copy(workers = (rawEngine3.workers as List<String>?).orEmpty())
+        if (movieEngine3.enabled && movieEngine3.workers.isNotEmpty()) launch {
             try {
-                primaryGate.await()
-                val summary = com.apix.app.ui.Home.Movies.engine.VegaProviderEngine(context).resolve(
+                val summary = com.apix.app.ui.Home.Movies.engine.MovieEngine3Client().resolve(
+                    settings = movieEngine3,
                     item = item.copy(tmdbId = tmdb),
                     season = season,
                     episode = episode,
                     onLink = emit,
-                    onSub = { subtitle ->
-                        val identity = "${subtitle.languageCode.orEmpty()}|${subtitle.url}"
-                        if (seenSubtitles.add(identity)) onSub(subtitle)
-                    },
-                    onProgress = { stage -> onProgress(stage) },
+                    onSub = { /* Video providers do not supply subtitles; independent engine only. */ },
+                    onProgress = { stage -> onProgress("محرك 3: $stage") },
                 )
-                Log.i(TAG, "Vega engine finished: attempted=${summary.providersAttempted}/${summary.providersTotal}, providersWithLinks=${summary.providersWithLinks}, links=${summary.emittedLinks}")
-                summary.reports.filter { it.status !in setOf("ready", "no_match", "empty") }
-                    .take(12).forEach { Log.w(TAG, "Vega ${it.provider}: ${it.status} ${it.detail}") }
+                Log.i(TAG, "Movie Engine 3 finished: workers=${summary.attemptedWorkers.size}, sources=${summary.successfulSources}, links=${summary.emittedLinks}, result=${summary.stoppedBy}")
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Log.w(TAG, "Vega engine failed: ${e.javaClass.simpleName}: ${e.message}") }
+            catch (e: Exception) { Log.w(TAG, "Movie Engine 3 failed: ${e.javaClass.simpleName}") }
         }
+
+        UniversalExtractor(context).resolve(config.providers, item, season, episode, emit, onProgress)
     }
 
     suspend fun resolveSubtitles(item: ApixItem, season: Int? = null, episode: Int? = null): List<SubtitleData> {
@@ -840,9 +807,6 @@ class ApixRepository(private val context: Context) {
     }
     /** Pushes queued favorite changes to the VIP account in the background. */
     suspend fun pushFavorites() { favoriteStore.sync() }
-
-    fun shouldShowVegaSettings(): Boolean =
-        gateway.refreshConfigIfStale().movieEngine3.showVegaSettingsButton
 
     fun getLanguage(): String = prefs.getString(KEY_LANGUAGE, "ar") ?: "ar"
     fun setLanguage(value: String) { prefs.edit().putString(KEY_LANGUAGE, value).apply() }

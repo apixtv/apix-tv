@@ -172,9 +172,8 @@ object SubtitleProviderEngine {
                             )
                             if (workerItems.isNotEmpty()) {
                                 items.addAll(workerItems)
-                                val missingFromWorkers = missingLanguages(required, items)
-                                Log.i(TAG, "$display returned ${workerItems.size} subtitles; missing=$missingFromWorkers")
-                                if (missingFromWorkers.isEmpty()) break
+                                Log.i(TAG, "$display returned ${workerItems.size} subtitles")
+                                break // Primary worker succeeded
                             }
                         } catch (cancelled: CancellationException) {
                             throw cancelled

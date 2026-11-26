@@ -13,10 +13,18 @@
 
     <!-- PWA Manifest -->
     <!-- PWA Manifest & Dynamic Admin Link -->
-    <link rel="manifest" href="/admin-manifest.json" />
+    <link id="app-manifest" rel="manifest" href="/manifest.json" />
     <link id="app-icon" rel="icon" type="image/png" href="/icons/admin-icon-192.png" />
     <link id="app-apple-icon" rel="apple-touch-icon" href="/icons/admin-icon-192.png" />
-
+    <script>
+      (function() {
+        if (window.location.pathname.startsWith('/admin')) {
+          var m = document.getElementById('app-manifest');
+          if (m) m.setAttribute('href', '/admin-manifest.json');
+          document.title = 'APiX TV - لوحة تحكم المشرف';
+        }
+      })();
+    </script>
 
     
     

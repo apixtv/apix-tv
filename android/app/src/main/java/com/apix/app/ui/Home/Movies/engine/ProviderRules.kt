@@ -12,85 +12,27 @@ data class MoviesConfig(
     @SerializedName("playerType") val playerType: String = "kt",
     @SerializedName("timpdKeys") val timpdKeys: List<String> = emptyList(),
     @SerializedName("providers") val providers: List<ProviderRule> = emptyList(),
+    /** Independent subtitle engines controlled by the same remote config. */
     @SerializedName("subtitleEngines") val subtitleEngines: SubtitleEnginesConfig = SubtitleEnginesConfig(),
-    /** Engine 3 is a local GitHub/Vega source manager; the old Worker list is never called. */
+    /** Independent movie engine 3. The admin panel supplies ordered Worker base URLs. */
     @SerializedName("movieEngine3") val movieEngine3: MovieEngine3Config = MovieEngine3Config(),
-) {
-    /** Backwards-compatible adapter used by the existing Vega download/runtime classes. */
-    val vegaSources: VegaSourcesConfig
-        get() {
-            val urls = (movieEngine3.sourceRepositories.ifEmpty { listOf(movieEngine3.sourceRepositoryUrl) })
-                .map { it.trim().removeSuffix(".git").trimEnd('/') }
-                .filter { it.startsWith("https://github.com/") }
-                .distinct()
-                .take(10)
-            return VegaSourcesConfig(
-                enabled = movieEngine3.enabled,
-                repositoryUrl = urls.firstOrNull().orEmpty(),
-                repositories = urls,
-            )
-        }
-}
+)
 
-/** Only public GitHub repository roots are accepted; no credentials or Worker URLs. */
-data class VegaSourcesConfig(
-    @SerializedName("enabled") val enabled: Boolean = true,
-    @SerializedName("repositoryUrl") val repositoryUrl: String = "https://github.com/Zenda-Cross/vega-providers",
-    @SerializedName("repositories") val repositories: List<String> = emptyList(),
-    @SerializedName("branch") val branch: String = "main",
-    @SerializedName("refreshHours") val refreshHours: Int = 12,
-) {
-    fun repositoryConfigs(): List<VegaSourcesConfig> {
-        require(enabled) { "مصادر Vega معطّلة من لوحة الإدارة" }
-        val urls = (repositories.ifEmpty { listOf(repositoryUrl) })
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .take(10)
-        require(urls.isNotEmpty()) { "لم يتم ضبط أي رابط لمستودع Vega في محرك المصادر 3" }
-        return urls.map { copy(repositoryUrl = it, repositories = listOf(it)) }
-            .onEach { it.validatedArchiveUrl() }
-    }
-
-    fun validatedArchiveUrl(): String {
-        require(enabled) { "مصادر Vega معطّلة من لوحة الإدارة" }
-        val raw = repositoryUrl.trim().removeSuffix(".git").trimEnd('/')
-        val repo = if (raw.startsWith("https://github.com/")) raw.removePrefix("https://github.com/") else raw
-        require(!raw.contains("://") || raw.startsWith("https://github.com/")) {
-            "مستودع Vega يجب أن يكون على GitHub عبر HTTPS"
-        }
-        require(Regex("^[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}$").matches(repo)) {
-            "مستودع Vega غير صالح: $repositoryUrl"
-        }
-        val safeBranch = branch.trim()
-        require(safeBranch.length in 1..120 && safeBranch.matches(Regex("^[A-Za-z0-9._/-]+$")) &&
-            !safeBranch.startsWith('/') && !safeBranch.endsWith('/') &&
-            !safeBranch.contains("..") && !safeBranch.contains("//")) {
-            "اسم فرع Vega غير صالح"
-        }
-        val encodedBranch = safeBranch.split('/').joinToString("/") { android.net.Uri.encode(it) }
-        return "https://codeload.github.com/$repo/zip/refs/heads/$encodedBranch"
-    }
-
-    fun refreshIntervalMs(): Long = refreshHours.coerceIn(12, 168) * 60L * 60L * 1000L
-}
-
-/** Local source repositories configured from the admin panel. */
+/**
+ * Ordered Worker failover for Movie Engine 3. Only one Worker is contacted at a time.
+ * Each Worker internally runs its own source adapters and returns source-level JSON configs.
+ */
 data class MovieEngine3Config(
     @SerializedName("enabled") val enabled: Boolean = false,
-    @SerializedName(value = "sourceRepositoryUrls", alternate = ["sourceRepositories"])
-    val sourceRepositories: List<String> = emptyList(),
-    /** Legacy single-repository field retained for old config rows. */
-    @SerializedName("sourceRepositoryUrl") val sourceRepositoryUrl: String = "",
-    @SerializedName(value = "showVegaSettings", alternate = ["showVegaSettingsButton"])
-    val showVegaSettingsButton: Boolean = false,
-    /** Legacy Worker URLs are kept for migration only and are never contacted. */
     @SerializedName(value = "workers", alternate = ["urls", "workerUrls"])
     val workers: List<String> = emptyList(),
+    /** Total attempts per Worker: clamped to 1..2 (one retry maximum). */
     @SerializedName("maxAttemptsPerWorker") val maxAttemptsPerWorker: Int = 2,
     @SerializedName("timeoutMs") val timeoutMs: Long = 18_000L,
+    /** Maximum wall-clock budget across the ordered Worker list. */
     @SerializedName("maxTotalMs") val maxTotalMs: Long = 60_000L,
 )
+
 
 /** Subtitle-engine switches and fallback configuration delivered by the Control Panel. */
 data class SubtitleEnginesConfig(
@@ -115,8 +57,6 @@ data class ProviderRule(
     @SerializedName("id") val id: String = "",
     @SerializedName("name") val name: String = "",
     @SerializedName("enabled") val enabled: Boolean = true,
-    /** Content kinds supported by this provider: movie, series, anime. Empty means all. */
-    @SerializedName(value = "mediaTypes", alternate = ["types", "kinds"]) val mediaTypes: List<String> = listOf("movie", "series", "anime"),
     @SerializedName("url") val url: String = "",
     @SerializedName("headers") val headers: Map<String, String> = emptyMap(),
     /** Legacy v1 pipeline. */
@@ -193,7 +133,6 @@ object ProviderRuleValidator {
         val errors = mutableListOf<String>()
         if (provider.id.isBlank()) errors += "provider.id is required"
         if (provider.id.length > 100 || provider.name.length > 120) errors += "provider id/name is too long"
-        if (provider.mediaTypes.size > 3 || provider.mediaTypes.any { it.lowercase() !in setOf("movie", "series", "anime") }) errors += "mediaTypes must contain movie, series or anime"
         if (provider.url.isBlank()) errors += "provider.url is required"
         else if (!isSafeUrlTemplate(provider.url, requireAbsolute = true)) errors += "provider.url must be an HTTP(S) URL"
         if (provider.headers.size > 50) errors += "too many provider headers"

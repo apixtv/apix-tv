@@ -137,7 +137,6 @@ data class ApixEpisode(
 )
 
 data class ApixUiState(
-    val showVegaSettings: Boolean = false,
     val loading: Boolean = true,
     val error: String? = null,
     val catalog: ApixCatalog = ApixCatalog(),

@@ -1,96 +1,64 @@
-import { useEffect, useState } from 'react';
-import { Github, Link2, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Activity, ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { validateSourceRepository, type MovieEngine3Config } from '@/lib/movieEngine3';
+import { moveItem } from '@/lib/subtitleEngines';
+import { movieWorkerHealthUrl, readMovieWorkerHealth, validateMovieWorker, type MovieEngine3Config } from '@/lib/movieEngine3';
 
 export default function MovieEngine3Section({ value, onChange }: {
   value: MovieEngine3Config; onChange: (value: MovieEngine3Config) => void;
 }) {
-  const [drafts, setDrafts] = useState<string[]>(value.sourceRepositoryUrls?.length
-    ? value.sourceRepositoryUrls : value.sourceRepositoryUrl ? [value.sourceRepositoryUrl] : ['']);
+  const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    setDrafts(value.sourceRepositoryUrls?.length
-      ? value.sourceRepositoryUrls : value.sourceRepositoryUrl ? [value.sourceRepositoryUrl] : ['']);
-  }, [value.sourceRepositoryUrl, value.sourceRepositoryUrls]);
-
-  const save = () => {
+  const [health, setHealth] = useState<Record<string, { testing: boolean; error?: boolean; text?: string }>>({});
+  const urls = (workers: string[]) => onChange({ ...value, workers });
+  const add = () => {
     try {
-      const repositories = [...new Set(drafts.map(x => x.trim()).filter(Boolean).map(validateSourceRepository))].slice(0, 10);
-      if (value.enabled && repositories.length === 0) throw new Error('أضف رابط مستودع واحداً على الأقل قبل تفعيل المحرك');
-      onChange({
-        ...value,
-        sourceRepositoryUrls: repositories,
-        sourceRepositoryUrl: repositories[0] ?? '',
-      });
-      setDrafts(repositories.length ? repositories : ['']);
-      setError('');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'رابط مستودع غير صالح');
-    }
+      const url = validateMovieWorker(draft);
+      if (value.workers.includes(url)) throw new Error('الرابط مضاف مسبقاً');
+      if (value.workers.length >= 10) throw new Error('الحد الأقصى 10 روابط');
+      urls([...value.workers, url]); setDraft(''); setError('');
+    } catch (e) { setError(e instanceof Error ? e.message : 'رابط غير صالح'); }
   };
-
+  const test = async (url: string) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    setHealth(h => ({ ...h, [url]: { testing: true } }));
+    try {
+      const response = await fetch(movieWorkerHealthUrl(url), { signal: controller.signal, credentials: 'omit' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const count = readMovieWorkerHealth(await response.json());
+      setHealth(h => ({ ...h, [url]: { testing: false, text: count > 0 ? `متصل — ${count} مستخرجات؛ التشغيل لم يُختبر` : 'متصل — لا توجد مستخرجات (adapterCount: 0)' } }));
+    } catch (e) {
+      setHealth(h => ({ ...h, [url]: { testing: false, error: true, text: e instanceof Error && e.name === 'AbortError' ? 'انتهت مهلة الاتصال' : 'فشل فحص الصحة' } }));
+    } finally { clearTimeout(timer); }
+  };
   return (
     <section className="space-y-4 border-b border-border pb-5" dir="rtl">
       <div className="flex items-center justify-between gap-4">
-        <div className="space-y-1">
-          <Label htmlFor="movie-engine-3" className="text-lg font-bold">محرك المصادر 3 — مستودعات Vega / GitHub</Label>
-          <p className="text-sm text-muted-foreground">ينزّل الإضافات من مستودعات GitHub إلى الجهاز ويشغّلها محلياً؛ لا يتصل بـ Workers.</p>
-        </div>
+        <Label htmlFor="movie-engine-3" className="text-lg font-bold">محرك الأفلام 3</Label>
         <Switch id="movie-engine-3" checked={value.enabled} onCheckedChange={enabled => onChange({ ...value, enabled })} />
       </div>
-
-      <div className="rounded-lg border border-primary/40 bg-primary/5 p-3 space-y-2">
-        <div className="flex items-center justify-between gap-4">
-          <div className="space-y-1">
-            <Label htmlFor="show-vega-settings" className="font-bold">إظهار زر إعدادات مصادر Vega في التطبيق</Label>
-            <p className="text-xs text-muted-foreground">فعّل هذا الخيار لإظهار صفحة تشخيص الإضافات التي تم تنزيلها على الهاتف. أوقفه لإخفاء الزر من التطبيق.</p>
+      {value.workers.map((url, i) => (
+        <div key={url} className="space-y-2 border-b border-border py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm text-muted-foreground">{i + 1}</span>
+            <span dir="ltr" className="min-w-0 flex-1 break-all font-mono text-sm">{url}</span>
+            <Button size="icon" variant="ghost" aria-label={`رفع وركر ${i + 1}`} disabled={i === 0} onClick={() => urls(moveItem(value.workers, i, i - 1))}><ArrowUp /></Button>
+            <Button size="icon" variant="ghost" aria-label={`خفض وركر ${i + 1}`} disabled={i === value.workers.length - 1} onClick={() => urls(moveItem(value.workers, i, i + 1))}><ArrowDown /></Button>
+            <Button size="icon" variant="outline" aria-label={`فحص صحة وركر ${i + 1}`} disabled={health[url]?.testing} onClick={() => test(url)}><Activity /></Button>
+            <Button size="icon" variant="ghost" aria-label={`حذف وركر ${i + 1}`} onClick={() => urls(value.workers.filter(u => u !== url))}><Trash2 /></Button>
           </div>
-          <Switch id="show-vega-settings" checked={value.showVegaSettings}
-            onCheckedChange={showVegaSettings => onChange({ ...value, showVegaSettings })} />
+          {health[url]?.text && <p className={`text-sm ${health[url].error ? 'text-destructive' : 'text-muted-foreground'}`}>{health[url].text}</p>}
         </div>
-        <p className="text-xs text-muted-foreground">يُحفظ هذا الخيار مع زر «حفظ إعدادات الأفلام» أسفل الصفحة.</p>
+      ))}
+      <div className="flex gap-2">
+        <Input dir="ltr" aria-label="رابط محرك الأفلام 3" value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
+        <Button size="icon" variant="outline" aria-label="إضافة وركر محرك الأفلام 3" disabled={value.workers.length >= 10} onClick={add}><Plus /></Button>
       </div>
-
-      <div className="flex items-center justify-between gap-3">
-        <div className="space-y-1">
-          <Label>روابط مستودعات المصادر</Label>
-          <p className="text-xs text-muted-foreground">يمكن إضافة أكثر من مستودع. يجب أن يحتوي كل مستودع على manifest.json ومجلد dist.</p>
-        </div>
-        <Button type="button" variant="outline" size="icon" aria-label="إضافة مستودع"
-          disabled={drafts.length >= 10}
-          onClick={() => setDrafts(current => [...current, ''])}>
-          <Plus className="h-4 w-4" />
-        </Button>
-      </div>
-
-      <div className="space-y-3">
-        {drafts.map((draft, index) => (
-          <div className="flex items-center gap-2" key={index}>
-            <Input dir="ltr" placeholder="https://github.com/owner/repository" value={draft}
-              onChange={e => setDrafts(current => current.map((item, i) => i === index ? e.target.value : item))}
-              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save(); } }} />
-            <Button type="button" variant="ghost" size="icon" aria-label="حذف المستودع"
-              disabled={drafts.length === 1}
-              onClick={() => setDrafts(current => current.filter((_, i) => i !== index))}>
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </div>
-        ))}
-      </div>
-      <Button type="button" variant="outline" onClick={save}><Github className="mr-1 h-4 w-4" /> اعتماد الروابط</Button>
-      <p className="text-xs text-muted-foreground">بعد اعتماد الروابط، اضغط «حفظ إعدادات الأفلام» أسفل اللوحة لإرسالها إلى التطبيق.</p>
-      {value.sourceRepositoryUrls?.length > 0 && (
-        <div className="space-y-1">
-          {value.sourceRepositoryUrls.map(url => <p key={url} dir="ltr" className="break-all text-xs text-muted-foreground"><Link2 className="inline h-3 w-3" /> {url}</p>)}
-        </div>
-      )}
       {error && <p className="text-sm text-destructive">{error}</p>}
-
     </section>
   );
 }

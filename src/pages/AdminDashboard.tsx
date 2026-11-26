@@ -18,14 +18,23 @@ import AppAssetsManager from '@/components/admin/AppAssetsManager';
 import VipManager from '@/components/admin/VipManager';
 import CloudflareManager from '@/components/admin/CloudflareManager';
 import MoviesManager from '@/components/admin/MoviesManager';
-import VegaBuildManager from '@/components/admin/VegaBuildManager';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { supabase } from '@/integrations/supabase/client';
 import { adminDb } from '@/lib/adminDb';
-import { LogOut, Settings, Tv, Menu, Folder, Shield, Bell, Megaphone, Lock, DoorOpen, Users, Smartphone, Crown, Cloud, Film, Download, GitBranch } from 'lucide-react';
+import { LogOut, Settings, Tv, Menu, Folder, Shield, Bell, Megaphone, Lock, DoorOpen, Users, Smartphone, Crown, Cloud, Film, Download } from 'lucide-react';
 import { toast } from 'sonner';
+
+const updateAdminManifest = () => {
+  let existingManifest = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
+  if (!existingManifest) {
+    existingManifest = document.createElement('link');
+    existingManifest.rel = 'manifest';
+    document.head.appendChild(existingManifest);
+  }
+  existingManifest.setAttribute('href', '/admin-manifest.json');
+};
 
 const AdminDashboard: React.FC = () => {
   const { user, loading, isAuthorized, logout } = useAdminAuth();
@@ -54,7 +63,8 @@ const AdminDashboard: React.FC = () => {
   };
 
   useEffect(() => {
-    document.title = 'APiX TV - لوحة تحكم المشرف';
+    updateAdminManifest();
+    document.title = 'TV Control - لوحة التحكم';
   }, []);
 
   useEffect(() => {
@@ -163,9 +173,6 @@ const AdminDashboard: React.FC = () => {
             <TabsTrigger value="movies" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
               <Film className="w-4 h-4 mr-2" />الأفلام
             </TabsTrigger>
-            <TabsTrigger value="vega-engine" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-              <GitBranch className="w-4 h-4 mr-2" />Vega والبناء
-            </TabsTrigger>
             <TabsTrigger value="cloudflare" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
               <Cloud className="w-4 h-4 mr-2" />Cloudflare
             </TabsTrigger>
@@ -222,8 +229,6 @@ const AdminDashboard: React.FC = () => {
           <TabsContent value="vip"><div className="max-w-4xl"><VipManager /></div></TabsContent>
 
           <TabsContent value="movies"><div className="max-w-3xl"><MoviesManager /></div></TabsContent>
-
-          <TabsContent value="vega-engine"><div className="max-w-4xl"><VegaBuildManager /></div></TabsContent>
 
           <TabsContent value="cloudflare"><div className="max-w-2xl"><CloudflareManager /></div></TabsContent>
 

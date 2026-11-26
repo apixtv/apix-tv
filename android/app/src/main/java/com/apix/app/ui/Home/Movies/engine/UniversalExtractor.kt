@@ -47,13 +47,7 @@ class UniversalExtractor(private val context: Context) {
         emit: (ExtractorLink) -> Unit,
         progress: (String) -> Unit = {},
     ): List<ProviderRunReport> = coroutineScope {
-        val contentKind = when (item.kind) {
-            com.apix.app.ui.Home.Movies.data.ApixKind.MOVIE -> "movie"
-            com.apix.app.ui.Home.Movies.data.ApixKind.SERIES -> "series"
-            com.apix.app.ui.Home.Movies.data.ApixKind.ANIME -> "anime"
-        }
-        val enabled = providers.filter { it.enabled && (it.mediaTypes.isEmpty() || contentKind in it.mediaTypes.map { kind -> kind.lowercase() }) }
-            .take(ProviderRuleValidator.MAX_PROVIDERS)
+        val enabled = providers.filter { it.enabled }.take(ProviderRuleValidator.MAX_PROVIDERS)
         if (enabled.isEmpty()) return@coroutineScope emptyList()
         val emittedUrls = ConcurrentHashMap.newKeySet<String>()
         val next = AtomicInteger(0)
@@ -102,9 +96,9 @@ class UniversalExtractor(private val context: Context) {
         }
 
         val budget = ProviderBudget()
-        val session = ProviderHttpSession(budget, context)
         return try {
             withTimeout(provider.timeoutMs.coerceIn(5_000L, 120_000L)) {
+                val session = ProviderHttpSession(budget)
                 val registry = HostExtractorRegistry(session)
                 val scope = RuleScope(item, season, episode)
                 val firstUrl = scope.resolve(provider.url)
@@ -160,8 +154,6 @@ class UniversalExtractor(private val context: Context) {
                 if (providerUrls.isNotEmpty()) ProviderRunReport.Status.PARTIAL else ProviderRunReport.Status.FAILED,
                 budget.stepCount(), providerUrls.size, System.currentTimeMillis() - started,
                 ProviderDiagnostics.redact(error.message.orEmpty()).take(220))
-        } finally {
-            session.close()
         }
     }
 
