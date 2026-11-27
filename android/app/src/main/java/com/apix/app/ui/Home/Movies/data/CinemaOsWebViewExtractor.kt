@@ -61,7 +61,7 @@ object CinemaOsWebViewExtractor {
     private const val MANIFEST_QUIET_MS = 2_500L
     private const val FALLBACK_SCAN_MS = 25_000L
     private const val MAX_SCAN_MS = 100_000L
-    private const val POST_PLAY_CAPTURE_MS = 3_000L
+    private const val POST_PLAY_CAPTURE_MS = 8_000L
     private const val POLL_MS = 500L
 
     data class Subtitle(
@@ -116,14 +116,14 @@ object CinemaOsWebViewExtractor {
                 isSubtitleUrl(uri, path) -> {
                     addSubtitle(url, headers, "", "")
                 }
-                isDashManifest(path) -> {
+                isDashManifest(uri, path) -> {
                     media.putIfAbsent(
                         url,
                         MediaCandidate(url, MediaKind.DASH, headers, now),
                     )
                     lastManifestAt.set(now)
                 }
-                isHlsManifest(path) -> {
+                isHlsManifest(uri, path) -> {
                     media.putIfAbsent(
                         url,
                         MediaCandidate(url, MediaKind.HLS, headers, now),
@@ -275,7 +275,6 @@ object CinemaOsWebViewExtractor {
 
                         val now = SystemClock.elapsedRealtime()
                         val elapsed = now - scanStart
-                        val hasMedia = state.media.isNotEmpty()
                         val lastScan = state.lastScanRequestAt.get()
                         val lastManifest = state.lastManifestAt.get()
                         val scanObserved = state.scanRequestCount.get() > 0
@@ -287,7 +286,10 @@ object CinemaOsWebViewExtractor {
                         val fallbackReady = !scanObserved && elapsed >= FALLBACK_SCAN_MS &&
                             manifestQuiet
 
-                        if (!scanCompleted && hasMedia && manifestQuiet && (scanQuiet || fallbackReady)) {
+                        // Do not require a manifest before pressing Play. CinemaOS may return
+                        // source URLs from its scan first and request the selected manifest only
+                        // after the player receives its central Play interaction.
+                        if (!scanCompleted && manifestQuiet && (scanQuiet || fallbackReady)) {
                             scanCompleted = true
                             playRequestedAt = now
                             onProgress("CinemaOS: اكتمل فحص السيرفرات، تشغيل صامت والتقاط الروابط...")
@@ -305,8 +307,8 @@ object CinemaOsWebViewExtractor {
                         if (elapsed >= MAX_SCAN_MS) break
                     }
 
-                    if (!scanCompleted && state.media.isNotEmpty()) {
-                        onProgress("CinemaOS: انتهت مهلة الفحص، تشغيل صامت وحفظ المصادر التي ظهرت...")
+                    if (!scanCompleted) {
+                        onProgress("CinemaOS: انتهت مهلة الفحص، محاولة التشغيل الصامت والتقاط الروابط...")
                         runSilentPlay(webView)
                         delay(POST_PLAY_CAPTURE_MS)
                         evaluateSnapshot(webView)?.let(state::addPerformanceSnapshot)
@@ -324,7 +326,11 @@ object CinemaOsWebViewExtractor {
 
         val mediaCandidates = captured.media.values
             .filterNot { captured.failedUrls.contains(it.url) }
-            .sortedBy { it.firstSeenAt }
+            // The direct DASH manifest is the preferred first server; HLS mirrors follow.
+            .sortedWith(
+                compareBy<MediaCandidate> { if (it.kind == MediaKind.DASH) 0 else 1 }
+                    .thenBy { it.firstSeenAt }
+            )
             .distinctBy { canonicalManifestKey(it.url) }
 
         val subtitleCandidates = captured.subtitles.values
@@ -344,7 +350,15 @@ object CinemaOsWebViewExtractor {
 
         mediaCandidates.forEachIndexed { index, candidate ->
             val serverName = "مصدر سيرفري ${index + 1}"
-            val headers = playbackHeaders(candidate.headers, captured.defaultUserAgent.get())
+            // CinemaOS HLS endpoints require the CinemaOS Referer and Origin.
+            // The direct MPD endpoint is public to the player and must be passed without headers.
+            val headers = when (candidate.kind) {
+                MediaKind.HLS -> hlsPlaybackHeaders(
+                    candidate.headers,
+                    captured.defaultUserAgent.get(),
+                )
+                MediaKind.DASH -> emptyMap()
+            }
             val linkType = when (candidate.kind) {
                 MediaKind.HLS -> ExtractorLinkType.M3U8
                 MediaKind.DASH -> ExtractorLinkType.DASH
@@ -359,7 +373,7 @@ object CinemaOsWebViewExtractor {
                 ) {
                     sourceId = "cinemaos_server_${index + 1}"
                     quality = guessQuality(candidate.url)
-                    referer = headers["Referer"] ?: "$ORIGIN/"
+                    referer = headers["Referer"].orEmpty()
                     this.headers = headers
                 }
             )
@@ -551,19 +565,31 @@ object CinemaOsWebViewExtractor {
         )
     }
 
-    private fun isDashManifest(path: String): Boolean {
+    private fun isDashManifest(uri: Uri, path: String): Boolean {
         if (isImageOrStaticExtension(path)) return false
         val clean = path.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
-        return clean.endsWith(".mpd") || clean.contains("/manifest.mpd")
+        val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+        return clean.endsWith(".mpd") ||
+            clean.contains("/manifest.mpd") ||
+            // CinemaOS's Holly DASH proxy can serve a DASH document from /p/{token}
+            // without an .mpd suffix. The HAR showed this endpoint as application/dash+xml.
+            (host.contains("mpddash") && clean.startsWith("/p/"))
     }
 
-    private fun isHlsManifest(path: String): Boolean {
-        if (isImageOrStaticExtension(path)) return false
+    private fun isHlsManifest(uri: Uri, path: String): Boolean {
         val clean = path.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+        val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+
+        // Some CinemaOS HLS mirrors disguise a playlist URL with a .m3u8.png suffix.
+        if (clean.endsWith(".m3u8.png")) return true
+        if (isImageOrStaticExtension(clean)) return false
+
         return clean.endsWith(".m3u8") ||
             clean.contains("/m3u8-proxy") ||
             clean.contains("/playlist/") ||
-            clean.endsWith("/api/hlsproxy")
+            clean.endsWith("/api/hlsproxy") ||
+            // Holly's HLS proxy uses /p/{encoded-referrer}/{base64-playlist} without an extension.
+            (host == "holly.cinemaos.in" && clean.startsWith("/p/"))
     }
 
     private fun isSubtitleUrl(uri: Uri, path: String): Boolean {
@@ -621,6 +647,17 @@ object CinemaOsWebViewExtractor {
             }
         }
         return result
+    }
+
+    private fun hlsPlaybackHeaders(
+        source: Map<String, String>,
+        userAgent: String = "",
+    ): Map<String, String> {
+        val headers = LinkedHashMap(normalizeHeaders(source))
+        headers["Origin"] = ORIGIN
+        headers["Referer"] = ORIGIN
+        headers.putIfAbsent("User-Agent", userAgent.ifBlank { defaultUserAgent() })
+        return headers
     }
 
     private fun playbackHeaders(
@@ -754,8 +791,16 @@ object CinemaOsWebViewExtractor {
             var lastScrapeEnd = 0;
             resources.forEach(function (r) {
               var u = r.name || '';
+              var parsedUrl = null;
+              try { parsedUrl = new URL(u); } catch (_) {}
+              var host = parsedUrl ? parsedUrl.hostname.toLowerCase() : '';
+              var path = parsedUrl ? parsedUrl.pathname.toLowerCase() : '';
+              var hollyDashProxy = host.indexOf('mpddash') >= 0 && path.indexOf('/p/') === 0;
+              var hollyHlsProxy = host === 'holly.cinemaos.in' && path.indexOf('/p/') === 0;
               if (/\.m3u8(?:$|[?#.])/i.test(u) || /\.mpd(?:$|[?#])/i.test(u) ||
+                  /\.m3u8\.png(?:$|[?#])/i.test(u) ||
                   /m3u8-proxy|\/api\/hlsproxy/i.test(u) ||
+                  hollyDashProxy || hollyHlsProxy ||
                   /\.(srt|vtt|ass|ssa|ttml|dfxp)(?:$|[?#])/i.test(u) ||
                   /\/subtitle\/|\/subtitles\/|\/caption\//i.test(u)) {
                 urls.push(u);
