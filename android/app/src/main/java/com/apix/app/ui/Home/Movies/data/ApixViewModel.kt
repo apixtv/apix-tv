@@ -256,8 +256,12 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         onLink: (com.apix.app.ui.Home.Movies.data.ExtractorLink) -> Unit,
         onSub: (com.apix.app.ui.Home.Movies.data.SubtitleData) -> Unit,
         onProgress: (String) -> Unit = {},
+        cinemaOsActivity: Activity? = null,
     ) = withContext(Dispatchers.IO) {
-        repo.resolvePlaybackStreaming(item, season, episode, onLink, onSub, onProgress)
+        repo.resolvePlaybackStreaming(
+            item, season, episode, onLink, onSub, onProgress,
+            cinemaOsActivity = cinemaOsActivity,
+        )
     }
 
     fun toggleFavorite(id: String) {
