@@ -610,6 +610,7 @@ class ApixRepository(private val context: Context) {
         item: ApixItem, season: Int? = null, episode: Int? = null,
         onLink: (ExtractorLink) -> Unit, onSub: (SubtitleData) -> Unit,
         onProgress: (String) -> Unit = {},
+        cinemaOsActivity: Activity? = null,
     ) = kotlinx.coroutines.coroutineScope {
         val tmdb = item.tmdbId.takeIf { it > 0 } ?: item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
         val seenSubtitles = Collections.synchronizedSet(mutableSetOf<String>())
@@ -691,7 +692,7 @@ class ApixRepository(private val context: Context) {
         if (isMovie && tmdb > 0) launch {
             try {
                 CinemaOsWebViewExtractor.resolve(
-                    context = context,
+                    context = cinemaOsActivity ?: context,
                     item = item.copy(tmdbId = tmdb),
                     season = null,
                     episode = null,
