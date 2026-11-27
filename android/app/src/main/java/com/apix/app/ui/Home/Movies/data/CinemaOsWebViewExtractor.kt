@@ -65,7 +65,7 @@ object CinemaOsWebViewExtractor {
     private const val MAX_SCAN_MS = 150_000L
     private const val POST_PLAY_CAPTURE_MS = 18_000L
     private const val POLL_MS = 500L
-    private val HTTP_URL_PATTERN = Regex("""https?://[^\\s\"'<>]+""", RegexOption.IGNORE_CASE)
+    private val HTTP_URL_PATTERN = Regex("""https?://[^\s"'<>]+""", RegexOption.IGNORE_CASE)
 
     data class Subtitle(
         val name: String,
@@ -305,7 +305,7 @@ object CinemaOsWebViewExtractor {
                     var playRequestedAt = 0L
                     var lastRelevantActivityAt = 0L
 
-                    while (SystemClock.elapsedRealtime() - scanStart < MAX_SCAN_MS) {
+                    while (true) {
                         delay(POLL_MS)
                         webView.evaluateJavascript(CAPTURE_RESPONSE_SCRIPT, null)
                         webView.evaluateJavascript(MUTE_SCRIPT, null)
@@ -360,7 +360,7 @@ object CinemaOsWebViewExtractor {
 
                         // In an unusually slow page, stop waiting at the hard limit but keep
                         // every good URL already observed.
-                        if (elapsed >= MAX_SCAN_MS) break
+                        if (!scanCompleted && elapsed >= MAX_SCAN_MS) break
                     }
 
                     if (!scanCompleted) {
@@ -830,7 +830,9 @@ object CinemaOsWebViewExtractor {
                 if (!url || !body || String(url).indexOf('/api/relay/scrape') < 0) return;
                 var bridge = window.APiXCinemaCapture;
                 if (bridge && typeof bridge.onResponse === 'function') {
-                  bridge.onResponse(String(url), String(body).slice(0, 1800000));
+                  var absoluteUrl = String(url);
+                  try { absoluteUrl = new URL(absoluteUrl, window.location.href).href; } catch (_) {}
+                  bridge.onResponse(absoluteUrl, String(body).slice(0, 1800000));
                 }
               } catch (_) {}
             }
