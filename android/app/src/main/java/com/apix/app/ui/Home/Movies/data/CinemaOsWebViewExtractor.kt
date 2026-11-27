@@ -759,21 +759,55 @@ object CinemaOsWebViewExtractor {
               } catch (_) {}
             });
 
-            // Fallback for a custom CinemaOS play button located at the screen center.
-            // Do not click arbitrary ad links or unrelated elements.
-            if (videos.length === 0) {
+            // CinemaOS may already have a video element while still waiting for its
+            // central Play control. If playback is paused, inspect and click only a
+            // player-like control at the screen center; never click arbitrary links/ads.
+            var needsPlayerTap = videos.length === 0 || videos.some(function (v) { return v.paused; });
+            if (needsPlayerTap) {
               var x = Math.floor(window.innerWidth / 2);
               var y = Math.floor(window.innerHeight / 2);
               var el = document.elementFromPoint(x, y);
-              var button = el && el.closest ? el.closest('button,[role="button"]') : null;
+              var button = el && el.closest
+                ? el.closest('button,[role="button"],[class*="play"]')
+                : null;
+
+              if (!button) {
+                var controls = document.querySelectorAll(
+                  'button[aria-label*="play" i],[role="button"][aria-label*="play" i],' +
+                  '.vjs-big-play-button,.plyr__control--overlaid,[class*="play-button"],' +
+                  '[class*="playButton"],[class*="big-play"]'
+                );
+                var bestDistance = Number.POSITIVE_INFINITY;
+                controls.forEach(function (candidate) {
+                  var r = candidate.getBoundingClientRect();
+                  if (r.width <= 0 || r.height <= 0) return;
+                  var cx = r.left + r.width / 2;
+                  var cy = r.top + r.height / 2;
+                  var distance = Math.abs(cx - x) + Math.abs(cy - y);
+                  if (distance < bestDistance) {
+                    bestDistance = distance;
+                    button = candidate;
+                  }
+                });
+              }
+
               if (button) {
                 var hint = ((button.getAttribute('aria-label') || '') + ' ' +
                   (button.getAttribute('title') || '') + ' ' +
                   (button.innerText || '') + ' ' +
                   (button.className || '')).toLowerCase();
-                if (hint.indexOf('play') >= 0 || hint.indexOf('تشغيل') >= 0) {
-                  button.click();
-                  result.clicked = true;
+                var rect = button.getBoundingClientRect();
+                var nearCenter = Math.abs((rect.left + rect.width / 2) - x) <= window.innerWidth * 0.30 &&
+                  Math.abs((rect.top + rect.height / 2) - y) <= window.innerHeight * 0.30;
+                var isPlayControl = hint.indexOf('play') >= 0 ||
+                  hint.indexOf('تشغيل') >= 0 || hint.indexOf('استئناف') >= 0;
+                if (nearCenter && isPlayControl) {
+                  try {
+                    button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
+                    button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
+                    button.click();
+                    result.clicked = true;
+                  } catch (_) {}
                 }
               }
             }
