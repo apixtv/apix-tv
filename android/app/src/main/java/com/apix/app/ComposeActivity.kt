@@ -1,5 +1,8 @@
 package com.apix.app
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.content.Intent
 import android.net.Uri
@@ -83,6 +86,15 @@ private fun tryLaunchIntent(context: android.content.Context, channel: Channel):
     }
 }
 
+private fun Context.findActivityForNavigation(): Activity? {
+    var current: Context = this
+    while (true) {
+        if (current is Activity) return current
+        if (current !is ContextWrapper) return null
+        current = current.baseContext
+    }
+}
+
 class ComposeActivity : ComponentActivity() {
     private val incomingStream = mutableStateOf<String?>(null)
     override fun onResume() {
@@ -103,6 +115,27 @@ class ComposeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.apix.app.util.DisplayRefreshRateHelper.resetToSystemDefault(this)
 
+        val externalPlayback = intent.getBooleanExtra("externalPlayback", false)
+        val externalUrl = if (externalPlayback && Intent.ACTION_VIEW == intent.action) {
+            intent.dataString?.takeIf { raw ->
+                val uri = Uri.parse(raw)
+                val scheme = uri.scheme?.lowercase()
+                (scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()
+            }
+        } else null
+        val initialExternalStreamConfig = intent.getStringExtra("streamConfig")
+            ?: externalUrl?.let { rawUrl ->
+                val title = intent.getStringExtra(Intent.EXTRA_TITLE)?.takeIf { it.isNotBlank() }
+                    ?: Uri.parse(rawUrl).lastPathSegment?.takeIf { it.isNotBlank() }
+                    ?: "بث خارجي"
+                val stream = StreamConfig().apply {
+                    url = rawUrl
+                    this.title = title
+                    actionType = "native"
+                }
+                com.google.gson.Gson().toJson(stream)
+            }
+
         if (intent.getBooleanExtra("moviePlayback", false)) {
             WindowCompat.setDecorFitsSystemWindows(window, false)
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -114,7 +147,7 @@ class ComposeActivity : ComponentActivity() {
             setContent { APiXTheme { com.apix.app.ui.Home.Movies.player.MoviePlaybackScreen(initialJson = incomingStream.value ?: intent.getStringExtra("streamConfig")) { finish() } } }
             return
         }
-        if (!intent.getBooleanExtra("moviePlayback", false)) {
+        if (!intent.getBooleanExtra("moviePlayback", false) && !externalPlayback) {
             val isAuthorized = GateActivity.isBypassed(this) || com.apix.app.iptv.IptvAccount.isActive(this)
             if (!isAuthorized) {
                 com.apix.app.security.Enforcement.wipeChannelCache(this)
@@ -156,7 +189,8 @@ class ComposeActivity : ComponentActivity() {
                     isDarkMode = isDarkMode,
                     onToggleDarkMode = { isDarkMode = it },
                     onPlayerStateChanged = { isInPlayer = it },
-                    initialStreamConfigJson = incomingStream.value ?: intent.getStringExtra("streamConfig")
+                    initialStreamConfigJson = incomingStream.value ?: initialExternalStreamConfig,
+                    initialExternalPlayback = externalPlayback,
                 )
             }
         }
@@ -188,11 +222,12 @@ fun AppNavigation(
     isDarkMode: Boolean,
     onToggleDarkMode: (Boolean) -> Unit,
     onPlayerStateChanged: (Boolean) -> Unit,
-    initialStreamConfigJson: String? = null
+    initialStreamConfigJson: String? = null,
+    initialExternalPlayback: Boolean = false,
 ) {
     val viewModel: MainViewModel = viewModel()
     val context = LocalContext.current
-    val activity = context as? android.app.Activity
+    val activity = context.findActivityForNavigation()
     val uiState by viewModel.uiState.collectAsState()
     val sideMenus by viewModel.sideMenus.collectAsState()
 
@@ -345,7 +380,7 @@ fun AppNavigation(
         }
     }
 
-    LaunchedEffect(initialStreamConfigJson) {
+    LaunchedEffect(initialStreamConfigJson, initialExternalPlayback) {
         if (!initialStreamConfigJson.isNullOrEmpty()) {
             runCatching {
                 val stream = com.google.gson.Gson().fromJson(initialStreamConfigJson, com.apix.app.StreamConfig::class.java)
@@ -378,9 +413,9 @@ fun AppNavigation(
                     }
                 )
                 currentScreen = when {
-                    stream.isHybridAction() -> Screen.HybridPlayer(config)
-                    stream.isWebViewAction() -> Screen.WebViewPlayer(config.url, config.title, config.webViewOrientation)
-                    else -> Screen.Player(config)
+                    stream.isHybridAction() -> Screen.HybridPlayer(config, isExternal = initialExternalPlayback)
+                    stream.isWebViewAction() -> Screen.WebViewPlayer(config.url, config.title, config.webViewOrientation, isExternal = initialExternalPlayback)
+                    else -> Screen.Player(config, isExternal = initialExternalPlayback)
                 }
             }
         }
@@ -388,7 +423,7 @@ fun AppNavigation(
 
     var externalHandled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (externalHandled) return@LaunchedEffect
+        if (externalHandled || initialExternalPlayback) return@LaunchedEffect
         val payload = com.apix.app.util.DataProcessor.extract(activity?.intent) ?: return@LaunchedEffect
         externalHandled = true
 
@@ -601,7 +636,7 @@ fun AppNavigation(
 
     fun goBack(): Boolean {
         if (isCurrentExternal() && navigationStack.isEmpty()) {
-            activity?.finishAffinity()
+            activity?.finish()
             return true
         }
         if (navigationStack.isNotEmpty()) {
