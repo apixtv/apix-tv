@@ -689,13 +689,14 @@ class ApixRepository(private val context: Context) {
             catch (e: Exception) { Log.w(TAG, "VixSrc resolution failed", e) }
         }
         val isMovie = item.kind == ApixKind.MOVIE && season == null && episode == null
-        if (isMovie && tmdb > 0) launch {
+        val isEpisode = season != null && episode != null
+        if ((isMovie || isEpisode) && tmdb > 0) launch {
             try {
                 CinemaOsWebViewExtractor.resolve(
                     context = cinemaOsActivity ?: context,
                     item = item.copy(tmdbId = tmdb),
-                    season = null,
-                    episode = null,
+                    season = season,
+                    episode = episode,
                     onLink = emit,
                     onProgress = onProgress,
                     onSubtitle = { sub ->
