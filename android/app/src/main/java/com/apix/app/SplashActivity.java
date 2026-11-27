@@ -416,7 +416,7 @@ public class SplashActivity extends AppCompatActivity {
                 if (externalHttpPlayback) {
                     intent.setAction(Intent.ACTION_VIEW);
                     intent.setData(externalUri);
-                    intent.putExtra("externalPlayback", true);
+                    ExternalPlaybackAccess.grant();
                     String externalTitle = getIntent().getStringExtra(Intent.EXTRA_TITLE);
                     if (externalTitle != null) intent.putExtra(Intent.EXTRA_TITLE, externalTitle);
                 }
