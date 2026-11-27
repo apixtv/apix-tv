@@ -115,7 +115,7 @@ class ComposeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.apix.app.util.DisplayRefreshRateHelper.resetToSystemDefault(this)
 
-        val externalPlayback = intent.getBooleanExtra("externalPlayback", false)
+        val externalPlayback = ExternalPlaybackAccess.consume()
         val externalUrl = if (externalPlayback && Intent.ACTION_VIEW == intent.action) {
             intent.dataString?.takeIf { raw ->
                 val uri = Uri.parse(raw)
