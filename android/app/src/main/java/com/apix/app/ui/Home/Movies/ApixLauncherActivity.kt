@@ -52,6 +52,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private fun android.content.Context.findApixLauncherActivity(): ApixLauncherActivity? {
+    var current: android.content.Context = this
+    while (true) {
+        if (current is ApixLauncherActivity) return current
+        if (current !is android.content.ContextWrapper) return null
+        current = current.baseContext
+    }
+}
+
 private const val PRIMARY_SOURCE_LABEL = "يتم جلب السيرفرات من المصدر الأساسي…"
 
 sealed class ApixRoute {
@@ -102,7 +111,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val useSideNav = isTelevision || isLandscape
     val isTv = isTelevision
-    val activity = context as? ApixLauncherActivity
+    val activity = context.findApixLauncherActivity()
     val saveableStateHolder = rememberSaveableStateHolder()
 
     var routeStack by rememberSaveable(initialRoute) { mutableStateOf(listOf(initialRoute)) }
@@ -253,6 +262,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                     onProgress = { _ -> requestScope.launch(Dispatchers.Main) {
                         if (generation == requestGeneration && resolving) resolveLabel = PRIMARY_SOURCE_LABEL
                     } },
+                    cinemaOsActivity = activity,
                 )
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
