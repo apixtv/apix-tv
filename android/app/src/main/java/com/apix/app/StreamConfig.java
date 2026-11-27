@@ -175,6 +175,8 @@ public class StreamConfig {
         public String mimeType;
         @SerializedName("headers")
         public Map<String, String> headers;
+        @SerializedName("source")
+        public String source;
     }
     
     public static class AudioSource {
@@ -196,6 +198,8 @@ public class StreamConfig {
         public String method;
         @SerializedName("headers")
         public Map<String, String> headers;
+        @SerializedName("source")
+        public String source;
     }
 
     public static class LogoOverlay {

@@ -302,6 +302,7 @@ object ApixUnifiedPlayback {
                 o.put("url", s.url)
                 s.languageCode?.let { o.put("language", it) }
                 o.put("mimeType", subtitleMime(s))
+                o.put("source", s.source)
                 if (s.headers.isNotEmpty()) o.put("headers", headersJson(s.headers))
                 arr.put(o)
             }

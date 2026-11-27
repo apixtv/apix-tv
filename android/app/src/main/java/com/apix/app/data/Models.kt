@@ -216,7 +216,8 @@ data class SubtitleTrack(
     var language: String = "ar",
     var label: String = "",
     var mimeType: String = "",
-    var headers: Map<String, String> = emptyMap()
+    var headers: Map<String, String> = emptyMap(),
+    var source: String = ""
 )
 
 data class PlayerHeaders(

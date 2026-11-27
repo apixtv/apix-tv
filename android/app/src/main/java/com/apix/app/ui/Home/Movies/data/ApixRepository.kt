@@ -675,7 +675,15 @@ class ApixRepository(private val context: Context) {
                         emit(newExtractorLink("سيرفر الأساسي 2", "Auto", link.url, link.type) {
                             quality = 0; referer = link.referer; headers = link.headers
                         })
-                    }, { /* server subtitles ignored: only the independent subtitle engine feeds the player */ })
+                    }, { sub ->
+                        val lang = sub.languageCode?.lowercase(java.util.Locale.ROOT) ?: ""
+                        if (lang in setOf("ar", "en")) {
+                            val s = sub.copy(source = "internal")
+                            if (seenSubtitles.add("${s.languageCode}|${s.url}")) {
+                                onSub(s)
+                            }
+                        }
+                    })
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "VixSrc resolution failed", e) }
         }
@@ -697,7 +705,15 @@ class ApixRepository(private val context: Context) {
                             emit(newExtractorLink("سيرفر الأساسي 2", "Auto", link.url, link.type) {
                                 quality = 0; referer = link.referer; headers = link.headers
                             })
-                        }, {})
+                        }, { sub ->
+                            val lang = sub.languageCode?.lowercase(java.util.Locale.ROOT) ?: ""
+                            if (lang in setOf("ar", "en")) {
+                                val s = sub.copy(source = "internal")
+                                if (seenSubtitles.add("${s.languageCode}|${s.url}")) {
+                                    onSub(s)
+                                }
+                            }
+                        })
                 } catch (_: Exception) {}
             }
         }

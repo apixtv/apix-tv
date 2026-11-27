@@ -565,7 +565,7 @@ fun PlayerScreen(
                         "en", "eng" -> "انكليزي"
                         else -> "ترجمة إضافية"
                     }
-                    list.add(com.apix.app.data.SubtitleTrack(url = "embedded:$groupIndex:$i", language = lang, label = label))
+                    list.add(com.apix.app.data.SubtitleTrack(url = "embedded:$groupIndex:$i", language = lang, label = label, source = "embedded"))
                 }
             }
         }

@@ -133,7 +133,7 @@ object SubtitleProviderEngine {
                                     maxPerLanguage = maxPerLanguage,
                                 )
                             }.getOrDefault(emptyList())
-                            items.addAll(stremioItems)
+                            items.addAll(stremioItems.map { it.copy(source = "internal") })
                         }
                         items
                     } catch (cancelled: CancellationException) {
@@ -148,7 +148,7 @@ object SubtitleProviderEngine {
                 null
             }
 
-            val workerDeferred = if (settings.worker.enabled && hasImdb) {
+            val workerDeferred = if (settings.worker.enabled && normalizedImdb.isNotBlank()) {
                 async(Dispatchers.IO) {
                     val urls = settings.worker.urls
                         .orEmpty()
@@ -184,9 +184,7 @@ object SubtitleProviderEngine {
                     items
                 }
             } else {
-                if (settings.worker.enabled && !hasImdb) {
-                    Log.w(TAG, "worker engine enabled but content lacks a valid IMDb id (tt...)")
-                }
+                // Worker runs with either IMDb id (tt...) or TMDB/numeric id
                 null
             }
 
@@ -266,7 +264,13 @@ object SubtitleProviderEngine {
         val existingPath = base.encodedPath.trimEnd('/')
         builder.encodedPath("$existingPath/$WORKER_PATH")
             .addQueryParameter("imdbId", imdbId)
-            .addQueryParameter("type", if (isMovie) "movie" else "series")
+            .addQueryParameter("id", imdbId)
+        if (imdbId.startsWith("tt")) {
+            builder.addQueryParameter("imdb", imdbId)
+        } else {
+            builder.addQueryParameter("tmdbId", imdbId)
+        }
+        builder.addQueryParameter("type", if (isMovie) "movie" else "series")
             .addQueryParameter("languages", languages.joinToString(","))
             .addQueryParameter("maxPerLanguage", maxPerLanguage.toString())
         if (!isMovie && season != null && episode != null) {
@@ -320,14 +324,18 @@ object SubtitleProviderEngine {
             "en" -> "انكليزي"
             else -> row.optString("displayLanguage").ifBlank { language }
         }
+        val translator = row.optString("translator")
+            .ifBlank { row.optString("release") }
+            .ifBlank { row.optString("name") }
         return SubtitleData(
             originalName = languageName,
-            nameSuffix = "",
+            nameSuffix = translator,
             url = url,
             origin = SubtitleOrigin.URL,
             mimeType = mimeType(format),
             headers = headers,
             languageCode = language,
+            source = "external",
         )
     }
 

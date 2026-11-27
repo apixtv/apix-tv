@@ -62,4 +62,5 @@ data class SubtitleData(
     val mimeType: String = "text/vtt",
     val headers: Map<String, String> = emptyMap(),
     val languageCode: String? = null,
+    val source: String = "internal",
 )

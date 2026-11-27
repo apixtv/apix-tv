@@ -229,6 +229,7 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
                         label = row.optString("name", "ترجمة"),
                         mimeType = row.optString("mimeType"),
                         headers = headers(row.optJSONObject("headers")),
+                        source = row.optString("source", "internal"),
                     )
                 }
             }
@@ -264,7 +265,14 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
         tracks?.optJSONObject(i)?.let {
             val u = it.optString("url")
             if (u.isBlank()) null
-            else SubtitleTrack(u, it.optString("language", "und"), it.optString("name"), it.optString("mimeType"), headers(it.optJSONObject("headers")))
+            else SubtitleTrack(
+                url = u,
+                language = it.optString("language", "und"),
+                label = it.optString("name"),
+                mimeType = it.optString("mimeType"),
+                headers = headers(it.optJSONObject("headers")),
+                source = it.optString("source"),
+            )
         }
     }
     val autoSubUrl = root.optString("subtitleUrl").ifBlank {
