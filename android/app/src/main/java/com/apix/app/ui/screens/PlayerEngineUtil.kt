@@ -84,7 +84,7 @@ fun mergeFallbackConfig(base: PlayerConfig, fb: FallbackServer): PlayerConfig {
         // Independent captions remain content-scoped across all video source switches.
         subtitleUrl = base.subtitleUrl,
         audioSources = fb.audioSources ?: if (isolated) null else base.audioSources,
-        subtitles = base.subtitles,
+        subtitles = (base.subtitles.orEmpty() + fb.subtitleTracks.orEmpty()).distinctBy { it.url }.ifEmpty { null },
         forcedAspectRatio = fb.forcedAspectRatio ?: if (isolated) null else base.forcedAspectRatio,
         lockAspectRatio = fb.lockAspectRatio ?: if (isolated) false else base.lockAspectRatio,
         webViewOrientation = fb.webViewOrientation ?: if (isolated) null else base.webViewOrientation

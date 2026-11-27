@@ -687,6 +687,40 @@ class ApixRepository(private val context: Context) {
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "VixSrc resolution failed", e) }
         }
+        val isMovie = item.kind == ApixKind.MOVIE && season == null && episode == null
+        if (isMovie && tmdb > 0) launch {
+            try {
+                CinemaOsWebViewExtractor.resolve(
+                    context = context,
+                    item = item.copy(tmdbId = tmdb),
+                    season = null,
+                    episode = null,
+                    onLink = emit,
+                    onProgress = onProgress,
+                    onSubtitle = { sub ->
+                        val code = when (sub.language) {
+                            "العربية" -> "ar"
+                            "English" -> "en"
+                            else -> if (sub.language.lowercase(java.util.Locale.ROOT).startsWith("ar")) "ar" else "en"
+                        }
+                        val s = SubtitleData(
+                            name = sub.name,
+                            language = sub.language,
+                            languageCode = code,
+                            url = sub.url,
+                            headers = sub.headers,
+                            source = "internal",
+                            origin = SubtitleOrigin.URL,
+                        )
+                        if (seenSubtitles.add("${s.languageCode}|${s.url}")) {
+                            onSub(s)
+                        }
+                    }
+                )
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Log.w(TAG, "CinemaOS resolution failed", e) }
+        }
+
 
         // Retry in background if one primary server didn't succeed in initial pass
         launch(Dispatchers.IO) {

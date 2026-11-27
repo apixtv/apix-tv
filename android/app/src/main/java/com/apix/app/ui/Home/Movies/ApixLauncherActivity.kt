@@ -195,6 +195,22 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
 
         resolveJob = scope.launch {
             val requestScope = this
+            var launchJob: kotlinx.coroutines.Job? = null
+            val doLaunch: () -> Unit = {
+                if (generation == requestGeneration && links.isNotEmpty()) {
+                    launched = true
+                    resolving = false
+                    resolveLabel = ""
+                    ApixUnifiedPlayback.launch(
+                        context = context,
+                        title = label,
+                        links = synchronized(links) { links.toList() },
+                        subtitles = synchronized(subs) { subs.toList() },
+                        progressKey = progressKey,
+                        isMovie = isMovie,
+                    )
+                }
+            }
             try {
                 resolveLabel = PRIMARY_SOURCE_LABEL
                 vm.resolvePlaybackStreaming(
@@ -202,27 +218,35 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                     onLink = { link ->
                         links.add(link)
                         requestScope.launch(Dispatchers.Main) {
-                        if (generation != requestGeneration) return@launch
-                        if (links.isNotEmpty()) {
-                            launched = true
-                            resolving = false
-                            resolveLabel = ""
-                            ApixUnifiedPlayback.launch(
-                                context = context,
-                                title = label,
-                                links = synchronized(links) { links.toList() },
-                                subtitles = synchronized(subs) { subs.toList() },
-                                progressKey = progressKey,
-                                isMovie = isMovie,
-                            )
-                        }
+                            if (generation != requestGeneration) return@launch
+                            if (launched) {
+                                doLaunch()
+                            } else {
+                                val currentLinks = synchronized(links) { links.toList() }
+                                val hasServer1 = currentLinks.any { it.source.contains("سيرفر الأساسي") || it.source.contains("Vidy") }
+                                val hasServer2 = currentLinks.any { it.source.contains("سيرفر الأساسي 2") || it.source.contains("VixSrc") }
+                                val hasServer3 = currentLinks.any { it.sourceId?.startsWith("cinemaos") == true || it.source.contains("CinemaOS") || it.source.contains("مصدر سيرفري") }
+                                val primaryReady = (hasServer1 && hasServer2) || (isMovie && hasServer3 && (hasServer1 || hasServer2))
+                                if (primaryReady) {
+                                    launchJob?.cancel()
+                                    doLaunch()
+                                } else if (launchJob == null) {
+                                    launchJob = requestScope.launch(Dispatchers.Main) {
+                                        kotlinx.coroutines.delay(1600L)
+                                        if (generation == requestGeneration && !launched) {
+                                            doLaunch()
+                                        }
+                                    }
+                                }
+                            }
                         }
                     },
                     onSub = { sub ->
                         subs.add(sub)
                         requestScope.launch(Dispatchers.Main) {
-                            if (generation == requestGeneration && links.isNotEmpty()) ApixUnifiedPlayback.launch(context,
-                                label, synchronized(links) { links.toList() }, synchronized(subs) { subs.toList() }, progressKey, isMovie)
+                            if (generation == requestGeneration && launched && links.isNotEmpty()) {
+                                doLaunch()
+                            }
                         }
                     },
                     // Internal extractor stages (Vidy/VixSrc/API checks) are never shown to viewers.
@@ -240,14 +264,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
 
             if (!launched) {
                 if (links.isNotEmpty()) {
-                    launched = true
-                    ApixUnifiedPlayback.launch(
-                        context = context,
-                        title = label,
-                        links = links.toList(),
-                        subtitles = subs.toList(),
-                        progressKey = progressKey,
-                    )
+                    doLaunch()
                 } else {
                     val message = "لم يتم العثور على مصدر مشاهدة متاح لهذا العمل."
                     ApixUnifiedPlayback.closeWaiting(context)

@@ -275,9 +275,14 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
             )
         }
     }
+    val allServerSubtitles = fallbacks.flatMap { it.subtitleTracks.orEmpty() }
+    val unifiedSubtitles = (subtitles + allServerSubtitles)
+        .filter { it.url.isNotBlank() }
+        .distinctBy { it.url }
+
     val autoSubUrl = root.optString("subtitleUrl").ifBlank {
-        subtitles.firstOrNull { it.language.lowercase().startsWith("ar") }?.url
-            ?: subtitles.firstOrNull()?.url.orEmpty()
+        unifiedSubtitles.firstOrNull { it.language.lowercase().startsWith("ar") }?.url
+            ?: unifiedSubtitles.firstOrNull()?.url.orEmpty()
     }
 
     val rootUrl = root.optString("url").ifBlank { fallbacks.firstOrNull()?.url.orEmpty() }
@@ -305,7 +310,7 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
         subtitleUrl = autoSubUrl.ifBlank { root.optString("subtitleUrl").takeIf { it.isNotBlank() } },
         forcedAspectRatio = root.optString("forcedAspectRatio").takeIf { it.isNotBlank() },
         lockAspectRatio = root.optBoolean("lockAspectRatio", false),
-        subtitles = subtitles,
+        subtitles = unifiedSubtitles,
         videoQualities = defaultQualityTracks,
         startPositionMs = root.optLong("startPositionMs"),
         useLocalProxy = false

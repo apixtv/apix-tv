@@ -132,10 +132,16 @@ fun SubtitleDialog(
                         .focusable(interactionSource = interaction)
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Start
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Icon(
+                        imageVector = ArrowBackVector,
+                        contentDescription = "Back",
+                        tint = if (focused) Gold else Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
                     Text(
-                        text = "◀  $langName",
+                        text = langName,
                         color = if (focused) Gold else Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
@@ -403,11 +409,30 @@ private fun LanguageGroupRow(
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold
         )
-        Text(
-            text = countLabel,
-            color = if (focused) Gold else Color.Gray,
-            fontSize = 13.sp
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF222222))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = countLabel,
+                    color = if (focused) Gold else SubtitleDialogColors.subText,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Icon(
+                imageVector = ChevronLeftVector,
+                contentDescription = null,
+                tint = if (focused) Gold else SubtitleDialogColors.subText,
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 
@@ -535,10 +560,10 @@ private fun languageDisplayName(key: String): String {
 
 private fun formatTrackCount(count: Int): String {
     return when (count) {
-        1 -> "ترجمة واحدة ◀"
-        2 -> "ترجمتان ◀"
-        in 3..10 -> "$count ترجمات ◀"
-        else -> "$count ترجمة ◀"
+        1 -> "ترجمة واحدة"
+        2 -> "ترجمتان"
+        in 3..10 -> "$count ترجمات"
+        else -> "$count ترجمة"
     }
 }
 
@@ -556,4 +581,38 @@ private fun subtitleSourceSubtitle(track: SubtitleTrack): String {
         extra.isNotBlank() && !extra.equals("عربي", true) && !extra.equals("انكليزي", true) && !extra.equals("ترجمة", true) && !extra.equals("Auto", true) -> "$base - $extra"
         else -> base
     }
+}
+
+private val ChevronLeftVector: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = "ChevronLeft",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"
+            ).toNodes(),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.White)
+        )
+    }.build()
+}
+
+private val ArrowBackVector: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = "ArrowBack",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        addPath(
+            pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"
+            ).toNodes(),
+            fill = androidx.compose.ui.graphics.SolidColor(Color.White)
+        )
+    }.build()
 }
