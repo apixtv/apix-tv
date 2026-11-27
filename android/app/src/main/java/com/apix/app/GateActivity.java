@@ -115,7 +115,12 @@ public class GateActivity extends AppCompatActivity {
             android.widget.Toast.makeText(this, "أدخل رابط أو كود الدخول", android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
+        if (!isHttpMediaUrl(input)) {
+            android.widget.Toast.makeText(this, "أدخل رابط فيديو يبدأ بـ http:// أو https:// أو كود تفعيل صحيح", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
 
+        // HTTP/HTTPS URLs are media playback requests only; they do not enter code verification.
         // Build StreamConfig and pass to ComposeActivity
         StreamConfig stream = new StreamConfig();
         stream.url = input;
@@ -143,8 +148,20 @@ public class GateActivity extends AppCompatActivity {
         String json = new Gson().toJson(stream);
         Intent it = new Intent(this, ComposeActivity.class);
         it.putExtra("streamConfig", json);
+        it.putExtra("externalPlayback", true);
         startActivity(it);
-        finish();
+        // Keep GateActivity in the back stack so Back returns here to edit the URL.
+    }
+
+    private static boolean isHttpMediaUrl(String value) {
+        try {
+            Uri uri = Uri.parse(value);
+            String scheme = uri.getScheme();
+            return !TextUtils.isEmpty(uri.getHost())
+                    && ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private void verifyBypassCode(String rawCode) {
