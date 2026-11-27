@@ -148,7 +148,7 @@ public class GateActivity extends AppCompatActivity {
         String json = new Gson().toJson(stream);
         Intent it = new Intent(this, ComposeActivity.class);
         it.putExtra("streamConfig", json);
-        it.putExtra("externalPlayback", true);
+        ExternalPlaybackAccess.grant();
         startActivity(it);
         // Keep GateActivity in the back stack so Back returns here to edit the URL.
     }
