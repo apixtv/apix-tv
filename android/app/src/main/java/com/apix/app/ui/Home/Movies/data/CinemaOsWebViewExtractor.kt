@@ -8,10 +8,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -60,9 +62,10 @@ object CinemaOsWebViewExtractor {
     private const val SCAN_QUIET_MS = 10_000L
     private const val MANIFEST_QUIET_MS = 2_500L
     private const val FALLBACK_SCAN_MS = 25_000L
-    private const val MAX_SCAN_MS = 100_000L
-    private const val POST_PLAY_CAPTURE_MS = 8_000L
+    private const val MAX_SCAN_MS = 150_000L
+    private const val POST_PLAY_CAPTURE_MS = 18_000L
     private const val POLL_MS = 500L
+    private val HTTP_URL_PATTERN = Regex("""https?://[^\\s\"'<>]+""", RegexOption.IGNORE_CASE)
 
     data class Subtitle(
         val name: String,
@@ -133,6 +136,28 @@ object CinemaOsWebViewExtractor {
             }
         }
 
+        fun observeScrapeResponse(requestUrl: String, responseBody: String) {
+            val requestUri = runCatching { Uri.parse(requestUrl) }.getOrNull() ?: return
+            val host = requestUri.host.orEmpty().lowercase(Locale.ROOT)
+            if (host != "cinemaos.tech" && host != "www.cinemaos.tech") return
+            if (!requestUri.path.orEmpty().endsWith("/api/relay/scrape", ignoreCase = true)) return
+            if (responseBody.isBlank() || responseBody.length > 2_000_000) return
+
+            // The page's scrape endpoint can return source URLs as JSON data without
+            // requesting each manifest yet. Normalize JSON-escaped slashes and inspect
+            // only URLs that the existing HLS/DASH/subtitle classifiers recognize.
+            val normalized = responseBody
+                .replace("\\/", "/")
+                .replace("&amp;", "&", ignoreCase = true)
+            val urls = HTTP_URL_PATTERN.findAll(normalized)
+                .map { it.value.trimEnd(',', ';', ')', ']', '}', '.') }
+                .filter { it.isNotBlank() }
+                .toSet()
+
+            urls.forEach { observeRequest(it, emptyMap()) }
+            Log.i(TAG, "CinemaOS scrape response parsed: urls=${urls.size}, media=${media.size}, subtitles=${subtitles.size}")
+        }
+
         fun addSubtitle(url: String, rawHeaders: Map<String, String>, lang: String, label: String) {
             if (!isHttpUrl(url)) return
             val old = subtitles[url]
@@ -196,6 +221,14 @@ object CinemaOsWebViewExtractor {
         }
     }
 
+    private class ScrapeResponseBridge(private val state: CaptureState) {
+        @JavascriptInterface
+        fun onResponse(url: String?, body: String?) {
+            if (url.isNullOrBlank() || body.isNullOrBlank()) return
+            state.observeScrapeResponse(url, body)
+        }
+    }
+
     /**
      * Entry point follows the resolve(..., onLink, onProgress) convention used by APiX.
      *
@@ -211,7 +244,7 @@ object CinemaOsWebViewExtractor {
         onProgress: (String) -> Unit = {},
         onSubtitle: (Subtitle) -> Unit = {},
     ) {
-        // CinemaOS movie player uses the TMDB movie ID in /player/{id}.
+        // CinemaOS uses /player/{id} for movies and /player/{id}/{season}/{episode} for episodes.
         val mediaId = resolveTmdbId(item)
         require(mediaId > 0) { "CinemaOS: TMDB ID غير متوفر" }
 
@@ -221,7 +254,11 @@ object CinemaOsWebViewExtractor {
             "CinemaOS: Activity غير متاحة"
         }
 
-        val playerUrl = "$ORIGIN$PLAYER_PATH$mediaId"
+        val playerUrl = if (season != null && episode != null) {
+            "$ORIGIN$PLAYER_PATH$mediaId/$season/$episode"
+        } else {
+            "$ORIGIN$PLAYER_PATH$mediaId"
+        }
         val state = CaptureState()
 
         onProgress("CinemaOS: فتح المشغّل...")
@@ -241,6 +278,7 @@ object CinemaOsWebViewExtractor {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }
                 val webView = WebView(activity)
+                webView.addJavascriptInterface(ScrapeResponseBridge(state), "APiXCinemaCapture")
                 holder.addView(
                     webView,
                     FrameLayout.LayoutParams(
@@ -265,9 +303,11 @@ object CinemaOsWebViewExtractor {
                     val scanStart = SystemClock.elapsedRealtime()
                     var scanCompleted = false
                     var playRequestedAt = 0L
+                    var lastRelevantActivityAt = 0L
 
                     while (SystemClock.elapsedRealtime() - scanStart < MAX_SCAN_MS) {
                         delay(POLL_MS)
+                        webView.evaluateJavascript(CAPTURE_RESPONSE_SCRIPT, null)
                         webView.evaluateJavascript(MUTE_SCRIPT, null)
 
                         val snapshot = evaluateSnapshot(webView)
@@ -291,15 +331,31 @@ object CinemaOsWebViewExtractor {
                         // after the player receives its central Play interaction.
                         if (!scanCompleted && manifestQuiet && (scanQuiet || fallbackReady)) {
                             scanCompleted = true
-                            playRequestedAt = now
-                            onProgress("CinemaOS: اكتمل فحص السيرفرات، تشغيل صامت والتقاط الروابط...")
+                            onProgress("CinemaOS: اكتمل الفحص الأولي، تفعيل المشغّل والتقاط الروابط...")
+                            tapPlayerCenter(webView)
+                            delay(120L)
                             runSilentPlay(webView)
+                            playRequestedAt = SystemClock.elapsedRealtime()
+                            lastRelevantActivityAt = maxOf(
+                                state.lastScanRequestAt.get(),
+                                state.lastManifestAt.get(),
+                            )
                         }
 
-                        if (scanCompleted && now - playRequestedAt >= POST_PLAY_CAPTURE_MS) {
-                            // One final snapshot catches track URLs and manifests added by play().
-                            evaluateSnapshot(webView)?.let(state::addPerformanceSnapshot)
-                            break
+                        if (scanCompleted) {
+                            val latestRelevantActivity = maxOf(
+                                state.lastScanRequestAt.get(),
+                                state.lastManifestAt.get(),
+                            )
+                            if (latestRelevantActivity > lastRelevantActivityAt) {
+                                lastRelevantActivityAt = latestRelevantActivity
+                                playRequestedAt = SystemClock.elapsedRealtime()
+                            }
+                            if (SystemClock.elapsedRealtime() - playRequestedAt >= POST_PLAY_CAPTURE_MS) {
+                                // Final snapshot includes manifests requested after the real center tap.
+                                evaluateSnapshot(webView)?.let(state::addPerformanceSnapshot)
+                                break
+                            }
                         }
 
                         // In an unusually slow page, stop waiting at the hard limit but keep
@@ -308,10 +364,16 @@ object CinemaOsWebViewExtractor {
                     }
 
                     if (!scanCompleted) {
-                        onProgress("CinemaOS: انتهت مهلة الفحص، محاولة التشغيل الصامت والتقاط الروابط...")
+                        onProgress("CinemaOS: انتهت مهلة الانتظار، محاولة تفعيل المشغّل والتقاط ما توفر...")
+                        tapPlayerCenter(webView)
+                        delay(120L)
                         runSilentPlay(webView)
-                        delay(POST_PLAY_CAPTURE_MS)
-                        evaluateSnapshot(webView)?.let(state::addPerformanceSnapshot)
+                        val postPlayStart = SystemClock.elapsedRealtime()
+                        while (SystemClock.elapsedRealtime() - postPlayStart < POST_PLAY_CAPTURE_MS) {
+                            webView.evaluateJavascript(CAPTURE_RESPONSE_SCRIPT, null)
+                            evaluateSnapshot(webView)?.let(state::addPerformanceSnapshot)
+                            delay(POLL_MS)
+                        }
                     }
                 } finally {
                     runCatching { webView.stopLoading() }
@@ -438,7 +500,7 @@ object CinemaOsWebViewExtractor {
             userAgentString = CINEMAOS_USER_AGENT
         }
         state.defaultUserAgent.set(webView.settings.userAgentString)
-        webView.isClickable = false
+        webView.isClickable = true
         webView.isFocusable = false
         webView.isFocusableInTouchMode = false
 
@@ -494,6 +556,8 @@ object CinemaOsWebViewExtractor {
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                // Install response capture early; the scrape response may contain URLs not requested as manifests.
+                view?.evaluateJavascript(CAPTURE_RESPONSE_SCRIPT, null)
                 // Reapply mute after CinemaOS replaces its video element or source.
                 view?.evaluateJavascript(MUTE_SCRIPT, null)
                 super.onPageFinished(view, url)
@@ -543,6 +607,41 @@ object CinemaOsWebViewExtractor {
                 if (continuation.isActive) continuation.resume(null, onCancellation = null)
             }
         }
+    }
+
+    private suspend fun tapPlayerCenter(webView: WebView) {
+        val width = webView.width
+        val height = webView.height
+        if (width <= 0 || height <= 0) {
+            Log.w(TAG, "CinemaOS center tap skipped: WebView has no measured size")
+            return
+        }
+
+        val x = width / 2f
+        val y = height / 2f
+        val downTime = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(
+            downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0,
+        )
+        val downHandled = try {
+            webView.requestFocusFromTouch()
+            webView.dispatchTouchEvent(down)
+        } finally {
+            down.recycle()
+        }
+
+        delay(90L)
+
+        val upTime = SystemClock.uptimeMillis()
+        val up = MotionEvent.obtain(
+            downTime, upTime, MotionEvent.ACTION_UP, x, y, 0,
+        )
+        val upHandled = try {
+            webView.dispatchTouchEvent(up)
+        } finally {
+            up.recycle()
+        }
+        Log.i(TAG, "CinemaOS real center tap dispatched: down=$downHandled, up=$upHandled, size=${width}x$height")
     }
 
     private fun runSilentPlay(webView: WebView) {
@@ -722,6 +821,66 @@ object CinemaOsWebViewExtractor {
         fun set(next: String) { value = next }
         fun get(): String = value
     }
+
+    private const val CAPTURE_RESPONSE_SCRIPT = """
+        (function () {
+          try {
+            function send(url, body) {
+              try {
+                if (!url || !body || String(url).indexOf('/api/relay/scrape') < 0) return;
+                var bridge = window.APiXCinemaCapture;
+                if (bridge && typeof bridge.onResponse === 'function') {
+                  bridge.onResponse(String(url), String(body).slice(0, 1800000));
+                }
+              } catch (_) {}
+            }
+
+            if (typeof window.fetch === 'function' && !window.__apixFetchCaptureInstalled) {
+              var originalFetch = window.fetch;
+              window.fetch = function (input, init) {
+                var url = typeof input === 'string' ? input : (input && input.url) || '';
+                var promise = originalFetch.apply(this, arguments);
+                if (String(url).indexOf('/api/relay/scrape') >= 0) {
+                  promise.then(function (response) {
+                    try {
+                      response.clone().text().then(function (body) { send(url, body); }).catch(function () {});
+                    } catch (_) {}
+                  }).catch(function () {});
+                }
+                return promise;
+              };
+              window.__apixFetchCaptureInstalled = true;
+            }
+
+            if (window.XMLHttpRequest && !XMLHttpRequest.prototype.__apixCaptureInstalled) {
+              var originalOpen = XMLHttpRequest.prototype.open;
+              var originalSend = XMLHttpRequest.prototype.send;
+              XMLHttpRequest.prototype.open = function (method, url) {
+                this.__apixCaptureUrl = String(url || '');
+                return originalOpen.apply(this, arguments);
+              };
+              XMLHttpRequest.prototype.send = function () {
+                var xhr = this;
+                if (xhr.__apixCaptureUrl && xhr.__apixCaptureUrl.indexOf('/api/relay/scrape') >= 0) {
+                  xhr.addEventListener('load', function () {
+                    try {
+                      var body = xhr.responseType === 'json'
+                        ? JSON.stringify(xhr.response)
+                        : xhr.responseText;
+                      send(xhr.__apixCaptureUrl, body);
+                    } catch (_) {}
+                  });
+                }
+                return originalSend.apply(this, arguments);
+              };
+              XMLHttpRequest.prototype.__apixCaptureInstalled = true;
+            }
+            return true;
+          } catch (_) {
+            return false;
+          }
+        })();
+    """
 
     private const val MUTE_SCRIPT = """
         (function () {
