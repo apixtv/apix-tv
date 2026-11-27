@@ -704,8 +704,7 @@ class ApixRepository(private val context: Context) {
                             else -> if (sub.language.lowercase(java.util.Locale.ROOT).startsWith("ar")) "ar" else "en"
                         }
                         val s = SubtitleData(
-                            name = sub.name,
-                            language = sub.language,
+                            originalName = sub.name,
                             languageCode = code,
                             url = sub.url,
                             headers = sub.headers,
