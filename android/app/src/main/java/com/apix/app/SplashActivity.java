@@ -390,20 +390,36 @@ public class SplashActivity extends AppCompatActivity {
                     getIntent().getStringExtra("streamConfig") != null
                     || (getIntent().getStringExtra("notification_action") != null
                         && !getIntent().getStringExtra("notification_action").isEmpty());
+            Uri externalUri = getIntent().getData();
+            String externalScheme = externalUri != null ? externalUri.getScheme() : null;
+            boolean externalHttpPlayback = Intent.ACTION_VIEW.equals(getIntent().getAction())
+                    && externalUri != null
+                    && externalUri.getHost() != null
+                    && ("http".equalsIgnoreCase(externalScheme) || "https".equalsIgnoreCase(externalScheme));
             // An active IPTV account is an authorised entry on its own.
             boolean iptvActive = com.apix.app.iptv.IptvAccount.isActive(SplashActivity.this);
             Class<?> modeTarget = "live".equals(displayMode) ? ComposeActivity.class
                     : "movies".equals(displayMode) ? com.apix.app.ui.Home.Movies.ApixLauncherActivity.class
                     : HomeComposeActivity.class;
-            Class<?> target = (gateEnabled && !bypassed && !iptvActive)
-                    ? GateActivity.class
-                    : (directCompose ? ComposeActivity.class : modeTarget);
+            // External media gets only the native player route. The startup handshake and
+            // device/security guards above still run; the activation code gate remains for app features.
+            Class<?> target = externalHttpPlayback ? ComposeActivity.class
+                    : (gateEnabled && !bypassed && !iptvActive)
+                        ? GateActivity.class
+                        : (directCompose ? ComposeActivity.class : modeTarget);
             final java.util.concurrent.atomic.AtomicBoolean navigated = new java.util.concurrent.atomic.AtomicBoolean(false);
             final Runnable go = () -> {
                 if (!navigated.compareAndSet(false, true)) return;
                 Intent intent = new Intent(SplashActivity.this, target);
                 String actionJson = getIntent().getStringExtra("notification_action");
                 if (actionJson != null && !actionJson.isEmpty()) intent.putExtra("notification_action", actionJson);
+                if (externalHttpPlayback) {
+                    intent.setAction(Intent.ACTION_VIEW);
+                    intent.setData(externalUri);
+                    intent.putExtra("externalPlayback", true);
+                    String externalTitle = getIntent().getStringExtra(Intent.EXTRA_TITLE);
+                    if (externalTitle != null) intent.putExtra(Intent.EXTRA_TITLE, externalTitle);
+                }
                 startActivity(intent);
                 finish();
                 overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
