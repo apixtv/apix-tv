@@ -9,7 +9,6 @@ import AdConfigManager from '@/components/admin/AdConfigManager';
 import SecurityConfigManager from '@/components/admin/SecurityConfigManager';
 import AppUpdateManager from '@/components/admin/AppUpdateManager';
 import LauncherUpdateManager from '@/components/admin/LauncherUpdateManager';
-import LauncherUpdateManager from '@/components/admin/LauncherUpdateManager';
 import BackupButton from '@/components/admin/BackupButton';
 import GateConfigManager from '@/components/admin/GateConfigManager';
 import AdminUsersManager from '@/components/admin/AdminUsersManager';
@@ -241,7 +240,6 @@ const AdminDashboard: React.FC = () => {
 
               <BackupButton />
               <AppUpdateManager />
-              <LauncherUpdateManager />
               <LauncherUpdateManager />
 
               <div className="bg-card rounded-2xl p-6 border border-border space-y-6">
