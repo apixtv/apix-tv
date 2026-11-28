@@ -1,5 +1,6 @@
 package com.apix.app
 
+import com.apix.app.data.FallbackServer
 import com.apix.app.data.PlayerConfig
 import com.apix.app.data.SubtitleTrack
 import com.apix.app.player.*
