@@ -62,8 +62,18 @@ object ApixLinkPolicy {
     }
 
     /** Higher is better: quality first, streaming manifests slightly preferred over raw files. */
-    fun score(link: ExtractorLink): Int =
-        link.quality * 10 + if (link.type == ExtractorLinkType.M3U8) 1 else 0
+    fun score(link: ExtractorLink): Int {
+        val effectiveQuality = if (link.type == ExtractorLinkType.DASH || link.url.endsWith(".mpd")) {
+            link.quality.coerceAtLeast(1080)
+        } else {
+            link.quality
+        }
+        return effectiveQuality * 10 + when (link.type) {
+            ExtractorLinkType.DASH -> 2
+            ExtractorLinkType.M3U8 -> 1
+            else -> 0
+        }
+    }
 
     /** Arabic subtitles come first so the player can auto-select one instantly. */
     fun isArabic(sub: SubtitleData): Boolean {

@@ -131,6 +131,20 @@ object VixSrcResolver {
         }
     }
 
+    fun detectLanguage(rawLanguage: String?, url: String): String {
+        val text = "${rawLanguage.orEmpty()} $url".lowercase(Locale.ROOT)
+        val clean = rawLanguage.orEmpty().trim().lowercase(Locale.ROOT).substringBefore('-').substringBefore('_')
+        return when {
+            clean in setOf("ar", "ara", "arb") || text.contains("arabic") || text.contains("عرب") ||
+                Regex("""(?:^|[/_.-])(?:ar|ara)(?:[/_.-]|$)""", RegexOption.IGNORE_CASE).containsMatchIn(url) ||
+                Regex("""[?&](?:lang|srclang|language)=ar""", RegexOption.IGNORE_CASE).containsMatchIn(url) -> "ar"
+            clean in setOf("en", "eng") || text.contains("english") || text.contains("إنجليز") || text.contains("انكليز") ||
+                Regex("""(?:^|[/_.-])(?:en|eng)(?:[/_.-]|$)""", RegexOption.IGNORE_CASE).containsMatchIn(url) ||
+                Regex("""[?&](?:lang|srclang|language)=en""", RegexOption.IGNORE_CASE).containsMatchIn(url) -> "en"
+            else -> "und"
+        }
+    }
+
     private fun looksLikePlaylist(url: String): Boolean {
         val normalized = url.substringBefore('#').lowercase(Locale.ROOT)
         val path = normalized.substringBefore('?')
@@ -308,7 +322,34 @@ object VixSrcResolver {
         val main = Handler(Looper.getMainLooper())
         val playlistUrls = Collections.synchronizedSet(LinkedHashSet<String>())
         val subtitles = Collections.synchronizedSet(LinkedHashSet<String>())
+        val emittedSubtitles = Collections.synchronizedSet(LinkedHashSet<String>())
         val languages = ConcurrentHashMap<String, String>()
+        val commonHeaders = buildMap {
+            put("User-Agent", UA)
+            put("Referer", "$BASE/")
+            put("Origin", BASE)
+        }
+
+        fun emitSubtitle(url: String, langCode: String) {
+            if (langCode != "ar" && langCode != "en") return
+            if (!emittedSubtitles.add(url)) return
+            val path = url.substringBefore('?').lowercase(Locale.ROOT)
+            onSub(
+                SubtitleData(
+                    originalName = if (langCode == "ar") "عربي" else "انكليزي",
+                    nameSuffix = "",
+                    url = url,
+                    origin = SubtitleOrigin.URL,
+                    mimeType = when {
+                        path.endsWith(".srt") -> "application/x-subrip"
+                        path.endsWith(".ass") || path.endsWith(".ssa") -> "text/x-ssa"
+                        else -> "text/vtt"
+                    },
+                    headers = commonHeaders,
+                    languageCode = langCode,
+                )
+            )
+        }
         val pageCookies = java.util.concurrent.atomic.AtomicReference<String?>(null)
         val pageMaster = java.util.concurrent.atomic.AtomicReference<String?>(null)
         val masterProbeStarted = AtomicBoolean(false)
@@ -347,6 +388,10 @@ object VixSrcResolver {
                                 if (url.isBlank()) continue
                                 subtitles.add(url)
                                 if (lang.isNotBlank()) languages[url] = lang
+                                val detected = detectLanguage(lang, url)
+                                if (detected in setOf("ar", "en")) {
+                                    emitSubtitle(url, detected)
+                                }
                             }
                         }.onFailure { Log.d(TAG, "Could not read page subtitle tracks: ${it.message}") }
                     }
@@ -419,6 +464,10 @@ object VixSrcResolver {
 
                                 if (looksLikeSubtitle(requestUrl)) {
                                     subtitles.add(requestUrl)
+                                    val detected = detectLanguage(null, requestUrl)
+                                    if (detected in setOf("ar", "en")) {
+                                        emitSubtitle(requestUrl, detected)
+                                    }
                                 }
                                 if (looksLikePlaylist(requestUrl) && !looksLikeAudioPlaylist(requestUrl)) {
                                     playlistUrls.add(requestUrl)
@@ -438,6 +487,15 @@ object VixSrcResolver {
             }
         }
 
+        // Deliver captured Arabic/English subtitles immediately so the player
+        // has access to them even if video manifest resolution takes longer or fails.
+        synchronized(subtitles) { subtitles.toList() }.forEach { url ->
+            val detected = detectLanguage(languages[url], url)
+            if (detected in setOf("ar", "en")) {
+                emitSubtitle(url, detected)
+            }
+        }
+
         val captured = synchronized(playlistUrls) { playlistUrls.toList() }
         val masterUrl = pageMaster.get()
         if (captured.isEmpty() && masterUrl.isNullOrBlank()) {
@@ -454,7 +512,7 @@ object VixSrcResolver {
             return
         }
 
-        val commonHeaders = buildMap {
+        val requestHeaders = buildMap {
             put("User-Agent", UA)
             put("Referer", "$BASE/")
             put("Origin", BASE)
@@ -472,44 +530,17 @@ object VixSrcResolver {
                 ) {
                     quality = variant.height
                     referer = "$BASE/"
-                    headers = commonHeaders
+                    headers = requestHeaders
                 }
             )
         }
 
         synchronized(subtitles) { subtitles.toList() }.forEach { url ->
-            val path = url.substringBefore('?').lowercase(Locale.ROOT)
-            val rawLanguage = languages[url]?.lowercase(Locale.ROOT)
-                ?: Regex("""(?i)(?:[/_.-])(ar|ara|arabic|en|eng|english)(?:[/_.-])""")
-                    .find(path)?.groupValues?.getOrNull(1)
-                ?: Regex("""(?i)(?:lang(?:uage)?=)(ar|ara|arabic|en|eng|english)(?:&|$)""")
-                    .find(url)?.groupValues?.getOrNull(1)
-
-            val normalized = rawLanguage?.lowercase(Locale.ROOT)
-            val language = when {
-                normalized in setOf("ar", "ara", "arabic") -> "ar"
-                normalized in setOf("en", "eng", "english") -> "en"
-                else -> "und"
+            val detected = detectLanguage(languages[url], url)
+            if (detected in setOf("ar", "en")) {
+                emitSubtitle(url, detected)
             }
-            if (language == "und") return@forEach
-
-            onSub(
-                SubtitleData(
-                    originalName = if (language == "ar") "عربي" else "انكليزي",
-                    nameSuffix = "",
-                    url = url,
-                    origin = SubtitleOrigin.URL,
-                    mimeType = when {
-                        path.endsWith(".srt") -> "application/x-subrip"
-                        path.endsWith(".ass") || path.endsWith(".ssa") -> "text/x-ssa"
-                        else -> "text/vtt"
-                    },
-                    headers = commonHeaders,
-                    languageCode = language,
-                )
-            )
         }
-
         Log.i(
             TAG,
             "VixSrc emitted ${variants.size} playable source link(s); " +

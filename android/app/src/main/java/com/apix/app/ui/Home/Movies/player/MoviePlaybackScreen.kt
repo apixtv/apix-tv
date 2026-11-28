@@ -280,6 +280,11 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
         .filter { it.url.isNotBlank() }
         .distinctBy { it.url }
 
+    val fallbacksWithUnifiedSubs = fallbacks.map { fb ->
+        val merged = (fb.subtitleTracks.orEmpty() + unifiedSubtitles).distinctBy { it.url }
+        fb.copy(subtitleTracks = merged)
+    }
+
     val autoSubUrl = root.optString("subtitleUrl").ifBlank {
         unifiedSubtitles.firstOrNull { it.language.lowercase().startsWith("ar") }?.url
             ?: unifiedSubtitles.firstOrNull()?.url.orEmpty()
@@ -304,7 +309,7 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
         customHeaders = common,
         drm = root.optJSONObject("drm")?.let { PlayerDrm(it.optString("licenseUrl"), it.optString("scheme"), it.optString("keyId"), it.optString("key")) },
         drmLicenseHeaders = headers(root.optJSONObject("drmLicenseHeaders")),
-        fallbackServers = fallbacks,
+        fallbackServers = fallbacksWithUnifiedSubs,
         backupUrl = root.optString("backupUrl").takeIf { it.isNotBlank() },
         audioSources = rootAudioSources,
         subtitleUrl = autoSubUrl.ifBlank { root.optString("subtitleUrl").takeIf { it.isNotBlank() } },

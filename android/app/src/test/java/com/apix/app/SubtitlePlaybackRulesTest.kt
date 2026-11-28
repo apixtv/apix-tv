@@ -79,4 +79,38 @@ class SubtitlePlaybackRulesTest {
         coroutineContext[Job]?.children?.toList()?.joinAll()
         assertEquals(1, calls)
     }
+
+    @Test fun vixSrcDetectLanguageFiltersOutNonArabicAndEnglish() {
+        assertEquals("ar", VixSrcResolver.detectLanguage("ar", "https://vix.test/sub.vtt"))
+        assertEquals("ar", VixSrcResolver.detectLanguage("Arabic", "https://vix.test/sub.vtt"))
+        assertEquals("ar", VixSrcResolver.detectLanguage(null, "https://vix.test/tracks/ar.vtt"))
+        assertEquals("ar", VixSrcResolver.detectLanguage(null, "https://vix.test/sub?lang=ar"))
+        assertEquals("en", VixSrcResolver.detectLanguage("en", "https://vix.test/sub.vtt"))
+        assertEquals("en", VixSrcResolver.detectLanguage("English", "https://vix.test/sub.vtt"))
+        assertEquals("en", VixSrcResolver.detectLanguage(null, "https://vix.test/tracks/en.vtt"))
+        assertEquals("und", VixSrcResolver.detectLanguage("fr", "https://vix.test/sub.vtt"))
+        assertEquals("und", VixSrcResolver.detectLanguage("es", "https://vix.test/sub.vtt"))
+        assertEquals("und", VixSrcResolver.detectLanguage("tr", "https://vix.test/sub.vtt"))
+    }
+
+    @Test fun metadataMergesSubtitlesAcrossSourcesIntoFallbackServers() {
+        val activeTrack = SubtitleTrack("https://subs.test/vidy-ar.srt", "ar")
+        val activeFallback = FallbackServer(id = "srv_1", name = "Server 1", url = "https://s1.test/video")
+        val active = PlayerConfig(url = "https://s1.test/video", subtitles = listOf(activeTrack), fallbackServers = listOf(activeFallback))
+
+        val incomingTrack = SubtitleTrack("https://subs.test/cinema-en.vtt", "en")
+        val incomingFallback = FallbackServer(id = "srv_2", name = "Server 2", url = "https://s2.test/video")
+        val incoming = PlayerConfig(url = "https://s2.test/video", subtitles = listOf(incomingTrack), fallbackServers = listOf(incomingFallback))
+
+        val merged = PlaybackUpdates.metadata(active, incoming)
+        val subUrls = merged.subtitles.orEmpty().map { it.url }
+        assertEquals(2, subUrls.size)
+        assertTrue(subUrls.contains("https://subs.test/vidy-ar.srt"))
+        assertTrue(subUrls.contains("https://subs.test/cinema-en.vtt"))
+
+        val fbSubs = merged.fallbackServers?.firstOrNull()?.subtitleTracks.orEmpty().map { it.url }
+        assertEquals(2, fbSubs.size)
+        assertTrue(fbSubs.contains("https://subs.test/vidy-ar.srt"))
+        assertTrue(fbSubs.contains("https://subs.test/cinema-en.vtt"))
+    }
 }

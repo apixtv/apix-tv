@@ -89,9 +89,13 @@ object CinemaOsWebViewExtractor {
         val headers: Map<String, String>,
     )
 
-    private class CaptureState(private val playerReferer: String) {
+    private class CaptureState(
+        private val playerReferer: String,
+        private val onLiveSubtitle: ((SubtitleCandidate) -> Unit)? = null,
+    ) {
         val media = ConcurrentHashMap<String, MediaCandidate>()
         val subtitles = ConcurrentHashMap<String, SubtitleCandidate>()
+        val emittedSubtitles = ConcurrentHashMap.newKeySet<String>()
         val failedUrls = ConcurrentHashMap.newKeySet<String>()
         val lastScanRequestAt = AtomicLong(0L)
         val lastManifestAt = AtomicLong(0L)
@@ -179,12 +183,17 @@ object CinemaOsWebViewExtractor {
                     else -> "Subtitle"
                 }
             }
-            subtitles[url] = SubtitleCandidate(
+            if (chosenLanguage != "العربية" && chosenLanguage != "English") return
+            val candidate = SubtitleCandidate(
                 url = url,
                 language = chosenLanguage,
                 label = chosenLabel,
                 headers = normalizeHeaders(rawHeaders).ifEmpty { old?.headers.orEmpty() },
             )
+            subtitles[url] = candidate
+            if (emittedSubtitles.add(url)) {
+                onLiveSubtitle?.invoke(candidate)
+            }
         }
 
         fun addPerformanceSnapshot(json: JSONObject) {
@@ -271,7 +280,23 @@ object CinemaOsWebViewExtractor {
         } else {
             "$ORIGIN$PLAYER_PATH$mediaId"
         }
-        val state = CaptureState(playerUrl)
+        val emitLiveSubtitle: (SubtitleCandidate) -> Unit = { candidate ->
+            val languageName = candidate.language
+            val subtitleName = when (languageName) {
+                "العربية" -> "CinemaOS - العربية"
+                "English" -> "CinemaOS - English"
+                else -> "CinemaOS - ${candidate.label.ifBlank { "ترجمة" }}"
+            }
+            onSubtitle(
+                Subtitle(
+                    name = subtitleName,
+                    language = languageName,
+                    url = candidate.url,
+                    headers = playbackHeaders(candidate.headers, playerUrl, ""),
+                )
+            )
+        }
+        val state = CaptureState(playerUrl, emitLiveSubtitle)
 
         onProgress("CinemaOS: فتح المشغّل...")
 
@@ -359,10 +384,21 @@ object CinemaOsWebViewExtractor {
 
         val mediaCandidates = captured.media.values
             .filterNot { captured.failedUrls.contains(it.url) }
-            // The direct DASH manifest is the preferred first server; HLS mirrors follow.
+            // Rule A: MPD manifests first (Server 1)
+            // Rule B: Multi-quality HLS sorted by highest quality (4K, 1080p, 720p)
+            // Rule C: Single-quality mirrors placed at the end, sorted by quality
             .sortedWith(
-                compareBy<MediaCandidate> { if (it.kind == MediaKind.DASH) 0 else 1 }
-                    .thenBy { it.firstSeenAt }
+                compareBy<MediaCandidate> { candidate ->
+                    when {
+                        isMpd(candidate) -> 0
+                        !isSingleQuality(candidate) -> 1
+                        else -> 2
+                    }
+                }.thenByDescending { candidate ->
+                    candidateMaxQuality(candidate)
+                }.thenBy { candidate ->
+                    candidate.firstSeenAt
+                }
             )
             .distinctBy { it.url }
 
@@ -382,7 +418,8 @@ object CinemaOsWebViewExtractor {
         }
 
         mediaCandidates.forEachIndexed { index, candidate ->
-            val serverName = "مصدر سيرفري ${index + 1}"
+            val serverIndex = index + 1
+            val serverName = "مصدر سيرفري $serverIndex"
             // CinemaOS HLS endpoints require the CinemaOS Referer and Origin.
             // The direct MPD endpoint is public to the player and must be passed without headers.
             val headers = when (candidate.kind) {
@@ -405,8 +442,8 @@ object CinemaOsWebViewExtractor {
                     url = candidate.url,
                     type = linkType,
                 ) {
-                    sourceId = "cinemaos_server_${index + 1}"
-                    quality = guessQuality(candidate.url)
+                    sourceId = "cinemaos_server_$serverIndex"
+                    quality = candidateMaxQuality(candidate)
                     referer = headers["Referer"].orEmpty()
                     this.headers = headers
                 }
@@ -414,20 +451,22 @@ object CinemaOsWebViewExtractor {
         }
 
         subtitleCandidates.forEach { candidate ->
-            val languageName = candidate.language
-            val subtitleName = when (languageName) {
-                "العربية" -> "CinemaOS - العربية"
-                "English" -> "CinemaOS - English"
-                else -> "CinemaOS - ${candidate.label.ifBlank { "ترجمة" }}"
-            }
-            onSubtitle(
-                Subtitle(
-                    name = subtitleName,
-                    language = languageName,
-                    url = candidate.url,
-                    headers = playbackHeaders(candidate.headers, playerUrl, captured.defaultUserAgent.get()),
+            if (captured.emittedSubtitles.add(candidate.url)) {
+                val languageName = candidate.language
+                val subtitleName = when (languageName) {
+                    "العربية" -> "CinemaOS - العربية"
+                    "English" -> "CinemaOS - English"
+                    else -> "CinemaOS - ${candidate.label.ifBlank { "ترجمة" }}"
+                }
+                onSubtitle(
+                    Subtitle(
+                        name = subtitleName,
+                        language = languageName,
+                        url = candidate.url,
+                        headers = playbackHeaders(candidate.headers, playerUrl, captured.defaultUserAgent.get()),
+                    )
                 )
-            )
+            }
         }
 
         val languageSummary = subtitleCandidates
@@ -714,6 +753,37 @@ object CinemaOsWebViewExtractor {
                 value.contains("العربية") -> "العربية"
             Regex("(^|[^a-z])(en|eng|english)([^a-z]|$)").containsMatchIn(value) -> "English"
             else -> "غير محددة"
+        }
+    }
+
+
+    private fun isMpd(candidate: MediaCandidate): Boolean {
+        if (candidate.kind == MediaKind.DASH) return true
+        val clean = candidate.url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+        return clean.endsWith(".mpd") || clean.contains("/manifest.mpd") || clean.contains("mpddash")
+    }
+
+    private fun isSingleQuality(candidate: MediaCandidate): Boolean {
+        if (isMpd(candidate)) return false
+        val clean = candidate.url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+        if (clean.contains("master") || clean.contains("playlist.m3u8") || clean.contains("/manifest")) {
+            return false
+        }
+        val singleResPattern = Regex("(?:^|[/_.-])(4320|2160|1440|1080|720|576|540|480|360)p?(?:[/_.-]|$)", RegexOption.IGNORE_CASE)
+        return singleResPattern.containsMatchIn(clean)
+    }
+
+    private fun candidateMaxQuality(candidate: MediaCandidate): Int {
+        val q = guessQuality(candidate.url)
+        if (q > 0) return q
+        val urlLower = candidate.url.lowercase(Locale.ROOT)
+        return when {
+            urlLower.contains("4k") || urlLower.contains("2160") -> 2160
+            urlLower.contains("1440") || urlLower.contains("2k") -> 1440
+            urlLower.contains("1080") || urlLower.contains("fhd") -> 1080
+            urlLower.contains("720") || urlLower.contains("hd") -> 720
+            isMpd(candidate) -> 2160
+            else -> 1080
         }
     }
 

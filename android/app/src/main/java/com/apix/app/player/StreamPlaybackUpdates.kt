@@ -8,7 +8,12 @@ object StreamPlaybackUpdates {
         active.progressKey == incoming.progressKey
     @JvmStatic fun metadata(active: StreamConfig, incoming: StreamConfig): StreamConfig {
         active.servers = incoming.servers ?: active.servers
-        if (!incoming.subtitleTracks.isNullOrEmpty()) active.subtitleTracks = incoming.subtitleTracks
+        val mergedTracks = (active.subtitleTracks.orEmpty() + incoming.subtitleTracks.orEmpty())
+            .filter { !it.url.isNullOrBlank() }
+            .distinctBy { it.url }
+        if (mergedTracks.isNotEmpty()) {
+            active.subtitleTracks = mergedTracks
+        }
         return active
     }
 }

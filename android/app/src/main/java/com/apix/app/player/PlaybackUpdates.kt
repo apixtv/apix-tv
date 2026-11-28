@@ -8,12 +8,16 @@ object PlaybackUpdates {
         fallbackServers = null, servers = null, subtitles = null, subtitleUrl = null,
         audioSources = null, packageChannels = null, logoOverlay = null, videoQualities = null,
     )
-    fun metadata(active: PlayerConfig, incoming: PlayerConfig): PlayerConfig = active.copy(
-        fallbackServers = incoming.fallbackServers, servers = incoming.servers,
-        subtitles = run {
-            val combined = (active.subtitles.orEmpty() + incoming.subtitles.orEmpty()).distinctBy { it.url }
-            combined.ifEmpty { null }
-        },
+    fun metadata(active: PlayerConfig, incoming: PlayerConfig): PlayerConfig {
+        val combinedSubtitles = (active.subtitles.orEmpty() + incoming.subtitles.orEmpty()).distinctBy { it.url }
+        val effectiveFallbacks = (incoming.fallbackServers ?: active.fallbackServers)?.map { fb ->
+            val mergedSubs = (fb.subtitleTracks.orEmpty() + combinedSubtitles).distinctBy { it.url }
+            fb.copy(subtitleTracks = mergedSubs)
+        }
+        return active.copy(
+            fallbackServers = effectiveFallbacks,
+            servers = incoming.servers ?: active.servers,
+            subtitles = combinedSubtitles.ifEmpty { null },
         subtitleUrl = incoming.subtitleUrl ?: active.subtitleUrl,
         audioSources = incoming.audioSources, packageChannels = incoming.packageChannels,
         logoOverlay = incoming.logoOverlay,
@@ -33,4 +37,5 @@ object PlaybackUpdates {
             }
         },
     )
+}
 }

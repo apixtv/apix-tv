@@ -97,14 +97,50 @@ object ApixUnifiedPlayback {
     }
 
     /** Groups raw extractor links into servers + quality variants. */
+    private fun extractCinemaServerNumber(link: ExtractorLink): Int? {
+        val id = link.sourceId
+        if (id != null && id.startsWith("cinemaos_server_")) {
+            val num = id.removePrefix("cinemaos_server_").toIntOrNull()
+            if (num != null) return num
+        }
+        if (link.source.startsWith("مصدر سيرفري")) {
+            val digits = link.source.filter { it.isDigit() }
+            val num = digits.toIntOrNull()
+            if (num != null) return num
+        }
+        return null
+    }
+
     fun group(links: List<ExtractorLink>): List<Server> {
         val servers = LinkedHashMap<String, Server>()
         val seenUrls = HashSet<String>()
 
+        val linkComparator = Comparator<ExtractorLink> { a, b ->
+            val rankA = when (a.source) {
+                "سيرفر الرئيسي", "سيرفر الأساسي" -> 0
+                "سيرفر الأساسي 2" -> 1
+                else -> 2
+            }
+            val rankB = when (b.source) {
+                "سيرفر الرئيسي", "سيرفر الأساسي" -> 0
+                "سيرفر الأساسي 2" -> 1
+                else -> 2
+            }
+            if (rankA != rankB) return@Comparator rankA.compareTo(rankB)
+
+            val numA = extractCinemaServerNumber(a)
+            val numB = extractCinemaServerNumber(b)
+            if (numA != null && numB != null) {
+                return@Comparator numA.compareTo(numB)
+            }
+
+            ApixLinkPolicy.score(b).compareTo(ApixLinkPolicy.score(a))
+        }
+
         links.asSequence()
             .filterNot { ApixLinkPolicy.isDownloadOnly(it) }
             .filter { it.url.isNotBlank() }
-            .sortedWith(compareBy<ExtractorLink> { when (it.source) { "سيرفر الرئيسي" -> 0; "سيرفر الأساسي" -> 0; "سيرفر الأساسي 2" -> 1; else -> 2 } }.thenByDescending { ApixLinkPolicy.score(it) })
+            .sortedWith(linkComparator)
             .forEach { link ->
                 val key = serverKey(link)
                 val dedupeKey = listOf(
@@ -255,6 +291,26 @@ object ApixUnifiedPlayback {
         }
         firstVariant.drm?.let { drmJson(it)?.let { j -> root.put("drm", j) } }
 
+        // subtitles — Arabic first so the player can auto-pick one
+        val subs = subtitles
+            .filter { it.url.isNotBlank() && it.origin != SubtitleOrigin.EMBEDDED_IN_VIDEO }
+            .distinctBy { it.url }
+            .sortedByDescending { if (ApixLinkPolicy.isArabic(it)) 1 else 0 }
+        val subsArray = if (subs.isNotEmpty()) {
+            val arr = JSONArray()
+            subs.forEach { s ->
+                val o = JSONObject()
+                o.put("name", subtitleLabel(s))
+                o.put("url", s.url)
+                s.languageCode?.let { o.put("language", it) }
+                o.put("mimeType", subtitleMime(s))
+                o.put("source", s.source)
+                if (s.headers.isNotEmpty()) o.put("headers", headersJson(s.headers))
+                arr.put(o)
+            }
+            arr
+        } else null
+
         // servers + variants
         val serversJson = JSONArray()
         servers.forEach { s ->
@@ -273,6 +329,7 @@ object ApixUnifiedPlayback {
             if (s.headers.isNotEmpty()) so.put("headers", headersJson(s.headers))
             if (s.audioSources.isNotEmpty()) so.put("audioSources", audioJson(s.audioSources))
             if (s.drmLicenseHeaders.isNotEmpty()) so.put("drmLicenseHeaders", headersJson(s.drmLicenseHeaders))
+            if (subsArray != null) so.put("subtitleTracks", subsArray)
             val vs = JSONArray()
             s.variants.forEach { v ->
                 val vo = JSONObject()
@@ -289,24 +346,8 @@ object ApixUnifiedPlayback {
         }
         root.put("servers", serversJson)
 
-        // subtitles — Arabic first so the player can auto-pick one
-        val subs = subtitles
-            .filter { it.url.isNotBlank() && it.origin != SubtitleOrigin.EMBEDDED_IN_VIDEO }
-            .distinctBy { it.url }
-            .sortedByDescending { if (ApixLinkPolicy.isArabic(it)) 1 else 0 }
-        if (subs.isNotEmpty()) {
-            val arr = JSONArray()
-            subs.forEach { s ->
-                val o = JSONObject()
-                o.put("name", subtitleLabel(s))
-                o.put("url", s.url)
-                s.languageCode?.let { o.put("language", it) }
-                o.put("mimeType", subtitleMime(s))
-                o.put("source", s.source)
-                if (s.headers.isNotEmpty()) o.put("headers", headersJson(s.headers))
-                arr.put(o)
-            }
-            root.put("subtitleTracks", arr)
+        if (subsArray != null) {
+            root.put("subtitleTracks", subsArray)
         }
 
         return root.toString()
