@@ -11,7 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Upload, Loader2, Rocket, Package, ShieldCheck, Power, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
 
-const LAUNCHER_PACKAGE = 'com.gathin.tvhome';
+const LAUNCHER_PACKAGE = 'com.apix.launcher';
 const MAX_APK_BYTES = 180 * 1024 * 1024;
 
 interface LauncherUpdateConfig {
@@ -38,7 +38,7 @@ const sha256 = async (file: File): Promise<string> => {
 };
 
 const LauncherUpdateManager: React.FC = () => {
-  const [versionName, setVersionName] = useState('');
+  const [versionName, setVersionName] = useState('1.0');
   const [targetVersionCode, setTargetVersionCode] = useState('16');
   const [message, setMessage] = useState('');
   const [forceUpdate, setForceUpdate] = useState(false);
