@@ -116,19 +116,38 @@ export default {
         { status: 403, headers: { ...CORS, "Content-Type": "application/json" } });
     }
 
-    // 2) APK / update CDN — cache on the edge to save Supabase bandwidth
-    if (url.pathname.startsWith("/apk/") || url.pathname.startsWith("/cdn/")) {
+    // 2) APK & Channel Image CDN / Storage proxy — cache on edge, hides Supabase storage origin
+    if (url.pathname.startsWith("/apk/") || url.pathname.startsWith("/cdn/") || url.pathname.startsWith("/img/") || url.pathname.startsWith("/channel-icons/")) {
       const cache = caches.default;
       let res = await cache.match(request);
       if (res) return res;
-      const target = env.SUPA_URL + "/storage/v1/object/public/app-builds/" +
-        url.pathname.replace(/^\/(apk|cdn)\//, "");
+
+      let subPath = url.pathname.replace(/^\/(apk|cdn|img|channel-icons)\//, "");
+      let fullPath = subPath;
+      if (url.pathname.startsWith("/channel-icons/") || (url.pathname.startsWith("/img/") && !subPath.startsWith("channel-icons/"))) {
+        fullPath = "channel-icons/" + subPath;
+      }
+
+      let target = env.SUPA_URL + "/storage/v1/object/public/app-builds/" + fullPath;
       res = await fetch(target);
-      res = new Response(res.body, res);
-      res.headers.set("Cache-Control", "public, max-age=86400");
-      res.headers.set("X-Cache", "EDGE");
-      ctx.waitUntil(cache.put(request, res.clone()));
-      return res;
+      if (!res.ok && fullPath !== subPath) {
+        const fbTarget = env.SUPA_URL + "/storage/v1/object/public/app-builds/" + subPath;
+        const fbRes = await fetch(fbTarget);
+        if (fbRes.ok) res = fbRes;
+      }
+
+      if (!res.ok) {
+        return new Response("Not found", { status: res.status, headers: CORS });
+      }
+
+      const headers = new Headers(res.headers);
+      for (const [k, v] of Object.entries(CORS)) headers.set(k, v);
+      headers.set("Cache-Control", "public, max-age=604800, stale-while-revalidate=86400");
+      headers.set("X-Cache", "EDGE");
+
+      const out = new Response(res.body, { status: res.status, headers });
+      ctx.waitUntil(cache.put(request, out.clone()));
+      return out;
     }
 
     // 2b) Realtime websocket passthrough — keeps Supabase hidden behind the edge.

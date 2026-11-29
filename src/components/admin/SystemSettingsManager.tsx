@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Loader2, Cloud, Upload, HardDrive, Volume2, Plus, Trash2, RefreshCw, Rocket } from 'lucide-react';
+import { Loader2, Cloud, Upload, HardDrive, Volume2, Plus, Trash2, RefreshCw, Rocket, Image as ImageIcon, ShieldCheck, CheckCircle2, AlertTriangle, Play } from 'lucide-react';
 import { adminDb } from '@/lib/adminDb';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -31,6 +31,21 @@ const SystemSettingsManager: React.FC = () => {
   const [audioSources, setAudioSources] = useState<AudioSource[]>([{ name: '', url: '' }]);
   const [subChannelOptions, setSubChannelOptions] = useState<SubChannelOption[]>([]);
   const [selectedSubChannels, setSelectedSubChannels] = useState<string[]>([]);
+
+  // Auto-Migrate Channel Images state
+  const [migratingImages, setMigratingImages] = useState(false);
+  const [scanningImages, setScanningImages] = useState(false);
+  const [scanStats, setScanStats] = useState<{
+    totalChannels: number;
+    extChannels: number;
+    totalSubs: number;
+    extSubs: number;
+    uniqueUrls: number;
+    workerUrl: string;
+  } | null>(null);
+  const [migrateProgress, setMigrateProgress] = useState<{ current: number; total: number; stage: string } | null>(null);
+  const [migrateLogs, setMigrateLogs] = useState<string[]>([]);
+  const [useWorkerProxy, setUseWorkerProxy] = useState(true);
   const [settings, setSettings] = useState<Settings>({
     fetch_strategy: 'local_first',
     rotation_days: 7,
@@ -95,6 +110,215 @@ const SystemSettingsManager: React.FC = () => {
     }
   };
 
+
+  const handleScanChannelImages = async () => {
+    setScanningImages(true);
+    try {
+      const [{ data: chList }, { data: subList }, { data: cfConfig }] = await Promise.all([
+        supabase.from('channels').select('id, name, image_url'),
+        supabase.from('sub_channels').select('id, name, image_url'),
+        supabase.from('system_settings').select('value').eq('key', 'cloudflare_config').maybeSingle(),
+      ]);
+
+      const wUrl = ((cfConfig?.value as any)?.workerUrl || '').trim().replace(/\/+$/, '');
+      const isInternal = (url: string | null) => {
+        if (!url) return true;
+        const u = url.trim().toLowerCase();
+        if (wUrl && u.startsWith(wUrl.toLowerCase())) return true;
+        if (u.includes('/storage/v1/object/public/app-builds')) return true;
+        return false;
+      };
+
+      const channels = chList ?? [];
+      const subs = subList ?? [];
+
+      const extCh = channels.filter((c: any) => c.image_url && !isInternal(c.image_url));
+      const extSubs = subs.filter((s: any) => s.image_url && !isInternal(s.image_url));
+
+      const uniqueSet = new Set<string>();
+      extCh.forEach((c: any) => uniqueSet.add(c.image_url!.trim()));
+      extSubs.forEach((s: any) => uniqueSet.add(s.image_url!.trim()));
+
+      setScanStats({
+        totalChannels: channels.length,
+        extChannels: extCh.length,
+        totalSubs: subs.length,
+        extSubs: extSubs.length,
+        uniqueUrls: uniqueSet.size,
+        workerUrl: wUrl,
+      });
+
+      toast.success(`اكتمل الفحص: تم العثور على ${uniqueSet.size} صورة فريدة بحاجة للترحيل`);
+    } catch (e: any) {
+      toast.error(`فشل فحص الصور: ${e?.message || 'خطأ غير معروف'}`);
+    } finally {
+      setScanningImages(false);
+    }
+  };
+
+  const handleStartImageMigration = async () => {
+    if (migratingImages) return;
+    setMigratingImages(true);
+    setMigrateLogs(['بدء عملية سحب وترحيل صور القنوات...']);
+
+    try {
+      const [{ data: chList }, { data: subList }, { data: cfConfig }] = await Promise.all([
+        supabase.from('channels').select('id, name, image_url'),
+        supabase.from('sub_channels').select('id, name, image_url'),
+        supabase.from('system_settings').select('value').eq('key', 'cloudflare_config').maybeSingle(),
+      ]);
+
+      const wUrl = ((cfConfig?.value as any)?.workerUrl || '').trim().replace(/\/+$/, '');
+      const SUPA_URL = import.meta.env.VITE_SUPABASE_URL as string;
+
+      const isInternal = (url: string | null) => {
+        if (!url) return true;
+        const u = url.trim().toLowerCase();
+        if (wUrl && u.startsWith(wUrl.toLowerCase())) return true;
+        if (u.includes('/storage/v1/object/public/app-builds')) return true;
+        return false;
+      };
+
+      const channels = chList ?? [];
+      const subs = subList ?? [];
+
+      const extCh = channels.filter((c: any) => c.image_url && !isInternal(c.image_url));
+      const extSubs = subs.filter((s: any) => s.image_url && !isInternal(s.image_url));
+
+      const uniqueUrls = Array.from(new Set([
+        ...extCh.map((c: any) => c.image_url!.trim()),
+        ...extSubs.map((s: any) => s.image_url!.trim()),
+      ]));
+
+      if (uniqueUrls.length === 0) {
+        setMigrateLogs((prev) => [...prev, '✓ جميع صور القنوات مرفوعة ومخزنة بالسحابة بالفعل. لا يوجد صور للترحيل.']);
+        toast.info('جميع الصور مرحلة مسبقاً');
+        setMigratingImages(false);
+        return;
+      }
+
+      setMigrateLogs((prev) => [
+        ...prev,
+        `تم تحديد ${uniqueUrls.length} صورة فريدة للتحميل والرفع...`,
+      ]);
+
+      // Step 1: Download each image & upload to Supabase storage
+      const urlMap: Record<string, string> = {};
+      let uploadedCount = 0;
+
+      for (let i = 0; i < uniqueUrls.length; i++) {
+        const rawUrl = uniqueUrls[i];
+        setMigrateProgress({ current: i + 1, total: uniqueUrls.length, stage: `تحميل ورفع صورة ${i + 1}/${uniqueUrls.length}` });
+
+        try {
+          const resp = await fetch(rawUrl);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const blob = await resp.blob();
+
+          let ext = 'png';
+          if (blob.type.includes('jpeg') || blob.type.includes('jpg')) ext = 'jpg';
+          else if (blob.type.includes('webp')) ext = 'webp';
+          else if (blob.type.includes('svg')) ext = 'svg';
+          else {
+            const urlExt = rawUrl.split('?')[0].split('.').pop()?.toLowerCase();
+            if (urlExt && ['png', 'jpg', 'jpeg', 'webp', 'svg'].includes(urlExt)) ext = urlExt;
+          }
+
+          // Generate stable clean filename
+          const cleanPart = rawUrl.split('?')[0].split('/').pop()?.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_') || 'img';
+          const fileName = `${cleanPart}_${Date.now().toString(36)}.${ext}`;
+          const storagePath = `channel-icons/${fileName}`;
+
+          const { error: upErr } = await supabase.storage
+            .from('app-builds')
+            .upload(storagePath, blob, {
+              upsert: true,
+              cacheControl: '31536000',
+              contentType: blob.type || `image/${ext}`,
+            });
+
+          if (upErr) throw upErr;
+
+          let targetUrl = '';
+          if (useWorkerProxy && wUrl) {
+            targetUrl = `${wUrl}/img/channel-icons/${fileName}`;
+          } else {
+            const { data: pub } = supabase.storage.from('app-builds').getPublicUrl(storagePath);
+            targetUrl = pub.publicUrl;
+          }
+
+          urlMap[rawUrl] = targetUrl;
+          uploadedCount++;
+          setMigrateLogs((prev) => [
+            ...prev.slice(-40),
+            `[${i + 1}/${uniqueUrls.length}] تم رفع: ${fileName} -> ${targetUrl.substring(0, 45)}...`,
+          ]);
+        } catch (err: any) {
+          setMigrateLogs((prev) => [
+            ...prev.slice(-40),
+            `❌ فشل تحميل/رفع الصورة (${rawUrl}): ${err?.message || 'خطأ'}`,
+          ]);
+        }
+      }
+
+      setMigrateLogs((prev) => [
+        ...prev,
+        `اكتمل رفع ${uploadedCount} صورة. جاري تحديث روابط القنوات في قاعدة البيانات...`,
+      ]);
+
+      // Step 2: Update channels
+      let updatedCh = 0;
+      for (const ch of extCh) {
+        const oldUrl = ch.image_url?.trim();
+        if (oldUrl && urlMap[oldUrl]) {
+          try {
+            await adminDb.update('channels', { id: ch.id }, { image_url: urlMap[oldUrl] }, true);
+            updatedCh++;
+          } catch (e: any) {
+            console.error('Error updating channel', ch.id, e);
+          }
+        }
+      }
+
+      // Step 3: Update sub_channels
+      let updatedSub = 0;
+      for (const sub of extSubs) {
+        const oldUrl = sub.image_url?.trim();
+        if (oldUrl && urlMap[oldUrl]) {
+          try {
+            await adminDb.update('sub_channels', { id: sub.id }, { image_url: urlMap[oldUrl] }, true);
+            updatedSub++;
+          } catch (e: any) {
+            console.error('Error updating sub_channel', sub.id, e);
+          }
+        }
+      }
+
+      setMigrateLogs((prev) => [
+        ...prev,
+        `تم تحديث ${updatedCh} قناة رئيسية و ${updatedSub} قناة فرعية.`,
+        'جاري إعادة التشفير التلقائي لكاش القنوات والنظام (Force Re-encrypt)...',
+      ]);
+
+      // Step 4: Force re-encrypt
+      try {
+        await adminDb.forceReencrypt();
+        setMigrateLogs((prev) => [...prev, '✓ تم إعادة التشفير وحفظ الكاش السحابي بنجاح!']);
+      } catch (encErr: any) {
+        setMigrateLogs((prev) => [...prev, `تحذير أثناء إعادة التشفير: ${encErr?.message || 'خطأ'}`]);
+      }
+
+      toast.success(`اكتمل ترحيل الصور بنجاح (${uploadedCount} صورة، ${updatedCh} قناة، ${updatedSub} قناة فرعية)`);
+      setMigrateLogs((prev) => [...prev, '🎉 اكتملت المهمة بالكامل!']);
+      handleScanChannelImages();
+    } catch (globalErr: any) {
+      toast.error(`حدث خطأ أثناء الترحيل: ${globalErr?.message || 'خطأ'}`);
+      setMigrateLogs((prev) => [...prev, `❌ خطأ عام: ${globalErr?.message || 'غير معروف'}`]);
+    } finally {
+      setMigratingImages(false);
+      setMigrateProgress(null);
+    }
+  };
 
   const handleBulkCache = async (enabled: boolean) => {
     const label = enabled ? 'تفعيل' : 'تعطيل';
@@ -354,6 +578,132 @@ const SystemSettingsManager: React.FC = () => {
         <Button onClick={handleApplyAudioSources} disabled={uploadingAudio || selectedSubChannels.length === 0} className="w-full bg-primary text-primary-foreground hover:bg-primary/90">
           {uploadingAudio ? <Loader2 className="w-4 h-4 ml-2 animate-spin" /> : <Upload className="w-4 h-4 ml-2" />}
           رفع الأصوات إلى القنوات المحددة
+        </Button>
+      </div>
+
+      {/* أداة سحب وترحيل صور القنوات الشاملة */}
+      <div className="bg-card rounded-2xl p-6 border border-border space-y-4">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+              <ImageIcon className="w-5 h-5 text-primary" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-foreground">أداة سحب وترحيل صور القنوات الشاملة (Auto-Migrate Images)</h3>
+              <p className="text-sm text-muted-foreground">
+                تقوم بسحب جميع صور القنوات من الروابط الخارجية (مثل iili.io) ورفعها مباشرة إلى سحابة التخزين وتوجيهها عبر بروكسي Worker لتسريع التحميل وإخفاء عنوان السحابة.
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleScanChannelImages}
+            disabled={scanningImages || migratingImages}
+          >
+            {scanningImages ? <Loader2 className="w-4 h-4 ml-1.5 animate-spin" /> : <RefreshCw className="w-4 h-4 ml-1.5" />}
+            فحص روابط الصور
+          </Button>
+        </div>
+
+        {scanStats && (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 rounded-xl bg-secondary/50 border border-border">
+            <div>
+              <p className="text-xs text-muted-foreground">قنوات رئيسية تحتاج ترحيل</p>
+              <p className="text-lg font-bold text-foreground mt-0.5">
+                <span className="text-primary">{scanStats.extChannels}</span> / {scanStats.totalChannels}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">قنوات فرعية تحتاج ترحيل</p>
+              <p className="text-lg font-bold text-foreground mt-0.5">
+                <span className="text-primary">{scanStats.extSubs}</span> / {scanStats.totalSubs}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">إجمالي الروابط الفريدة</p>
+              <p className="text-lg font-bold text-primary mt-0.5">{scanStats.uniqueUrls} صورة</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">حالة بروكسي Worker</p>
+              <p className="text-xs font-semibold mt-1 flex items-center gap-1">
+                {scanStats.workerUrl ? (
+                  <span className="text-emerald-500 inline-flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5" /> جاهز ومفعل
+                  </span>
+                ) : (
+                  <span className="text-amber-500 inline-flex items-center gap-1">
+                    <AlertTriangle className="w-3.5 h-3.5" /> غير محدد (تخزين مباشر)
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-4 p-3 rounded-lg bg-secondary/30 border border-border flex-wrap">
+          <div className="space-y-0.5">
+            <Label className="text-sm font-medium text-foreground">توجيه الصور عبر Cloudflare Worker Proxy</Label>
+            <p className="text-xs text-muted-foreground">
+              يخفي عنوان Supabase ويخزن الصور مؤقتاً في كاش إيدج Cloudflare لتسريع فتح القنوات على شاشات الأندرويد وTV Box.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="workerProxyToggle"
+              checked={useWorkerProxy}
+              onChange={(e) => setUseWorkerProxy(e.target.checked)}
+              className="w-4 h-4 accent-primary rounded cursor-pointer"
+            />
+            <Label htmlFor="workerProxyToggle" className="text-xs cursor-pointer">تفعيل البروكسي</Label>
+          </div>
+        </div>
+
+        {migrateProgress && (
+          <div className="space-y-2 p-3 rounded-lg bg-primary/10 border border-primary/20">
+            <div className="flex justify-between text-xs font-medium text-foreground">
+              <span>{migrateProgress.stage}</span>
+              <span>{Math.round((migrateProgress.current / migrateProgress.total) * 100)}%</span>
+            </div>
+            <div className="w-full bg-secondary h-2 rounded-full overflow-hidden">
+              <div
+                className="bg-primary h-full transition-all duration-300"
+                style={{ width: `${(migrateProgress.current / migrateProgress.total) * 100}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {migrateLogs.length > 0 && (
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground">سجل تقدم العملية</Label>
+            <div className="max-h-40 overflow-y-auto rounded-lg bg-black/60 p-2.5 font-mono text-[11px] text-green-400 space-y-0.5 border border-border" dir="ltr">
+              {migrateLogs.map((log, idx) => (
+                <div key={idx}>{log}</div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <Button
+          type="button"
+          onClick={handleStartImageMigration}
+          disabled={migratingImages}
+          className="w-full bg-primary text-primary-foreground hover:bg-primary/90 font-medium"
+        >
+          {migratingImages ? (
+            <>
+              <Loader2 className="w-4 h-4 ml-2 animate-spin" />
+              جارٍ سحب ورفع الصور وتحديث القنوات...
+            </>
+          ) : (
+            <>
+              <Play className="w-4 h-4 ml-2 fill-current" />
+              بدء الترحيل التلقائي لجميع الصور إلى السحابة الآن
+            </>
+          )}
         </Button>
       </div>
 
