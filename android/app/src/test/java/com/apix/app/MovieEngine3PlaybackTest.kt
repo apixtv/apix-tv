@@ -37,4 +37,25 @@ class MovieEngine3PlaybackTest {
         assertEquals(listOf(caption), next.subtitles)
         assertEquals(caption.url, next.subtitleUrl)
     }
+
+    @Test fun cinemaOsSourcesGroupInNumberedOrder() {
+        val s2 = ExtractorLink("مصدر سيرفري 2", "1080p", "https://media.test/2.m3u8").apply {
+            sourceId = "cinemaos_server_2"; quality = 1080
+        }
+        val s1 = ExtractorLink("مصدر سيرفري 1", "Auto", "https://media.test/1.mpd").apply {
+            sourceId = "cinemaos_server_1"; quality = 0
+        }
+        val p1 = ExtractorLink("سيرفر الأساسي", "1080p", "https://media.test/p1.m3u8").apply {
+            sourceId = "p1"; quality = 1080
+        }
+        val p2 = ExtractorLink("سيرفر الأساسي 2", "1080p", "https://media.test/p2.m3u8").apply {
+            sourceId = "p2"; quality = 1080
+        }
+        val grouped = ApixUnifiedPlayback.group(listOf(s2, p2, s1, p1))
+        assertEquals(4, grouped.size)
+        assertEquals("سيرفر الأساسي", grouped[0].name)
+        assertEquals("سيرفر الأساسي 2", grouped[1].name)
+        assertEquals("مصدر سيرفري 1", grouped[2].name)
+        assertEquals("مصدر سيرفري 2", grouped[3].name)
+    }
 }

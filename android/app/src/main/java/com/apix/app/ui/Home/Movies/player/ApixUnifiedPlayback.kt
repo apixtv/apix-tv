@@ -98,43 +98,34 @@ object ApixUnifiedPlayback {
 
     /** Groups raw extractor links into servers + quality variants. */
     private fun extractCinemaServerNumber(link: ExtractorLink): Int? {
-        val id = link.sourceId
-        if (id != null && id.startsWith("cinemaos_server_")) {
+        val id = link.sourceId.orEmpty()
+        if (id.startsWith("cinemaos_server_")) {
             val num = id.removePrefix("cinemaos_server_").toIntOrNull()
             if (num != null) return num
         }
-        if (link.source.startsWith("مصدر سيرفري")) {
-            val digits = link.source.filter { it.isDigit() }
-            val num = digits.toIntOrNull()
-            if (num != null) return num
-        }
-        return null
+        val isCinema = id.contains("cinemaos", ignoreCase = true) ||
+            link.source.contains("مصدر سيرفري") ||
+            link.source.contains("CinemaOS", ignoreCase = true)
+        if (!isCinema) return null
+        val match = Regex("""(?:مصدر\s*سيرفري|سيرفر)\s*(\d+)""").find(link.source)
+            ?: Regex("""(?:مصدر\s*سيرفري|سيرفر)\s*(\d+)""").find(link.name)
+        return match?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
 
     fun group(links: List<ExtractorLink>): List<Server> {
         val servers = LinkedHashMap<String, Server>()
         val seenUrls = HashSet<String>()
 
-        val linkComparator = Comparator<ExtractorLink> { a, b ->
-            val rankA = when (a.source) {
+        val linkComparator = compareBy<ExtractorLink> { link ->
+            when (link.source) {
                 "سيرفر الرئيسي", "سيرفر الأساسي" -> 0
                 "سيرفر الأساسي 2" -> 1
-                else -> 2
+                else -> if (extractCinemaServerNumber(link) != null) 2 else 3
             }
-            val rankB = when (b.source) {
-                "سيرفر الرئيسي", "سيرفر الأساسي" -> 0
-                "سيرفر الأساسي 2" -> 1
-                else -> 2
-            }
-            if (rankA != rankB) return@Comparator rankA.compareTo(rankB)
-
-            val numA = extractCinemaServerNumber(a)
-            val numB = extractCinemaServerNumber(b)
-            if (numA != null && numB != null) {
-                return@Comparator numA.compareTo(numB)
-            }
-
-            ApixLinkPolicy.score(b).compareTo(ApixLinkPolicy.score(a))
+        }.thenBy { link ->
+            extractCinemaServerNumber(link) ?: Int.MAX_VALUE
+        }.thenByDescending { link ->
+            ApixLinkPolicy.score(link)
         }
 
         links.asSequence()

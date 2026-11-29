@@ -400,7 +400,7 @@ object CinemaOsWebViewExtractor {
                     candidate.firstSeenAt
                 }
             )
-            .distinctBy { it.url }
+            .distinctBy { canonicalManifestKey(it.url) }
 
         val subtitleCandidates = captured.subtitles.values
             .filterNot { captured.failedUrls.contains(it.url) }
