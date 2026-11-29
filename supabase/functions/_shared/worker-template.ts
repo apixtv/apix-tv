@@ -124,7 +124,7 @@ export default {
 
       let subPath = url.pathname.replace(/^\/(apk|cdn|img|channel-icons)\//, "");
       let fullPath = subPath;
-      if (url.pathname.startsWith("/channel-icons/") || (url.pathname.startsWith("/img/") && !subPath.startsWith("channel-icons/"))) {
+      if (url.pathname.startsWith("/channel-icons/") || ((url.pathname.startsWith("/img/") || url.pathname.startsWith("/cdn/")) && !subPath.startsWith("channel-icons/"))) {
         fullPath = "channel-icons/" + subPath;
       }
 

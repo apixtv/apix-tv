@@ -102,7 +102,7 @@ serve(async (req) => {
 
         let targetUrl = "";
         if (workerUrl) {
-          targetUrl = `${workerUrl}/img/channel-icons/${fileName}`;
+          targetUrl = `${workerUrl}/cdn/channel-icons/${fileName}`;
         } else {
           const { data: pub } = supabase.storage.from("app-builds").getPublicUrl(storagePath);
           targetUrl = pub.publicUrl;

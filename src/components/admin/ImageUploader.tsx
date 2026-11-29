@@ -91,7 +91,7 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
       // Determine final URL (proxy via Worker if available, else direct Supabase storage)
       let finalUrl = '';
       if (workerUrl) {
-        finalUrl = `${workerUrl}/img/channel-icons/${fileName}`;
+        finalUrl = `${workerUrl}/cdn/channel-icons/${fileName}`;
       } else {
         const { data: pubData } = supabase.storage
           .from('app-builds')
@@ -128,7 +128,7 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
   };
 
   const hasUrl = value && value.trim() !== '';
-  const isWorkerProxied = hasUrl && (value.includes('/img/') || (workerUrl && value.startsWith(workerUrl)));
+  const isWorkerProxied = hasUrl && ((value.includes('/cdn/') || value.includes('/img/')) || (workerUrl && value.startsWith(workerUrl)));
   const isSupabaseStored = hasUrl && value.includes('supabase.co');
 
   return (

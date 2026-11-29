@@ -241,7 +241,7 @@ const SystemSettingsManager: React.FC = () => {
 
           let targetUrl = '';
           if (useWorkerProxy && wUrl) {
-            targetUrl = `${wUrl}/img/channel-icons/${fileName}`;
+            targetUrl = `${wUrl}/cdn/channel-icons/${fileName}`;
           } else {
             const { data: pub } = supabase.storage.from('app-builds').getPublicUrl(storagePath);
             targetUrl = pub.publicUrl;
