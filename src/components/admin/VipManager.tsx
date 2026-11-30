@@ -7,7 +7,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
-import { Crown, Plus, Trash2, X, Shield, Tv, Smartphone, Key, Copy, Check, Ban, RefreshCw } from 'lucide-react';
+import { Crown, Plus, Trash2, X, Shield, Tv, Smartphone, Key, Copy, Check, Ban, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 interface VipAdsRow {
   id: string;
@@ -67,6 +68,19 @@ export default function VipManager() {
   const [draftAccess, setDraftAccess] = useState(emptyAccess);
   const [editingAccessId, setEditingAccessId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [expandedAccounts, setExpandedAccounts] = useState<Set<string>>(new Set());
+
+  const toggleAccountExpansion = (accountId: string) => {
+    setExpandedAccounts((prev) => {
+      const next = new Set(prev);
+      if (next.has(accountId)) {
+        next.delete(accountId);
+      } else {
+        next.add(accountId);
+      }
+      return next;
+    });
+  };
 
   // Load Ads Subscriptions
   const loadAds = async () => {
@@ -343,11 +357,18 @@ export default function VipManager() {
     }
   };
 
-  const copyCredentials = (acc: VipAccessAccount) => {
+  const copyCodeOnly = (acc: VipAccessAccount) => {
+    navigator.clipboard.writeText(acc.code);
+    setCopiedId(acc.id);
+    toast({ title: 'تم نسخ كود الدخول فقط' });
+    setTimeout(() => setCopiedId(null), 2500);
+  };
+
+  const copyWithDetails = (acc: VipAccessAccount) => {
     const text = `بيانات اشتراك APiX TV PLUS:\nاسم المستخدم: ${acc.username}\nكود الدخول: ${acc.code}\nالأجهزة المسموحة: ${acc.max_devices}\nينتهي في: ${new Date(acc.expires_at).toLocaleDateString('ar')}`;
     navigator.clipboard.writeText(text);
     setCopiedId(acc.id);
-    toast({ title: 'تم نسخ بيانات الاشتراك إلى الحافظة' });
+    toast({ title: 'تم نسخ بيانات الاشتراك كاملة مع الرسالة' });
     setTimeout(() => setCopiedId(null), 2500);
   };
 
@@ -564,16 +585,30 @@ export default function VipManager() {
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => copyCredentials(acc)}
-                          className="h-8 text-xs"
-                          title="نسخ بيانات الدخول"
-                        >
-                          {copiedId === acc.id ? <Check className="w-3.5 h-3.5 text-green-500 ml-1" /> : <Copy className="w-3.5 h-3.5 ml-1" />}
-                          {copiedId === acc.id ? 'تم النسخ' : 'نسخ الكود'}
-                        </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 text-xs gap-1"
+                              title="خيارات نسخ الكود"
+                            >
+                              {copiedId === acc.id ? <Check className="w-3.5 h-3.5 text-green-500 ml-1" /> : <Copy className="w-3.5 h-3.5 ml-1" />}
+                              <span>{copiedId === acc.id ? 'تم النسخ' : 'نسخ الكود'}</span>
+                              <ChevronDown className="w-3 h-3 opacity-60" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="bg-popover border-border z-50">
+                            <DropdownMenuItem onClick={() => copyCodeOnly(acc)} className="cursor-pointer">
+                              <Key className="w-4 h-4 ml-2 text-primary" />
+                              نسخ الكود فقط ({acc.code})
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => copyWithDetails(acc)} className="cursor-pointer">
+                              <Copy className="w-4 h-4 ml-2 text-muted-foreground" />
+                              نسخ الكود مع رسالة التفاصيل
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                         <Button size="sm" variant="ghost" onClick={() => editAccessAccount(acc)} className="h-8 text-xs">
                           تعديل
                         </Button>
@@ -586,12 +621,36 @@ export default function VipManager() {
                     {/* Linked Devices Section */}
                     {linkedCount > 0 ? (
                       <div className="pt-2 border-t border-border/60">
-                        <p className="text-xs font-bold text-muted-foreground mb-1.5 flex items-center gap-1">
-                          <Smartphone className="w-3.5 h-3.5" />
-                          الأجهزة المسجلة على هذا الاشتراك:
-                        </p>
+                        <div className="flex items-center justify-between mb-1.5 flex-wrap gap-2">
+                          <p className="text-xs font-bold text-muted-foreground flex items-center gap-1">
+                            <Smartphone className="w-3.5 h-3.5" />
+                            الأجهزة المسجلة على هذا الاشتراك ({linkedCount}):
+                          </p>
+                          {linkedCount > 3 && (
+                            <button
+                              type="button"
+                              onClick={() => toggleAccountExpansion(acc.id)}
+                              className="text-xs text-primary hover:underline font-bold flex items-center gap-1"
+                            >
+                              {expandedAccounts.has(acc.id) ? (
+                                <>
+                                  <ChevronUp className="w-3 h-3" />
+                                  إخفاء بقية الأجهزة
+                                </>
+                              ) : (
+                                <>
+                                  <ChevronDown className="w-3 h-3" />
+                                  عرض بقية المستخدمين ({linkedCount - 3})
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
                         <div className="space-y-1.5">
-                          {acc.linked_devices.map((dev, idx) => (
+                          {(expandedAccounts.has(acc.id)
+                            ? acc.linked_devices
+                            : acc.linked_devices.slice(0, 3)
+                          ).map((dev, idx) => (
                             <div
                               key={dev.device_id || idx}
                               className={`flex items-center justify-between p-2 rounded-lg text-xs border ${

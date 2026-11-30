@@ -339,7 +339,7 @@ const ChannelManager: React.FC<ChannelManagerProps> = ({ categoryId, categoryNam
       </CardContent>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="bg-card border-border max-w-3xl max-h-[90vh]">
+        <DialogContent className="bg-card border-border w-[95vw] sm:max-w-3xl max-h-[90vh] overflow-hidden p-4 sm:p-6">
           <DialogHeader><DialogTitle>{editingChannel ? 'تعديل القناة' : 'إضافة قناة جديدة'}</DialogTitle></DialogHeader>
           <ScrollArea className="max-h-[70vh] pr-4">
             <div className="space-y-6 py-4">

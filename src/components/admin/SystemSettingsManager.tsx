@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Loader2, Cloud, Upload, HardDrive, Volume2, Plus, Trash2, RefreshCw, Rocket, Image as ImageIcon, ShieldCheck, CheckCircle2, AlertTriangle, Play } from 'lucide-react';
+import { Loader2, Cloud, Upload, Download, HardDrive, Volume2, Plus, Trash2, RefreshCw, Rocket, Image as ImageIcon, ShieldCheck, CheckCircle2, AlertTriangle, Play } from 'lucide-react';
 import { adminDb } from '@/lib/adminDb';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -26,6 +26,7 @@ const SystemSettingsManager: React.FC = () => {
   const [appDisplayMode, setAppDisplayMode] = useState<'hybrid' | 'live' | 'movies'>('hybrid');
   const [bulkCaching, setBulkCaching] = useState<null | 'on' | 'off'>(null);
   const [importing, setImporting] = useState(false);
+  const [exportingJson, setExportingJson] = useState(false);
   const [uploadingAudio, setUploadingAudio] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const [audioSources, setAudioSources] = useState<AudioSource[]>([{ name: '', url: '' }]);
@@ -370,6 +371,108 @@ const SystemSettingsManager: React.FC = () => {
     }
   };
 
+  const handleExportJson = async () => {
+    setExportingJson(true);
+    try {
+      const [catsRes, chansRes, menusRes, subsRes] = await Promise.all([
+        supabase.from('categories').select('*').order('sort_order'),
+        supabase.from('channels').select('*').order('sort_order'),
+        supabase.from('side_menus').select('*').order('sort_order'),
+        supabase.from('sub_channels').select('*').order('sort_order'),
+      ]);
+
+      const errors: string[] = [];
+      if (catsRes.error) errors.push(`categories: ${catsRes.error.message}`);
+      if (chansRes.error) errors.push(`channels: ${chansRes.error.message}`);
+      if (menusRes.error) errors.push(`side_menus: ${menusRes.error.message}`);
+      if (subsRes.error) errors.push(`sub_channels: ${subsRes.error.message}`);
+      if (errors.length) throw new Error(errors.join(' • '));
+
+      const categories = catsRes.data ?? [];
+      const channels = chansRes.data ?? [];
+      const sideMenus = menusRes.data ?? [];
+      const subChannels = subsRes.data ?? [];
+
+      const categoriesWithChannels = categories.map((cat) => ({
+        ...cat,
+        channels: channels
+          .filter((ch) => ch.category_id === cat.id)
+          .map((ch) => ({
+            ...ch,
+            web_stream: ch.web_stream,
+            android_stream: ch.android_stream,
+          })),
+      }));
+
+      const sideMenusWithSubs = sideMenus.map((menu) => ({
+        ...menu,
+        sub_channels: subChannels
+          .filter((sc) => sc.side_menu_id === menu.id)
+          .map((sc) => ({
+            ...sc,
+            web_stream: sc.web_stream,
+            android_stream: sc.android_stream,
+          })),
+      }));
+
+      const orphanChannels = channels.filter(
+        (ch) => !ch.category_id || !categories.some((c) => c.id === ch.category_id)
+      );
+
+      const payload = {
+        meta: {
+          source: 'supabase-cloud',
+          exportedAt: new Date().toISOString(),
+          version: 2,
+          counts: {
+            categories: categories.length,
+            channels: channels.length,
+            sideMenus: sideMenus.length,
+            subChannels: subChannels.length,
+          },
+          warnings: errors,
+        },
+        data: {
+          categories: categoriesWithChannels,
+          sideMenus: sideMenusWithSubs,
+          orphanChannels,
+          raw: {
+            categories,
+            channels,
+            side_menus: sideMenus,
+            sub_channels: subChannels,
+          },
+        },
+      };
+
+      if (categories.length === 0 && channels.length === 0) {
+        toast.warning('لا توجد بيانات لتنزيلها حالياً');
+        return;
+      }
+
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      a.href = url;
+      a.download = `apix-channels-backup-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+
+      toast.success(
+        `تم تنزيل النسخة الاحتياطية (${categories.length} أقسام • ${channels.length} قنوات • ${sideMenus.length} باقات)`
+      );
+    } catch (e: any) {
+      toast.error(`فشل التصدير: ${e?.message ?? 'خطأ غير معروف'}`);
+    } finally {
+      setExportingJson(false);
+    }
+  };
+
   const handleApplyAudioSources = async () => {
     const sources = audioSources.map((a) => ({ name: a.name.trim(), url: a.url.trim() })).filter((a) => a.name && a.url);
     if (sources.length === 0 || selectedSubChannels.length === 0) {
@@ -441,16 +544,16 @@ const SystemSettingsManager: React.FC = () => {
     <div className="space-y-6">
 
 
-      {/* Import JSON */}
+      {/* Import & Export JSON (Unified Card) */}
       <div className="bg-card rounded-2xl p-6 border border-border space-y-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
             <Upload className="w-5 h-5 text-primary" />
           </div>
           <div>
-            <h3 className="text-lg font-bold text-foreground">استيراد ملف قنوات JSON</h3>
+            <h3 className="text-lg font-bold text-foreground">إدارة ملفات القنوات JSON (استيراد ونسخ احتياطي)</h3>
             <p className="text-sm text-muted-foreground">
-              يحذف القنوات الحالية ويستبدلها من الملف فقط، مع تجاهل مفاتيح وإعدادات وتحديثات المشروع القديم.
+              تصدير نسخة احتياطية من كافة الأقسام والقنوات الحالية كملف JSON، أو استيراد ملف جديد واستبدال القنوات.
             </p>
           </div>
         </div>
@@ -464,17 +567,33 @@ const SystemSettingsManager: React.FC = () => {
             if (f) handleImportFile(f);
           }}
         />
-        <Button
-          onClick={() => fileRef.current?.click()}
-          disabled={importing}
-          variant="outline"
-        >
-          {importing ? (
-            <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> جارٍ الاستيراد...</>
-          ) : (
-            <><Upload className="w-4 h-4 mr-2" /> اختر ملف JSON واستورده</>
-          )}
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          <Button
+            onClick={() => fileRef.current?.click()}
+            disabled={importing}
+            variant="outline"
+            className="gap-2"
+          >
+            {importing ? (
+              <><Loader2 className="w-4 h-4 animate-spin" /> جارٍ الاستيراد...</>
+            ) : (
+              <><Upload className="w-4 h-4" /> استيراد ملف قنوات JSON</>
+            )}
+          </Button>
+
+          <Button
+            onClick={handleExportJson}
+            disabled={exportingJson}
+            variant="outline"
+            className="gap-2 border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary font-bold"
+          >
+            {exportingJson ? (
+              <><Loader2 className="w-4 h-4 animate-spin" /> جارٍ تجهيز الملف...</>
+            ) : (
+              <><Download className="w-4 h-4" /> تنزيل القنوات كجيسون (نسخ احتياطي)</>
+            )}
+          </Button>
+        </div>
       </div>
 
       {/* Bulk offline cache toggle */}

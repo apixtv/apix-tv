@@ -8,8 +8,6 @@ import NotificationManager from '@/components/admin/NotificationManager';
 import AdConfigManager from '@/components/admin/AdConfigManager';
 import SecurityConfigManager from '@/components/admin/SecurityConfigManager';
 import AppUpdateManager from '@/components/admin/AppUpdateManager';
-import LauncherUpdateManager from '@/components/admin/LauncherUpdateManager';
-import BackupButton from '@/components/admin/BackupButton';
 import GateConfigManager from '@/components/admin/GateConfigManager';
 import AdminUsersManager from '@/components/admin/AdminUsersManager';
 import BanConfigManager from '@/components/admin/BanConfigManager';
@@ -42,22 +40,67 @@ const AdminDashboard: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<{ id: string; name: string } | null>(null);
   const [showSettingsSection, setShowSettingsSection] = useState(true);
   const [settingsConfigLoaded, setSettingsConfigLoaded] = useState(false);
-  const [installPrompt, setInstallPrompt] = useState<any>(null);
+    const [installPrompt, setInstallPrompt] = useState<any>(() => 
+    typeof window !== 'undefined' ? (window as any).deferredPrompt || null : null
+  );
+  const [isAppInstalled, setIsAppInstalled] = useState<boolean>(false);
 
   useEffect(() => {
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (window.navigator as any).standalone === true;
+    if (isStandalone) {
+      setIsAppInstalled(true);
+    }
+
+    if ((window as any).deferredPrompt) {
+      setInstallPrompt((window as any).deferredPrompt);
+    }
+
     const handlePrompt = (e: any) => {
       e.preventDefault();
+      (window as any).deferredPrompt = e;
       setInstallPrompt(e);
     };
+
+    const handlePromptReady = () => {
+      if ((window as any).deferredPrompt) {
+        setInstallPrompt((window as any).deferredPrompt);
+      }
+    };
+
+    const handleInstalled = () => {
+      setIsAppInstalled(true);
+      setInstallPrompt(null);
+      (window as any).deferredPrompt = null;
+      toast.success('تم تثبيت لوحة التحكم كتطبيق بنجاح!');
+    };
+
     window.addEventListener('beforeinstallprompt', handlePrompt);
-    return () => window.removeEventListener('beforeinstallprompt', handlePrompt);
+    window.addEventListener('pwa-prompt-ready', handlePromptReady);
+    window.addEventListener('pwa-installed', handleInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handlePrompt);
+      window.removeEventListener('pwa-prompt-ready', handlePromptReady);
+      window.removeEventListener('pwa-installed', handleInstalled);
+    };
   }, []);
 
   const handleInstallApp = async () => {
-    if (installPrompt) {
-      installPrompt.prompt();
-      const res = await installPrompt.userChoice;
-      if (res.outcome === 'accepted') setInstallPrompt(null);
+    const promptEvent = installPrompt || (window as any).deferredPrompt;
+    if (promptEvent) {
+      try {
+        await promptEvent.prompt();
+        const res = await promptEvent.userChoice;
+        if (res?.outcome === 'accepted') {
+          setInstallPrompt(null);
+          (window as any).deferredPrompt = null;
+          setIsAppInstalled(true);
+          toast.success('تم بدء تثبيت لوحة التحكم!');
+        } else {
+          toast.info('تم إلغاء التثبيت');
+        }
+      } catch (err) {
+        console.error('Install prompt error:', err);
+      }
     } else {
       toast.info('لتثبيت اللوحة كتطبيق على هاتفك: افتح خيارات المتصفح (⋮) ثم اضغط "إضافة إلى الشاشة الرئيسية" أو "تثبيت التطبيق"');
     }
@@ -125,11 +168,11 @@ const AdminDashboard: React.FC = () => {
                 variant="outline"
                 size="sm"
                 onClick={handleInstallApp}
-                className="border-primary/50 text-primary hover:bg-primary/10 gap-1.5 h-9"
+                className="gap-2 border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary font-bold shadow-sm"
               >
                 <Download className="w-4 h-4" />
-                <span className="hidden sm:inline">تثبيت اللوحة كـ تطبيق</span>
-                <span className="sm:hidden">تثبيت كـ تطبيق</span>
+                <span className="hidden sm:inline">{isAppInstalled ? 'اللوحة مثبتة كتطبيق' : 'تثبيت اللوحة كـ تطبيق'}</span>
+                <span className="sm:hidden">{isAppInstalled ? 'مثبتة' : 'تثبيت كـ تطبيق'}</span>
               </Button>
               <Button variant="outline" size="sm" onClick={logout}
                 className="border-border hover:bg-destructive hover:text-destructive-foreground hover:border-destructive h-9">
@@ -237,10 +280,7 @@ const AdminDashboard: React.FC = () => {
             <div className="max-w-2xl space-y-6">
               {/* Full system settings: Import JSON + Bulk offline cache + Encrypt + GitHub + behavior */}
               <SystemSettingsManager />
-
-              <BackupButton />
               <AppUpdateManager />
-              <LauncherUpdateManager />
 
               <div className="bg-card rounded-2xl p-6 border border-border space-y-6">
                 <h3 className="text-lg font-bold text-foreground">إعدادات عامة</h3>

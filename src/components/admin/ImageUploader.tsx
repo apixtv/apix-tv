@@ -132,7 +132,7 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
   const isSupabaseStored = hasUrl && value.includes('supabase.co');
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 w-full min-w-0 max-w-full overflow-hidden">
       <div className="flex items-center justify-between">
         <Label className="text-foreground font-medium">{label} (اختياري)</Label>
         {hasUrl && (
@@ -201,14 +201,14 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
         </TabsContent>
 
         <TabsContent value="url" className="mt-0">
-          <div className="relative">
+          <div className="relative w-full min-w-0">
             <Link className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
               type="url"
               value={value}
               onChange={handleUrlChange}
               placeholder="https://..."
-              className="pr-10 bg-secondary border-border font-mono text-xs"
+              className="pr-10 bg-secondary border-border font-mono text-xs w-full min-w-0"
               dir="ltr"
             />
           </div>
@@ -217,7 +217,7 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
 
       {/* Image Preview & Status */}
       {hasUrl && (
-        <div className="flex items-center gap-3 p-3 rounded-xl bg-secondary/60 border border-border">
+        <div className="flex items-center gap-3 p-3 rounded-xl bg-secondary/60 border border-border w-full min-w-0 max-w-full overflow-hidden">
           <div className="w-14 h-14 rounded-lg bg-background/80 border border-border flex items-center justify-center overflow-hidden shrink-0">
             {previewError ? (
               <ImageOff className="w-6 h-6 text-muted-foreground" />
@@ -231,26 +231,26 @@ const ImageUploader: React.FC<ImageUploaderProps> = ({
               />
             )}
           </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 mb-0.5">
-              <span className="text-xs font-semibold text-foreground">
+          <div className="flex-1 min-w-0 overflow-hidden">
+            <div className="flex items-center gap-1.5 mb-0.5 flex-wrap min-w-0">
+              <span className="text-xs font-semibold text-foreground shrink-0">
                 {previewError ? 'فشل تحميل الصورة' : 'معاينة الشعار'}
               </span>
               {isWorkerProxied ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-primary/10 text-primary border border-primary/20">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-primary/10 text-primary border border-primary/20 shrink-0">
                   <ShieldCheck className="w-3 h-3" /> بروكسي مشفر
                 </span>
               ) : isSupabaseStored ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 shrink-0">
                   <CheckCircle2 className="w-3 h-3" /> سحابة APiX
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-muted text-muted-foreground border border-border">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-muted text-muted-foreground border border-border shrink-0">
                   <Globe className="w-3 h-3" /> رابط خارجي
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-muted-foreground truncate font-mono" dir="ltr">
+            <p className="text-[11px] text-muted-foreground truncate font-mono block w-full min-w-0 overflow-hidden" dir="ltr" title={value}>
               {value}
             </p>
           </div>

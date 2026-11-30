@@ -1,10 +1,10 @@
 {
   "id": "/admin-h",
-  "name": "APiX TV - لوحة تحكم المشرف",
+  "name": "APiX TV - لوحة التحكم",
   "short_name": "لوحة التحكم",
   "description": "لوحة تحكم المشرف APiX TV PLUS",
   "start_url": "/admin-h",
-  "scope": "/",
+  "scope": "/admin-h",
   "display": "standalone",
   "background_color": "#0a0a0a",
   "theme_color": "#f59e0b",
@@ -14,13 +14,13 @@
       "src": "/icons/admin-icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "/icons/admin-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ],
   "categories": [
