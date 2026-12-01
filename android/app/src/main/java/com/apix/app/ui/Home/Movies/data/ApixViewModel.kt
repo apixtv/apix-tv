@@ -84,9 +84,12 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
             val results = withContext(Dispatchers.IO) {
                 runCatching { repo.searchContent(q, 1, state.value.catalog) }.getOrDefault(emptyList())
             }
-            val local = state.value.catalog.allItems().filterNot { it.isTimdpAnime() }.filter {
-                it.title.contains(q, true) || it.subtitle.contains(q, true)
-            }
+            // AniList search returns franchise-root cards with sequel seasons merged.
+            // Ignore pre-migration AniList cache entries so they cannot re-add a sequel
+            // as a separate standalone search result.
+            val local = state.value.catalog.allItems()
+                .filterNot { it.isAniList() || it.isTimdpAnime() }
+                .filter { it.title.contains(q, true) || it.subtitle.contains(q, true) }
             val merged = (results + local).distinctBy(::searchIdentity)
             state.value = state.value.copy(
                 searchResults = merged, searchPage = 1,

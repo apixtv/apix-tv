@@ -249,9 +249,11 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                                 if (primaryReady) {
                                     launchJob?.cancel()
                                     doLaunch()
-                                } else if (launchJob == null) {
+                                } else if (launchJob == null && !item.isAniList()) {
+                                    // Movie/series may start after a short grace period. Anime waits
+                                    // for both independent WebView resolvers (or their own timeout).
                                     launchJob = requestScope.launch(Dispatchers.Main) {
-                                        kotlinx.coroutines.delay(if (item.isAniList()) 7_000L else 1_600L)
+                                        kotlinx.coroutines.delay(1_600L)
                                         if (generation == requestGeneration && !launched) {
                                             doLaunch()
                                         }
