@@ -131,8 +131,7 @@ object AnimeEmbedResolver {
                                 var btn = document.getElementById('start') || 
                                           document.querySelector('button[aria-label*="Play"]') ||
                                           document.querySelector('#intro button');
-                                if (btn) {
-                                    btn.removeAttribute('disabled');
+                                if (btn && !btn.hasAttribute('disabled')) {
                                     btn.click();
                                     return true;
                                 }

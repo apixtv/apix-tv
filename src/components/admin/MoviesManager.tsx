@@ -127,6 +127,30 @@ export default function MoviesManager() {
 
   return (
     <div className="space-y-6">
+      {/* محركات الأنمي المستقلة (AniList) */}
+      <section className="space-y-4 border-b border-border pb-5">
+        <h2 className="text-xl font-bold text-foreground">محركات الأنمي (AniList)</h2>
+        <p className="text-sm text-muted-foreground">
+          التحكم في مصادر تشغيل الأنمي المستقلة المبنية على AniList GraphQL:
+        </p>
+        <div className="flex items-center justify-between gap-4">
+          <Label htmlFor="animeSource1Enabled">مصدر الأنمي 1 (AniEmbed)</Label>
+          <Switch
+            id="animeSource1Enabled"
+            checked={config.animeSource1Enabled}
+            onCheckedChange={v => setConfig(c => ({ ...c, animeSource1Enabled: v }))}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <Label htmlFor="animeSource2Enabled">مصدر الأنمي 2 (AnimeEmbed)</Label>
+          <Switch
+            id="animeSource2Enabled"
+            checked={config.animeSource2Enabled}
+            onCheckedChange={v => setConfig(c => ({ ...c, animeSource2Enabled: v }))}
+          />
+        </div>
+      </section>
+
       <section className="space-y-4 border-b border-border pb-5">
         <h2 className="text-xl font-bold text-foreground">محرك الأفلام</h2>
         {(['enabled', 'timpdEnabled', 'vidyEnabled', 'vixsrcEnabled'] as const).map((key, i) => (

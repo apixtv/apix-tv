@@ -343,43 +343,33 @@ object AniListService {
             else -> 0
         }
 
-        // Build logical seasons and episodes
+        // Build logical seasons and episodes: movie has no seasons (season 0/ep 1);
+        // series has 1 logical season with numbered episodes strictly up to available count.
         val seasons = if (isMovie) {
-            listOf(
-                ApixSeason(
-                    number = 1,
-                    title = "فيلم",
-                    episodes = listOf(
-                        ApixEpisode(
-                            id = "anilist_${id}_m1",
-                            number = 1,
-                            season = 1,
-                            title = displayTitle,
-                            overview = desc,
-                            stillUrl = poster
-                        )
+            emptyList()
+        } else {
+            val epCount = availableEpisodes
+            if (epCount > 0) {
+                val eps = (1..epCount).map { epNum ->
+                    ApixEpisode(
+                        id = "anilist_${id}_s1_e$epNum",
+                        number = epNum,
+                        season = 1,
+                        title = "الحلقة $epNum",
+                        overview = "",
+                        stillUrl = poster
+                    )
+                }
+                listOf(
+                    ApixSeason(
+                        number = 1,
+                        title = "الموسم 1",
+                        episodes = eps
                     )
                 )
-            )
-        } else {
-            val epCount = if (availableEpisodes > 0) availableEpisodes else 12
-            val eps = (1..epCount).map { epNum ->
-                ApixEpisode(
-                    id = "anilist_${id}_s1_e$epNum",
-                    number = epNum,
-                    season = 1,
-                    title = "الحلقة $epNum",
-                    overview = "",
-                    stillUrl = poster
-                )
+            } else {
+                emptyList()
             }
-            listOf(
-                ApixSeason(
-                    number = 1,
-                    title = "الموسم 1",
-                    episodes = eps
-                )
-            )
         }
 
         val alts = mutableListOf<String>()

@@ -6,7 +6,6 @@ import com.apix.app.ui.Home.Movies.data.ExtractorLink
 import com.apix.app.ui.Home.Movies.data.ExtractorLinkType
 import com.apix.app.ui.Home.Movies.data.anime.AniEmbedResolver
 import com.apix.app.ui.Home.Movies.data.anime.AnimeEmbedResolver
-import com.apix.app.ui.Home.Movies.data.anime.AnimeModelsKt
 import com.apix.app.ui.Home.Movies.data.anime.AnimePlaybackManager
 import com.apix.app.ui.Home.Movies.data.anime.AnimeStream
 import com.apix.app.ui.Home.Movies.data.anime.AnimeSubtitle
