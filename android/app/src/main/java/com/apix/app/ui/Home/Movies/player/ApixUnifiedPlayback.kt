@@ -148,9 +148,14 @@ object ApixUnifiedPlayback {
                     (link as? DrmExtractorLink)?.let { drm -> listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl).joinToString(":") }.orEmpty(),
                 ).joinToString("|")
                 if (!seenUrls.add(dedupeKey)) return@forEach
-                val rawDisplay = if (!link.sourceId.isNullOrBlank()) link.source.trim().ifBlank { link.name }
-                    else link.source.ifBlank { link.name }
-                val display = serverName(rawDisplay).ifBlank { link.name }
+                // Preserve names supplied by identified sources (CinemaOS / Movie Engine 3).
+                // Anime resolvers already provide the required public labels for their stable source IDs.
+                // Normalize only unidentified legacy links.
+                val display = if (!link.sourceId.isNullOrBlank()) {
+                    link.source.trim().ifBlank { link.name }
+                } else {
+                    serverName(link.source.ifBlank { link.name }).ifBlank { link.name }
+                }
                 val server = servers.getOrPut(key) {
                     Server(
                         id = link.sourceId?.takeIf { it.isNotBlank() } ?: key,
