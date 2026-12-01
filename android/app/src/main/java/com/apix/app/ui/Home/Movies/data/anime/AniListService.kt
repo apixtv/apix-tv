@@ -377,7 +377,7 @@ object AniListService {
         val backdrop = m.optString("bannerImage", "").ifBlank { poster }
 
         var desc = m.optString("description", "")
-        desc = desc.replace(Regex("<[^>]*>"), "").replace("&quot;", """).replace("&amp;", "&")
+        desc = desc.replace(Regex("<[^>]*>"), "").replace("&quot;", "\"").replace("&amp;", "&")
 
         val format = m.optString("format", "TV").uppercase(Locale.ROOT)
         val isMovie = format == "MOVIE"

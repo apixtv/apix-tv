@@ -95,10 +95,10 @@ class AnimeEngineTest {
             aniListId = 99999,
             title = "Adult Anime Title",
             kind = ApixKind.ANIME,
-            genres = listOf("Hentai", "Romance"),
+            tags = listOf("Hentai", "Romance"),
             contentProvider = "ANILIST"
         )
-        val isAdultGenre = adultItem.genres.any { it.equals("Hentai", ignoreCase = true) || it.equals("Ecchi", ignoreCase = true) }
+        val isAdultGenre = adultItem.tags.any { it.equals("Hentai", ignoreCase = true) || it.equals("Ecchi", ignoreCase = true) }
         assertTrue(isAdultGenre)
     }
 
