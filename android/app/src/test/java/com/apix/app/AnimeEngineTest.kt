@@ -125,7 +125,7 @@ class AnimeEngineTest {
             kind = ApixKind.MOVIE, tags = listOf("TIMPD", "animation"), originalLanguage = "ja",
         )
         val westernAnimation = timdpAnime.copy(id = "movie_654", tmdbId = 654, originalLanguage = "en")
-        assertTrue(timpdAnime.isTimdpAnime())
+        assertTrue(timdpAnime.isTimdpAnime())
         assertFalse(westernAnimation.isTimdpAnime())
     }
 
