@@ -140,7 +140,7 @@ fun DetailScreen(
                 }
             }
 
-            if (item != null && item.kind != ApixKind.MOVIE) {
+            if (item != null && item.kind != ApixKind.MOVIE && !item.isAnimeMovie()) {
                 item {
                     Spacer(Modifier.height(22.dp))
                     SectionHeader("الأجزاء والحلقات")

@@ -232,16 +232,26 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                                 doLaunch()
                             } else {
                                 val currentLinks = synchronized(links) { links.toList() }
+                                val hasAnimeSource1 = currentLinks.any {
+                                    it.sourceId == "anime_aniembed" || it.source.contains("مصدر رئيسي 1")
+                                }
+                                val hasAnimeSource2 = currentLinks.any {
+                                    it.sourceId == "anime_animeembed" || it.source.contains("مصدر رئيسي 2")
+                                }
                                 val hasServer1 = currentLinks.any { it.source.contains("سيرفر الأساسي") || it.source.contains("Vidy") }
                                 val hasServer2 = currentLinks.any { it.source.contains("سيرفر الأساسي 2") || it.source.contains("VixSrc") }
                                 val hasServer3 = currentLinks.any { it.sourceId?.startsWith("cinemaos") == true || it.source.contains("CinemaOS") || it.source.contains("مصدر سيرفري") }
-                                val primaryReady = (hasServer1 && hasServer2) || (isMovie && hasServer3 && (hasServer1 || hasServer2))
+                                val primaryReady = if (item.isAniList()) {
+                                    hasAnimeSource1 && hasAnimeSource2
+                                } else {
+                                    (hasServer1 && hasServer2) || (isMovie && hasServer3 && (hasServer1 || hasServer2))
+                                }
                                 if (primaryReady) {
                                     launchJob?.cancel()
                                     doLaunch()
                                 } else if (launchJob == null) {
                                     launchJob = requestScope.launch(Dispatchers.Main) {
-                                        kotlinx.coroutines.delay(1600L)
+                                        kotlinx.coroutines.delay(if (item.isAniList()) 7_000L else 1_600L)
                                         if (generation == requestGeneration && !launched) {
                                             doLaunch()
                                         }

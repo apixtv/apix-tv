@@ -2,6 +2,7 @@ package com.apix.app
 
 import com.apix.app.ui.Home.Movies.data.ApixItem
 import com.apix.app.ui.Home.Movies.data.ApixKind
+import com.apix.app.ui.Home.Movies.data.TimdpContentRules
 import com.apix.app.ui.Home.Movies.data.ExtractorLink
 import com.apix.app.ui.Home.Movies.data.ExtractorLinkType
 import com.apix.app.ui.Home.Movies.data.anime.AniEmbedResolver
@@ -100,6 +101,33 @@ class AnimeEngineTest {
         )
         val isAdultGenre = adultItem.tags.any { it.equals("Hentai", ignoreCase = true) || it.equals("Ecchi", ignoreCase = true) }
         assertTrue(isAdultGenre)
+    }
+
+    @Test
+    fun testAniListMoviesAreNotEpisodeBased() {
+        val movie = ApixItem(
+            id = "anilist_123",
+            aniListId = 123,
+            title = "Violet Evergarden: The Movie",
+            subtitle = "فيلم أنمي ياباني",
+            kind = ApixKind.ANIME,
+            contentProvider = "ANILIST",
+        )
+        val series = movie.copy(id = "anilist_456", aniListId = 456, subtitle = "مسلسل أنمي ياباني")
+        val foreignCartoonMovie = movie.copy(contentProvider = "TIMPD", tmdbId = 789)
+
+        assertTrue(movie.isAnimeMovie())
+        assertFalse(series.isAnimeMovie())
+        assertFalse(foreignCartoonMovie.isAnimeMovie())
+    }
+
+    @Test
+    fun testTimdpFiltersAnimeButKeepsWesternAnimation() {
+        assertTrue(TimdpContentRules.isAnime("ja", listOf(16)))
+        assertTrue(TimdpContentRules.isAnime("ko", listOf(16)))
+        assertTrue(TimdpContentRules.isAnime("zh", listOf(16)))
+        assertFalse(TimdpContentRules.isAnime("en", listOf(16)))
+        assertFalse(TimdpContentRules.isAnime("ja", listOf(28, 12)))
     }
 
     @Test

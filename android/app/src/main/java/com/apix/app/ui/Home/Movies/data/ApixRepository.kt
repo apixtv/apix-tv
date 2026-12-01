@@ -398,13 +398,27 @@ class ApixRepository(private val context: Context) {
         return runCatching { gateway.post(JSONObject().put("action", "metadata").put("path", path).put("language", language)).getJSONObject("metadata") }.getOrNull()
     }
 
+    private fun isTimdpAnime(o: JSONObject): Boolean {
+        val genreIds = o.optJSONArray("genre_ids")?.let { arr ->
+            (0 until arr.length()).map { arr.optInt(it) }
+        }.orEmpty()
+        val originCountries = o.optJSONArray("origin_country")?.let { arr ->
+            (0 until arr.length()).map { arr.optString(it) }
+        }.orEmpty()
+        return TimdpContentRules.isAnime(
+            originalLanguage = o.optString("original_language"),
+            genreIds = genreIds,
+            originCountries = originCountries,
+        )
+    }
+
     private fun mapTmdb(arr: JSONArray?, kind: ApixKind, prefix: String): List<ApixItem> {
         arr ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val title = o.optString("title").ifBlank { o.optString("name") }
             if (title.isBlank()) return@mapNotNull null
-            if (isBlockedContent(o)) return@mapNotNull null
+            if (isBlockedContent(o) || isTimdpAnime(o)) return@mapNotNull null
             val date = o.optString("release_date").ifBlank { o.optString("first_air_date") }
             val poster = o.optString("poster_path").takeIf { it.isNotBlank() && it != "null" }
                 ?.let { "https://image.tmdb.org/t/p/w500$it" }.orEmpty()
@@ -419,7 +433,7 @@ class ApixRepository(private val context: Context) {
                 subtitle = when (kind) {
                     ApixKind.MOVIE -> "فيلم"
                     ApixKind.SERIES -> "مسلسل"
-                    ApixKind.ANIME -> "أنمي"
+                    ApixKind.ANIME -> "أنميشن أجنبي"
                 },
                 overview = o.optString("overview"),
                 posterUrl = poster,
@@ -442,15 +456,15 @@ class ApixRepository(private val context: Context) {
     private fun fetchTmdbSection(token: String, category: ApixSectionCategory, page: Int, sort: ApixSort = ApixSort.POPULAR): List<ApixItem> {
         val path = when (category) {
             ApixSectionCategory.MOVIES_ARABIC -> "/3/discover/movie?with_original_language=ar&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
-            ApixSectionCategory.MOVIES_FOREIGN -> "/3/discover/movie?without_original_language=ar,ko&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
-            ApixSectionCategory.MOVIES_ANIMATION -> "/3/discover/movie?with_genres=16&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
-            ApixSectionCategory.MOVIES_KOREAN -> "/3/discover/movie?with_original_language=ko&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.MOVIES_FOREIGN -> "/3/discover/movie?without_original_language=ar,ko,ja,zh&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES,16"
+            ApixSectionCategory.MOVIES_ANIMATION -> "/3/discover/movie?with_genres=16&without_original_language=ja,ko,zh&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.MOVIES_KOREAN -> "/3/discover/movie?with_original_language=ko&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES,16"
             ApixSectionCategory.SERIES_ARABIC -> "/3/discover/tv?with_original_language=ar&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.SERIES_FOREIGN -> "/3/discover/tv?without_original_language=ar,ko&without_genres=$BLOCKED_GENRES,16&sort_by=popularity.desc&vote_count.gte=20"
             ApixSectionCategory.SERIES_KOREAN -> "/3/discover/tv?with_original_language=ko&without_genres=$BLOCKED_GENRES,16&sort_by=popularity.desc&vote_count.gte=20"
-            ApixSectionCategory.ANIME_FOREIGN -> "/3/discover/tv?with_genres=16&without_original_language=ja,ko&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
-            ApixSectionCategory.ANIME_JAPANESE -> "/3/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
-            ApixSectionCategory.ANIME_KOREAN -> "/3/discover/tv?with_genres=16&with_original_language=ko&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.ANIME_FOREIGN -> "/3/discover/tv?with_genres=16&without_original_language=ja,ko,zh&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.ANIME_JAPANESE,
+            ApixSectionCategory.ANIME_KOREAN -> return emptyList()
             // AniList-only categories must never be sent through the TIMPD/TMDB fetcher.
             ApixSectionCategory.ANIME_POPULAR,
             ApixSectionCategory.ANIME_TOP_RATED,
@@ -458,7 +472,7 @@ class ApixRepository(private val context: Context) {
             ApixSectionCategory.MOVIE_COLLECTIONS -> return FAMOUS_COLLECTIONS
             ApixSectionCategory.UPCOMING_MOVIES -> "/3/discover/movie?primary_release_date.gte=${upcomingStart()}&primary_release_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.UPCOMING_SERIES -> "/3/discover/tv?first_air_date.gte=${upcomingStart()}&first_air_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES,16"
-            ApixSectionCategory.UPCOMING_ANIME -> "/3/discover/tv?with_genres=16&first_air_date.gte=${upcomingStart()}&first_air_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.UPCOMING_ANIME -> return emptyList()
         } + "&without_keywords=$BLOCKED_KEYWORDS&page=$page"
         val kind = when (category) {
             ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIES_ARABIC, ApixSectionCategory.MOVIE_COLLECTIONS -> ApixKind.MOVIE
@@ -481,7 +495,7 @@ class ApixRepository(private val context: Context) {
         val categories = when (kind) {
             ApixKind.MOVIE -> listOf(ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIES_ARABIC)
             ApixKind.SERIES -> listOf(ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN)
-            ApixKind.ANIME -> listOf(ApixSectionCategory.ANIME_FOREIGN, ApixSectionCategory.ANIME_JAPANESE, ApixSectionCategory.ANIME_KOREAN)
+            ApixKind.ANIME -> listOf(ApixSectionCategory.ANIME_FOREIGN)
         }
         return categories.flatMap { fetchTmdbSection(token, it, page) }
     }
@@ -586,12 +600,12 @@ class ApixRepository(private val context: Context) {
         val arr = root?.optJSONArray("results") ?: return emptyList()
         val movies = JSONArray()
         val series = JSONArray()
-        val anime = JSONArray()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
+            if (isTimdpAnime(o)) continue
             when (o.optString("media_type")) {
                 "movie" -> movies.put(o)
-                "tv" -> series.put(o) // Western animation and all TV remain under series
+                "tv" -> series.put(o)
             }
         }
         return mapTmdb(movies, ApixKind.MOVIE, "movie") +
@@ -600,7 +614,7 @@ class ApixRepository(private val context: Context) {
 
     /** Loads seasons + episodes for a TIMPD series/anime item. */
     suspend fun fetchSeasons(item: ApixItem, catalog: ApixCatalog): List<ApixSeason> {
-        if (item.kind == ApixKind.MOVIE) return emptyList()
+        if (item.kind == ApixKind.MOVIE || item.isAnimeMovie()) return emptyList()
         if (item.isAniList() || (item.kind == ApixKind.ANIME && item.aniListId > 0)) {
             if (item.seasons.isNotEmpty()) return item.seasons
             val detail = com.apix.app.ui.Home.Movies.data.anime.AniListService.getAnimeDetails(item.aniListId)

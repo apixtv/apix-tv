@@ -109,6 +109,8 @@ data class ApixItem(
     val releaseDate: String = "",
 ) {
     fun isAniList(): Boolean = contentProvider.equals("ANILIST", ignoreCase = true) || (aniListId > 0 && tmdbId == 0)
+    fun isAnimeMovie(): Boolean =
+        kind == ApixKind.ANIME && isAniList() && subtitle.trim().startsWith("فيلم أنمي")
     fun isUnreleased(today: String = ReleaseDates.today()): Boolean = releaseDate == "UPCOMING" || (releaseDate.length >= 10 && releaseDate > today)
 }
 

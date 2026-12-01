@@ -32,12 +32,17 @@ import com.apix.app.ui.Home.Movies.data.*
 import com.apix.app.ui.Home.Movies.ui.components.*
 import com.apix.app.ui.Home.Movies.ui.theme.*
 
-private enum class SearchFilter(val label: String, val kind: ApixKind?, val isAniListOnly: Boolean? = null) {
+private enum class SearchFilter(
+    val label: String,
+    val kind: ApixKind?,
+    val isAniListOnly: Boolean? = null,
+    val animationOnly: Boolean = false,
+) {
     ALL("الكل", null),
     MOVIES("أفلام", ApixKind.MOVIE),
     SERIES("مسلسلات", ApixKind.SERIES),
     ANIME("أنمي (AniList)", ApixKind.ANIME, true),
-    CARTOON("أنميشن أجنبي", ApixKind.ANIME, false),
+    CARTOON("أنميشن أجنبي", null, animationOnly = true),
 }
 
 /**
@@ -70,17 +75,20 @@ fun SearchScreen(
     val results = remember(state.searchResults, filter) {
         state.searchResults.filter { item ->
             when {
+                filter.animationOnly -> item.tags.any { it.equals("animation", ignoreCase = true) } && !item.isAniList()
                 filter.kind == null -> true
                 filter.kind != item.kind -> false
+                filter.kind == ApixKind.MOVIE || filter.kind == ApixKind.SERIES ->
+                    item.tags.none { it.equals("animation", ignoreCase = true) }
                 filter.isAniListOnly != null -> item.isAniList() == filter.isAniListOnly
                 else -> true
             }
         }
     }
-    val movies = results.filter { it.kind == ApixKind.MOVIE }
-    val series = results.filter { it.kind == ApixKind.SERIES }
+    val movies = results.filter { it.kind == ApixKind.MOVIE && it.tags.none { tag -> tag.equals("animation", true) } }
+    val series = results.filter { it.kind == ApixKind.SERIES && it.tags.none { tag -> tag.equals("animation", true) } }
     val japaneseKoreanAnime = results.filter { it.kind == ApixKind.ANIME && it.isAniList() }
-    val westernAnimation = results.filter { it.kind == ApixKind.ANIME && !it.isAniList() }
+    val westernAnimation = results.filter { it.tags.any { tag -> tag.equals("animation", true) } && !it.isAniList() }
 
     Column(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AppTopBar(title = "البحث", onBack = onBack)

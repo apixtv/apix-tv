@@ -124,46 +124,74 @@ object AnimeEmbedResolver {
             webView.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    // Trigger single targeted play click once start button is ready
-                    val jsClick = """
+                    // Mute first, then install the source hooks, then click the real Play control once.
+                    view?.evaluateJavascript(AnimeWebViewScripts.MUTE_MEDIA, null)
+                    val jsCaptureAndClick = """
                         (function() {
-                            function tryClick() {
-                                var btn = document.getElementById('start') || 
-                                          document.querySelector('button[aria-label*="Play"]') ||
-                                          document.querySelector('#intro button');
-                                if (btn && !btn.hasAttribute('disabled')) {
-                                    btn.click();
-                                    return true;
-                                }
-                                return false;
-                            }
-                            if (!tryClick()) {
-                                var observer = new MutationObserver(function() {
-                                    if (tryClick()) observer.disconnect();
-                                });
-                                observer.observe(document.body, { childList: true, subtree: true, attributes: true });
-                            }
-                            // Hook fetch to capture /internal/source payload safely
-                            var origFetch = window.fetch;
-                            window.fetch = function() {
-                                var p = origFetch.apply(this, arguments);
+                            function capture(data) {
                                 try {
-                                    var u = arguments[0];
-                                    if (typeof u === 'string' && u.indexOf('/internal/source') !== -1) {
-                                        p.then(function(r) {
-                                            return r.clone().json();
-                                        }).then(function(data) {
-                                            if (window.ApixAnimeEmbedBridge) {
-                                                window.ApixAnimeEmbedBridge.onSourceData(JSON.stringify(data));
-                                            }
-                                        }).catch(function(){});
+                                    if (data && window.ApixAnimeEmbedBridge) {
+                                        window.ApixAnimeEmbedBridge.onSourceData(JSON.stringify(data));
                                     }
-                                } catch(e){}
-                                return p;
-                            };
+                                } catch (e) {}
+                            }
+
+                            if (!window.__apixAnimeEmbedFetchHooked) {
+                                window.__apixAnimeEmbedFetchHooked = true;
+                                var originalFetch = window.fetch;
+                                window.fetch = function(input) {
+                                    var requestUrl = typeof input === 'string' ? input : (input && input.url) || '';
+                                    var promise = originalFetch.apply(this, arguments);
+                                    if (String(requestUrl).indexOf('/internal/source') !== -1) {
+                                        promise.then(function(response) {
+                                            return response.clone().json();
+                                        }).then(capture).catch(function(){});
+                                    }
+                                    return promise;
+                                };
+
+                                var originalOpen = XMLHttpRequest.prototype.open;
+                                var originalSend = XMLHttpRequest.prototype.send;
+                                XMLHttpRequest.prototype.open = function(method, requestUrl) {
+                                    this.__apixRequestUrl = requestUrl;
+                                    return originalOpen.apply(this, arguments);
+                                };
+                                XMLHttpRequest.prototype.send = function() {
+                                    if (String(this.__apixRequestUrl || '').indexOf('/internal/source') !== -1) {
+                                        this.addEventListener('load', function() {
+                                            try { capture(JSON.parse(this.responseText)); } catch (e) {}
+                                        });
+                                    }
+                                    return originalSend.apply(this, arguments);
+                                };
+                            }
+
+                            if (!window.__apixAnimeEmbedPlayObserver) {
+                                window.__apixAnimeEmbedPlayObserver = true;
+                                function tryClick() {
+                                    if (window.__apixAnimeEmbedClicked) return true;
+                                    var btn = document.getElementById('start') ||
+                                              document.querySelector('button[aria-label*="Play"]') ||
+                                              document.querySelector('#intro button');
+                                    if (btn && !btn.hasAttribute('disabled')) {
+                                        window.__apixAnimeEmbedClicked = true;
+                                        btn.click();
+                                        return true;
+                                    }
+                                    return false;
+                                }
+                                if (!tryClick()) {
+                                    var observer = new MutationObserver(function() {
+                                        if (tryClick()) observer.disconnect();
+                                    });
+                                    observer.observe(document.documentElement || document, {
+                                        childList: true, subtree: true, attributes: true
+                                    });
+                                }
+                            }
                         })();
                     """.trimIndent()
-                    view?.evaluateJavascript(jsClick, null)
+                    view?.evaluateJavascript(jsCaptureAndClick, null)
                 }
 
                 override fun shouldInterceptRequest(

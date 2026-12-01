@@ -85,6 +85,11 @@ object AniEmbedResolver {
             }
 
             webView.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    view?.evaluateJavascript(AnimeWebViewScripts.MUTE_MEDIA, null)
+                }
+
                 override fun shouldInterceptRequest(
                     view: WebView?,
                     request: WebResourceRequest?

@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit
 object AniListService {
     private const val TAG = "AniListService"
     private const val ENDPOINT = "https://graphql.anilist.co"
+    private val SERIES_FORMATS = setOf("TV", "TV_SHORT", "ONA", "OVA")
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -87,6 +88,25 @@ object AniListService {
           genres
           isAdult
           countryOfOrigin
+          relations {
+            edges {
+              relationType
+              node {
+                id
+                type
+                title { romaji english native }
+                format
+                status
+                episodes
+                nextAiringEpisode { episode }
+                coverImage { extraLarge large }
+                bannerImage
+                isAdult
+                genres
+                startDate { year month day }
+              }
+            }
+          }
         }
       }
     }
@@ -323,23 +343,76 @@ object AniListService {
         val vars = mapOf("id" to aniListId)
         val data = executeQuery(DETAIL_QUERY, vars, "detail_$aniListId") ?: return null
         val media = data.optJSONObject("Media") ?: return null
-        val item = mapMediaToApixItem(media) ?: return null
+        val rootMedia = resolveSeriesRoot(media, emptyMap())
+        val item = mapMediaToApixItem(rootMedia) ?: return null
         itemCache.put(aniListId, item)
+        itemCache.put(item.aniListId, item)
         return item
     }
 
-    private fun parseMediaList(data: JSONObject?): List<ApixItem> {
+    private suspend fun parseMediaList(data: JSONObject?): List<ApixItem> {
         if (data == null) return emptyList()
         val page = data.optJSONObject("Page") ?: return emptyList()
         val mediaArr = page.optJSONArray("media") ?: return emptyList()
-        val items = mutableListOf<ApixItem>()
+        val pageMedia = LinkedHashMap<Int, JSONObject>()
         for (i in 0 until mediaArr.length()) {
-            val m = mediaArr.optJSONObject(i) ?: continue
-            val item = mapMediaToApixItem(m) ?: continue
-            items.add(item)
+            val media = mediaArr.optJSONObject(i) ?: continue
+            val id = media.optInt("id", 0)
+            if (id > 0) pageMedia[id] = media
+        }
+
+        // Collapse a sequel into its earliest linked season, not a second catalogue card.
+        val grouped = LinkedHashMap<Int, ApixItem>()
+        for (media in pageMedia.values) {
+            if (media.optBoolean("isAdult", false)) continue
+            val root = resolveSeriesRoot(media, pageMedia)
+            val rootId = root.optInt("id", 0)
+            if (rootId <= 0 || grouped.containsKey(rootId)) continue
+            val item = mapMediaToApixItem(root) ?: continue
+            grouped[rootId] = item
             itemCache.put(item.aniListId, item)
         }
-        return items
+        return grouped.values.toList()
+    }
+
+    private suspend fun resolveSeriesRoot(
+        media: JSONObject,
+        pageMedia: Map<Int, JSONObject>,
+    ): JSONObject {
+        var current = media
+        val visited = mutableSetOf(current.optInt("id", 0))
+        repeat(6) {
+            val prequelId = findSeriesPrequelId(current) ?: return current
+            if (!visited.add(prequelId)) return current
+            val prequel = pageMedia[prequelId]
+                ?: executeQuery(DETAIL_QUERY, mapOf("id" to prequelId), "detail_" + prequelId)
+                    ?.optJSONObject("Media")
+                ?: return current
+            current = prequel
+        }
+        return current
+    }
+
+    private fun findSeriesPrequelId(media: JSONObject): Int? {
+        if (media.optString("format").uppercase(Locale.ROOT) !in SERIES_FORMATS) return null
+        val edges = media.optJSONObject("relations")?.optJSONArray("edges") ?: return null
+        for (i in 0 until edges.length()) {
+            val edge = edges.optJSONObject(i) ?: continue
+            if (!edge.optString("relationType").equals("PREQUEL", true)) continue
+            val node = edge.optJSONObject("node") ?: continue
+            if (node.optString("type").uppercase(Locale.ROOT) != "ANIME") continue
+            if (node.optBoolean("isAdult", false)) continue
+            if (node.optString("format").uppercase(Locale.ROOT) !in SERIES_FORMATS) continue
+            val genres = node.optJSONArray("genres")
+            val blocked = (0 until (genres?.length() ?: 0)).any { index ->
+                val genre = genres?.optString(index).orEmpty()
+                genre.equals("Hentai", true) || genre.contains("Adult", true)
+            }
+            if (blocked) continue
+            val id = node.optInt("id", 0)
+            if (id > 0) return id
+        }
+        return null
     }
 
     private fun mapMediaToApixItem(m: JSONObject): ApixItem? {
@@ -426,7 +499,6 @@ object AniListService {
         // Parse relations for multi-season grouping and separate special/movie sections
         val relationsArr = m.optJSONObject("relations")?.optJSONArray("edges")
         val sequels = mutableListOf<JSONObject>()
-        val sideStories = mutableListOf<JSONObject>()
 
         if (relationsArr != null) {
             for (i in 0 until relationsArr.length()) {
@@ -434,25 +506,23 @@ object AniListService {
                 val relType = edge.optString("relationType", "").uppercase(Locale.ROOT)
                 val node = edge.optJSONObject("node") ?: continue
                 val nodeType = node.optString("type", "").uppercase(Locale.ROOT)
-                if (nodeType != "ANIME") continue
+                val nodeFormat = node.optString("format", "").uppercase(Locale.ROOT)
+                if (nodeType != "ANIME" || nodeFormat !in SERIES_FORMATS) continue
                 if (node.optBoolean("isAdult", false)) continue
                 val nodeGenres = node.optJSONArray("genres")
-                val isNodeHentai = (0 until (nodeGenres?.length() ?: 0)).any {
-                    nodeGenres?.optString(it).equals("Hentai", true)
+                val isNodeAdult = (0 until (nodeGenres?.length() ?: 0)).any {
+                    val genre = nodeGenres?.optString(it).orEmpty()
+                    genre.equals("Hentai", true) || genre.contains("Adult", true)
                 }
-                if (isNodeHentai) continue
+                if (isNodeAdult) continue
 
-                when (relType) {
-                    "SEQUEL" -> sequels.add(node)
-                    "SIDE_STORY", "SUMMARY", "ALTERNATIVE", "SPIN_OFF" -> sideStories.add(node)
-                }
+                // Only chronological sequel seasons are grouped. Movies, recaps and spin-offs stay separate.
+                if (relType == "SEQUEL") sequels.add(node)
             }
         }
 
         val seasonsList = mutableListOf<ApixSeason>()
-        if (isMovie) {
-            // Standalone movie: no seasons list needed
-        } else {
+        if (!isMovie) {
             // Season 1: main entry
             var seasonIndex = 1
             val s1Eps = if (availableEpisodes > 0) {
@@ -519,34 +589,6 @@ object AniListService {
                 )
             }
 
-            // Group special episodes and side-story movies in a separate section
-            if (sideStories.isNotEmpty()) {
-                val sideEps = sideStories.mapIndexed { idx, sideNode ->
-                    val sideId = sideNode.optInt("id", 0)
-                    val sideTitleObj = sideNode.optJSONObject("title")
-                    val sideTitle = sideTitleObj?.optString("english", "").orEmpty().ifBlank {
-                        sideTitleObj?.optString("romaji", "حلقة خاصة ${idx + 1}").orEmpty()
-                    }
-                    val sidePoster = sideNode.optJSONObject("coverImage")?.optString("extraLarge", poster) ?: poster
-                    ApixEpisode(
-                        id = "anilist_${sideId}_sp_${idx + 1}",
-                        number = idx + 1,
-                        season = 99,
-                        title = sideTitle,
-                        overview = "",
-                        stillUrl = sidePoster,
-                        aniListId = sideId
-                    )
-                }
-                seasonsList.add(
-                    ApixSeason(
-                        number = 99,
-                        title = "الأفلام والحلقات الخاصة",
-                        episodes = sideEps,
-                        aniListId = id
-                    )
-                )
-            }
         }
 
         val alts = mutableListOf<String>()

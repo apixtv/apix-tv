@@ -63,6 +63,12 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         state.value = state.value.copy(searchQuery = value)
     }
 
+    private fun searchIdentity(item: ApixItem): String =
+        if (item.tmdbId > 0) {
+            val group = if (item.tags.any { it.equals("animation", true) }) "animation" else item.kind.name
+            "tmdb:" + group + ":" + item.tmdbId
+        } else item.id
+
     /** Runs a fresh TIMPD search (page 1). */
     fun search(query: String) {
         val q = query.trim()
@@ -81,7 +87,7 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
             val local = state.value.catalog.allItems().filter {
                 it.title.contains(q, true) || it.subtitle.contains(q, true)
             }
-            val merged = (results + local).distinctBy { it.id }
+            val merged = (results + local).distinctBy(::searchIdentity)
             state.value = state.value.copy(
                 searchResults = merged, searchPage = 1,
                 searchLoading = false, searchDone = merged.isEmpty(),
@@ -99,8 +105,8 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
             val more = withContext(Dispatchers.IO) {
                 runCatching { repo.searchContent(s.searchQuery, next, s.catalog) }.getOrDefault(emptyList())
             }
-            val existing = state.value.searchResults.map { it.id }.toSet()
-            val fresh = more.filterNot { it.id in existing }
+            val existing = state.value.searchResults.map(::searchIdentity).toSet()
+            val fresh = more.filterNot { searchIdentity(it) in existing }
             state.value = state.value.copy(
                 searchResults = state.value.searchResults + fresh,
                 searchPage = next,
@@ -216,7 +222,7 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
 
     private val episodeRequests = mutableSetOf<String>()
     fun ensureEpisodes(item: ApixItem) {
-        if (item.kind == ApixKind.MOVIE || item.id in state.value.enrichedIds ||
+        if (item.kind == ApixKind.MOVIE || item.isAnimeMovie() || item.id in state.value.enrichedIds ||
             item.seasons.isNotEmpty() || !episodeRequests.add(item.id)) return
         state.value = state.value.copy(detailLoading = true, detailError = null)
         viewModelScope.launch {
