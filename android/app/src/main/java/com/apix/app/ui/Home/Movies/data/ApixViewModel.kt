@@ -84,7 +84,7 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
             val results = withContext(Dispatchers.IO) {
                 runCatching { repo.searchContent(q, 1, state.value.catalog) }.getOrDefault(emptyList())
             }
-            val local = state.value.catalog.allItems().filter {
+            val local = state.value.catalog.allItems().filterNot { it.isTimdpAnime() }.filter {
                 it.title.contains(q, true) || it.subtitle.contains(q, true)
             }
             val merged = (results + local).distinctBy(::searchIdentity)

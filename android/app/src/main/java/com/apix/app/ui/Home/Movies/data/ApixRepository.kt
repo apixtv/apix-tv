@@ -198,7 +198,9 @@ class ApixRepository(private val context: Context) {
 
         if (fresh) {
             val cached = runCatching { parseCatalog(cachedJson.orEmpty()) }.getOrNull()
+                ?.withoutTimdpAnime()
             if (cached != null && cached.sections.any { it.items.isNotEmpty() }) {
+                prefs.edit().putString(KEY_CATALOG, serializeCatalog(cached)).apply()
                 onProgress(1f, "جاهز (مخزّن)")
                 return cached
             }
@@ -206,7 +208,7 @@ class ApixRepository(private val context: Context) {
 
         val workerUrl = com.apix.app.BuildConfig.WORKER_URL
         var catalog = cachedJson?.let { runCatching { parseCatalog(it) }.getOrNull() }
-            ?: ApixCatalog(workerUrl = workerUrl)
+            ?.withoutTimdpAnime() ?: ApixCatalog(workerUrl = workerUrl)
         if (!gateway.config().enabled) return ApixCatalog(workerUrl = workerUrl)
         val token = tmdbToken(catalog.tmdbToken)
         val shouldFetchSections = (!catalog.sections.any { it.items.isNotEmpty() } ||
@@ -251,6 +253,9 @@ class ApixRepository(private val context: Context) {
                 )
             }
         }
+
+        // Remove anime records left by older TIMPD caches before persisting or displaying them.
+        catalog = catalog.withoutTimdpAnime()
 
         // Never leak demo/example.com playback URLs to the player — force plugin resolution.
         catalog = catalog.copy(sections = catalog.sections.map { sec ->
@@ -375,6 +380,18 @@ class ApixRepository(private val context: Context) {
                 .putLong(KEY_CACHED_AT, System.currentTimeMillis())
                 .apply()
         }
+    }
+
+    private fun ApixCatalog.withoutTimdpAnime(): ApixCatalog {
+        val blockedIds = allItems().filter { it.isTimdpAnime() }.map { it.id }.toSet()
+        if (blockedIds.isEmpty()) return this
+        return copy(
+            sections = sections.map { section ->
+                section.copy(items = section.items.filterNot { it.id in blockedIds })
+            }.filter { it.items.isNotEmpty() },
+            upcoming = upcoming.filterNot { it.id in blockedIds },
+            featuredIds = featuredIds.filterNot { it in blockedIds },
+        )
     }
 
     private fun ApixItem.stripFakePlayback(): ApixItem {

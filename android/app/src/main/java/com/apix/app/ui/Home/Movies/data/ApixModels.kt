@@ -111,6 +111,9 @@ data class ApixItem(
     fun isAniList(): Boolean = contentProvider.equals("ANILIST", ignoreCase = true) || (aniListId > 0 && tmdbId == 0)
     fun isAnimeMovie(): Boolean =
         kind == ApixKind.ANIME && isAniList() && subtitle.trim().startsWith("فيلم أنمي")
+    fun isTimdpAnime(): Boolean =
+        !isAniList() && tags.any { it.equals("animation", ignoreCase = true) } &&
+            originalLanguage.trim().lowercase(java.util.Locale.ROOT) in setOf("ja", "ko", "zh")
     fun isUnreleased(today: String = ReleaseDates.today()): Boolean = releaseDate == "UPCOMING" || (releaseDate.length >= 10 && releaseDate > today)
 }
 
