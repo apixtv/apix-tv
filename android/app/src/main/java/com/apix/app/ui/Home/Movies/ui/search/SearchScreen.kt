@@ -32,11 +32,12 @@ import com.apix.app.ui.Home.Movies.data.*
 import com.apix.app.ui.Home.Movies.ui.components.*
 import com.apix.app.ui.Home.Movies.ui.theme.*
 
-private enum class SearchFilter(val label: String, val kind: ApixKind?) {
+private enum class SearchFilter(val label: String, val kind: ApixKind?, val isAniListOnly: Boolean? = null) {
     ALL("الكل", null),
     MOVIES("أفلام", ApixKind.MOVIE),
     SERIES("مسلسلات", ApixKind.SERIES),
-    ANIME("أنمي", ApixKind.ANIME),
+    ANIME("أنمي (AniList)", ApixKind.ANIME, true),
+    CARTOON("أنميشن أجنبي", ApixKind.ANIME, false),
 }
 
 /**
@@ -67,11 +68,19 @@ fun SearchScreen(
     }
 
     val results = remember(state.searchResults, filter) {
-        state.searchResults.filter { filter.kind == null || it.kind == filter.kind }
+        state.searchResults.filter { item ->
+            when {
+                filter.kind == null -> true
+                filter.kind != item.kind -> false
+                filter.isAniListOnly != null -> item.isAniList() == filter.isAniListOnly
+                else -> true
+            }
+        }
     }
     val movies = results.filter { it.kind == ApixKind.MOVIE }
     val series = results.filter { it.kind == ApixKind.SERIES }
-    val anime = results.filter { it.kind == ApixKind.ANIME }
+    val japaneseKoreanAnime = results.filter { it.kind == ApixKind.ANIME && it.isAniList() }
+    val westernAnimation = results.filter { it.kind == ApixKind.ANIME && !it.isAniList() }
 
     Column(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AppTopBar(title = "البحث", onBack = onBack)
@@ -143,7 +152,8 @@ fun SearchScreen(
             listOf(
                 "الأفلام" to movies,
                 "المسلسلات" to series,
-                "الأنمي" to anime,
+                "الأنمي (AniList)" to japaneseKoreanAnime,
+                "أنميشن أجنبي (TIMPD)" to westernAnimation,
             ).forEach { (title, list) ->
                 if (list.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {

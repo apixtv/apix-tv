@@ -37,7 +37,7 @@ object AniEmbedResolver {
         "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
     const val SOURCE_ID = "anime_aniembed"
-    const val SOURCE_NAME = "سيرفر الأنمي 1 (AniEmbed)"
+    const val SOURCE_NAME = "مصدر رئيسي 1"
 
     private val AD_DOMAINS = listOf(
         "doubleclick.net", "googlesyndication.com", "adnxs.com", "popads.net",

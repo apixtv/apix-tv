@@ -2363,6 +2363,9 @@ private fun detectStreamFormat(url: String): String {
             lower.contains(".jpg") || lower.contains(".webp") ||
             lower.contains(".json") -> "hls"
         pathWithoutQuery.endsWith(".m3u8") || lower.contains(".m3u8") ||
+            pathWithoutQuery.endsWith(".txt") || lower.contains(".txt") ||
+            lower.contains("master.txt") || lower.contains("/media/") ||
+            lower.contains("aniembed") || lower.contains("animeembed") ||
             lower.contains("/hls/") || lower.contains("format=m3u8") -> "hls"
         lower.contains("/playlist") || lower.contains("vixsrc") ||
             lower.contains("rendition=") ||

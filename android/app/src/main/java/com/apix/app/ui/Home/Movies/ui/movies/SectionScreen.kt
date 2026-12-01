@@ -337,6 +337,18 @@ fun SectionScreen(
                     val idx = preferredOrder.indexOf(sec.id)
                     if (idx >= 0) idx else 99
                 }
+            } else if (kind == ApixKind.ANIME) {
+                val preferredOrder = listOf(
+                    ApixSectionCategory.ANIME_POPULAR.key,
+                    ApixSectionCategory.ANIME_TOP_RATED.key,
+                    ApixSectionCategory.ANIME_MOVIES.key,
+                    ApixSectionCategory.ANIME_FOREIGN.key,
+                    ApixSectionCategory.UPCOMING_ANIME.key,
+                )
+                rawSections.sortedBy { sec ->
+                    val idx = preferredOrder.indexOf(sec.id)
+                    if (idx >= 0) idx else 99
+                }
             } else {
                 rawSections
             }

@@ -56,7 +56,7 @@ object AniListService {
           lastPage
           hasNextPage
         }
-        media(type: ANIME, sort: ${'$'}sort, format_in: ${'$'}format_in, search: ${'$'}search) {
+        media(type: ANIME, sort: ${'$'}sort, format_in: ${'$'}format_in, search: ${'$'}search, isAdult: false) {
           id
           title {
             romaji
@@ -79,10 +79,14 @@ object AniListService {
           }
           startDate {
             year
+            month
+            day
           }
           averageScore
           meanScore
           genres
+          isAdult
+          countryOfOrigin
         }
       }
     }
@@ -90,7 +94,7 @@ object AniListService {
 
     private const val DETAIL_QUERY = """
     query (${'$'}id: Int) {
-      Media(id: ${'$'}id, type: ANIME) {
+      Media(id: ${'$'}id, type: ANIME, isAdult: false) {
         id
         title {
           romaji
@@ -113,10 +117,52 @@ object AniListService {
         }
         startDate {
           year
+          month
+          day
         }
         averageScore
         meanScore
         genres
+        isAdult
+        countryOfOrigin
+        studios(isMain: true) {
+          nodes {
+            id
+            name
+          }
+        }
+        relations {
+          edges {
+            relationType
+            node {
+              id
+              title {
+                romaji
+                english
+                native
+              }
+              format
+              type
+              status
+              episodes
+              nextAiringEpisode {
+                episode
+              }
+              coverImage {
+                extraLarge
+                large
+              }
+              bannerImage
+              isAdult
+              genres
+              startDate {
+                year
+                month
+                day
+              }
+            }
+          }
+        }
         trailer {
           id
           site
@@ -277,7 +323,7 @@ object AniListService {
         val vars = mapOf("id" to aniListId)
         val data = executeQuery(DETAIL_QUERY, vars, "detail_$aniListId") ?: return null
         val media = data.optJSONObject("Media") ?: return null
-        val item = mapMediaToApixItem(media)
+        val item = mapMediaToApixItem(media) ?: return null
         itemCache.put(aniListId, item)
         return item
     }
@@ -289,15 +335,28 @@ object AniListService {
         val items = mutableListOf<ApixItem>()
         for (i in 0 until mediaArr.length()) {
             val m = mediaArr.optJSONObject(i) ?: continue
-            val item = mapMediaToApixItem(m)
+            val item = mapMediaToApixItem(m) ?: continue
             items.add(item)
             itemCache.put(item.aniListId, item)
         }
         return items
     }
 
-    private fun mapMediaToApixItem(m: JSONObject): ApixItem {
+    private fun mapMediaToApixItem(m: JSONObject): ApixItem? {
         val id = m.optInt("id", 0)
+        if (id <= 0) return null
+
+        // Content safety filter: block 18+ and Hentai explicitly
+        val isAdult = m.optBoolean("isAdult", false)
+        val genresArr = m.optJSONArray("genres")
+        val genresList = if (genresArr != null) {
+            (0 until genresArr.length()).mapNotNull { genresArr.optString(it) }
+        } else emptyList()
+
+        if (isAdult || genresList.any { it.equals("Hentai", ignoreCase = true) || it.contains("Adult", ignoreCase = true) }) {
+            return null
+        }
+
         val titleObj = m.optJSONObject("title")
         val englishTitle = titleObj?.optString("english", "").orEmpty()
         val romajiTitle = titleObj?.optString("romaji", "").orEmpty()
@@ -318,19 +377,40 @@ object AniListService {
         val backdrop = m.optString("bannerImage", "").ifBlank { poster }
 
         var desc = m.optString("description", "")
-        desc = desc.replace(Regex("<[^>]*>"), "").replace("&quot;", "\"").replace("&amp;", "&")
+        desc = desc.replace(Regex("<[^>]*>"), "").replace("&quot;", """).replace("&amp;", "&")
 
         val format = m.optString("format", "TV").uppercase(Locale.ROOT)
         val isMovie = format == "MOVIE"
 
-        val year = m.optJSONObject("startDate")?.optInt("year", 0) ?: 0
-        val yearStr = if (year > 0) year.toString() else ""
+        val status = m.optString("status", "").uppercase(Locale.ROOT)
+        val startDateObj = m.optJSONObject("startDate")
+        val startYear = startDateObj?.optInt("year", 0) ?: 0
+        val startMonth = startDateObj?.optInt("month", 0) ?: 0
+        val startDay = startDateObj?.optInt("day", 0) ?: 0
+        val yearStr = if (startYear > 0) startYear.toString() else ""
+
+        // Release date & upcoming detection
+        val isNotYetReleased = status == "NOT_YET_RELEASED"
+        val formattedDate = if (startYear > 0 && startMonth > 0 && startDay > 0) {
+            String.format(Locale.US, "%04d-%02d-%02d", startYear, startMonth, startDay)
+        } else if (isNotYetReleased) {
+            "UPCOMING"
+        } else if (startYear > 0) {
+            "$startYear-01-01"
+        } else ""
 
         val score = m.optInt("averageScore", m.optInt("meanScore", 0))
         val ratingVal = if (score > 0) score / 10f else 0f
         val ratingStr = if (ratingVal > 0f) String.format(Locale.US, "%.1f", ratingVal) else ""
 
-        // Calculate available episodes
+        // Studio and country information
+        val studiosArr = m.optJSONObject("studios")?.optJSONArray("nodes")
+        val studioName = if (studiosArr != null && studiosArr.length() > 0) {
+            studiosArr.optJSONObject(0)?.optString("name", "").orEmpty()
+        } else ""
+        val country = m.optString("countryOfOrigin", "JP").uppercase(Locale.ROOT)
+
+        // Calculate available episodes for main work
         val totalReportedEpisodes = m.optInt("episodes", 0)
         val nextAiring = m.optJSONObject("nextAiringEpisode")
         val availableEpisodes = when {
@@ -343,32 +423,129 @@ object AniListService {
             else -> 0
         }
 
-        // Build logical seasons and episodes: movie has no seasons (season 0/ep 1);
-        // series has 1 logical season with numbered episodes strictly up to available count.
-        val seasons = if (isMovie) {
-            emptyList()
+        // Parse relations for multi-season grouping and separate special/movie sections
+        val relationsArr = m.optJSONObject("relations")?.optJSONArray("edges")
+        val sequels = mutableListOf<JSONObject>()
+        val sideStories = mutableListOf<JSONObject>()
+
+        if (relationsArr != null) {
+            for (i in 0 until relationsArr.length()) {
+                val edge = relationsArr.optJSONObject(i) ?: continue
+                val relType = edge.optString("relationType", "").uppercase(Locale.ROOT)
+                val node = edge.optJSONObject("node") ?: continue
+                val nodeType = node.optString("type", "").uppercase(Locale.ROOT)
+                if (nodeType != "ANIME") continue
+                if (node.optBoolean("isAdult", false)) continue
+                val nodeGenres = node.optJSONArray("genres")
+                val isNodeHentai = (0 until (nodeGenres?.length() ?: 0)).any {
+                    nodeGenres?.optString(it).equals("Hentai", true)
+                }
+                if (isNodeHentai) continue
+
+                when (relType) {
+                    "SEQUEL" -> sequels.add(node)
+                    "SIDE_STORY", "SUMMARY", "ALTERNATIVE", "SPIN_OFF" -> sideStories.add(node)
+                }
+            }
+        }
+
+        val seasonsList = mutableListOf<ApixSeason>()
+        if (isMovie) {
+            // Standalone movie: no seasons list needed
         } else {
-            val epCount = availableEpisodes
-            if (epCount > 0) {
-                val eps = (1..epCount).map { epNum ->
+            // Season 1: main entry
+            var seasonIndex = 1
+            val s1Eps = if (availableEpisodes > 0) {
+                (1..availableEpisodes).map { epNum ->
                     ApixEpisode(
                         id = "anilist_${id}_s1_e$epNum",
                         number = epNum,
                         season = 1,
                         title = "الحلقة $epNum",
                         overview = "",
-                        stillUrl = poster
+                        stillUrl = poster,
+                        aniListId = id
                     )
                 }
-                listOf(
+            } else emptyList()
+
+            seasonsList.add(
+                ApixSeason(
+                    number = 1,
+                    title = "الموسم 1",
+                    episodes = s1Eps,
+                    aniListId = id
+                )
+            )
+
+            // Sequels grouped as Season 2, Season 3...
+            for (seqNode in sequels) {
+                seasonIndex++
+                val seqId = seqNode.optInt("id", 0)
+                val seqTitleObj = seqNode.optJSONObject("title")
+                val seqTitle = seqTitleObj?.optString("english", "").orEmpty().ifBlank {
+                    seqTitleObj?.optString("romaji", "").orEmpty()
+                }
+                val seqTotal = seqNode.optInt("episodes", 0)
+                val seqNextAir = seqNode.optJSONObject("nextAiringEpisode")
+                val seqAvailable = when {
+                    seqNextAir != null -> (seqNextAir.optInt("episode", 1) - 1).coerceAtLeast(0)
+                    seqTotal > 0 -> seqTotal
+                    else -> 0
+                }
+                val seqPoster = seqNode.optJSONObject("coverImage")?.optString("extraLarge", poster) ?: poster
+
+                val seqEps = if (seqAvailable > 0) {
+                    (1..seqAvailable).map { epNum ->
+                        ApixEpisode(
+                            id = "anilist_${seqId}_s${seasonIndex}_e$epNum",
+                            number = epNum,
+                            season = seasonIndex,
+                            title = "الحلقة $epNum",
+                            overview = "",
+                            stillUrl = seqPoster,
+                            aniListId = seqId
+                        )
+                    }
+                } else emptyList()
+
+                seasonsList.add(
                     ApixSeason(
-                        number = 1,
-                        title = "الموسم 1",
-                        episodes = eps
+                        number = seasonIndex,
+                        title = if (seqTitle.isNotBlank()) "الموسم $seasonIndex: $seqTitle" else "الموسم $seasonIndex",
+                        episodes = seqEps,
+                        aniListId = seqId
                     )
                 )
-            } else {
-                emptyList()
+            }
+
+            // Group special episodes and side-story movies in a separate section
+            if (sideStories.isNotEmpty()) {
+                val sideEps = sideStories.mapIndexed { idx, sideNode ->
+                    val sideId = sideNode.optInt("id", 0)
+                    val sideTitleObj = sideNode.optJSONObject("title")
+                    val sideTitle = sideTitleObj?.optString("english", "").orEmpty().ifBlank {
+                        sideTitleObj?.optString("romaji", "حلقة خاصة ${idx + 1}").orEmpty()
+                    }
+                    val sidePoster = sideNode.optJSONObject("coverImage")?.optString("extraLarge", poster) ?: poster
+                    ApixEpisode(
+                        id = "anilist_${sideId}_sp_${idx + 1}",
+                        number = idx + 1,
+                        season = 99,
+                        title = sideTitle,
+                        overview = "",
+                        stillUrl = sidePoster,
+                        aniListId = sideId
+                    )
+                }
+                seasonsList.add(
+                    ApixSeason(
+                        number = 99,
+                        title = "الأفلام والحلقات الخاصة",
+                        episodes = sideEps,
+                        aniListId = id
+                    )
+                )
             }
         }
 
@@ -376,23 +553,33 @@ object AniListService {
         if (romajiTitle.isNotBlank() && romajiTitle != displayTitle) alts.add(romajiTitle)
         if (nativeTitle.isNotBlank() && nativeTitle != displayTitle) alts.add(nativeTitle)
 
+        val genreLabel = if (genresList.isNotEmpty()) genresList.take(3).joinToString(" • ") else "أنمي"
+        val subLabel = when {
+            isMovie && country == "KR" -> "فيلم أنمي كوري"
+            isMovie -> "فيلم أنمي ياباني"
+            country == "KR" -> "مسلسل أنمي كوري"
+            else -> "مسلسل أنمي ياباني"
+        }
+
         return ApixItem(
             id = "anilist_$id",
             tmdbId = 0,
             aniListId = id,
             title = displayTitle,
             altTitles = alts,
-            subtitle = if (isMovie) "فيلم أنمي" else "مسلسل أنمي",
+            subtitle = subLabel,
             overview = desc,
             posterUrl = poster,
             backdropUrl = backdrop,
             year = yearStr,
             rating = ratingStr,
             duration = "",
-            genre = "أنمي",
+            genre = genreLabel,
+            studioId = studioName,
             kind = ApixKind.ANIME,
-            seasons = seasons,
-            contentProvider = "ANILIST"
+            seasons = seasonsList,
+            contentProvider = "ANILIST",
+            releaseDate = formattedDate
         )
     }
 }

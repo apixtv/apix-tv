@@ -121,7 +121,7 @@ public final class DynamicStreamResolver {
             if (body == null || body.isEmpty()) return false;
 
             String trimmed = body.trim();
-            if (trimmed.startsWith("#EXTM3U")) {
+            if (trimmed.startsWith("#EXTM3U") || trimmed.contains("#EXT-X-STREAM-INF") || trimmed.contains("#EXT-X-TARGETDURATION")) {
                 out.forceHls = true;
                 return true;
             }
@@ -238,8 +238,11 @@ public final class DynamicStreamResolver {
     }
 
     private static boolean looksLikeHls(String url) {
+        if (url == null) return false;
         String lower = url.toLowerCase();
-        return lower.contains(".m3u8") || lower.contains("#hls") || lower.contains("/hls/");
+        return lower.contains(".m3u8") || lower.contains("#hls") || lower.contains("/hls/")
+                || lower.contains("master.txt") || lower.endsWith(".txt") || lower.contains(".txt?")
+                || lower.contains("/media/") || lower.contains("aniembed") || lower.contains("animeembed");
     }
 
     private static String readBoundedBody(InputStream input, int maxChars) throws Exception {

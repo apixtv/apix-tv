@@ -81,6 +81,13 @@ object ApixUnifiedPlayback {
 
     private fun serverName(raw: String): String {
         val clean = stripQuality(raw).replace(Regex("""\b\d{3,4}\b"""), "").replace("·", "").trim()
+        val lower = clean.lowercase(Locale.ROOT)
+        if (lower.contains("aniembed") || clean.contains("سيرفر الأنمي 1") || lower.contains("anime_1") || lower.contains("anime1") || clean == "مصدر رئيسي 1") {
+            return "مصدر رئيسي 1"
+        }
+        if (lower.contains("animeembed") || clean.contains("سيرفر الأنمي 2") || lower.contains("anime_2") || lower.contains("anime2") || clean == "مصدر رئيسي 2") {
+            return "مصدر رئيسي 2"
+        }
         return if (clean in listOf("سيرفر الرئيسي", "السيرفر الرئيسي", "سيرفر الأساسي", "السيرفر الأساسي")) "السيرفر الرئيسي" else clean
     }
 
@@ -141,8 +148,9 @@ object ApixUnifiedPlayback {
                     (link as? DrmExtractorLink)?.let { drm -> listOf(drm.scheme, drm.kid, drm.key, drm.licenseUrl).joinToString(":") }.orEmpty(),
                 ).joinToString("|")
                 if (!seenUrls.add(dedupeKey)) return@forEach
-                val display = if (!link.sourceId.isNullOrBlank()) link.source.trim().ifBlank { link.name }
-                    else serverName(link.source.ifBlank { link.name }).ifBlank { link.name }
+                val rawDisplay = if (!link.sourceId.isNullOrBlank()) link.source.trim().ifBlank { link.name }
+                    else link.source.ifBlank { link.name }
+                val display = serverName(rawDisplay).ifBlank { link.name }
                 val server = servers.getOrPut(key) {
                     Server(
                         id = link.sourceId?.takeIf { it.isNotBlank() } ?: key,

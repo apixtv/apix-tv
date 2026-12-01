@@ -35,7 +35,7 @@ object AnimeEmbedResolver {
         "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
     const val SOURCE_ID = "anime_animeembed"
-    const val SOURCE_NAME = "سيرفر الأنمي 2 (AnimeEmbed)"
+    const val SOURCE_NAME = "مصدر رئيسي 2"
 
     /**
      * Resolves streams and subtitles for the specified AniList ID and episode.

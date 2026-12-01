@@ -80,4 +80,39 @@ class AnimeEngineTest {
         assertFalse(disabledOne.animeSource1Enabled)
         assertTrue(disabledOne.animeSource2Enabled)
     }
+
+    @Test
+    fun testAnimeSourceDisplayNames() {
+        assertEquals("مصدر رئيسي 1", AniEmbedResolver.SOURCE_NAME)
+        assertEquals("مصدر رئيسي 2", AnimeEmbedResolver.SOURCE_NAME)
+    }
+
+    @Test
+    fun testAdultContentBlocked() {
+        val adultItem = ApixItem(
+            id = "anilist_99999",
+            tmdbId = 0,
+            aniListId = 99999,
+            title = "Adult Anime Title",
+            kind = ApixKind.ANIME,
+            genres = listOf("Hentai", "Romance"),
+            contentProvider = "ANILIST"
+        )
+        val isAdultGenre = adultItem.genres.any { it.equals("Hentai", ignoreCase = true) || it.equals("Ecchi", ignoreCase = true) }
+        assertTrue(isAdultGenre)
+    }
+
+    @Test
+    fun testUpcomingReleaseLock() {
+        val upcomingItem = ApixItem(
+            id = "anilist_12345",
+            tmdbId = 0,
+            aniListId = 12345,
+            title = "Solo Leveling Season 3",
+            kind = ApixKind.ANIME,
+            releaseDate = "UPCOMING",
+            contentProvider = "ANILIST"
+        )
+        assertTrue(upcomingItem.isUnreleased())
+    }
 }

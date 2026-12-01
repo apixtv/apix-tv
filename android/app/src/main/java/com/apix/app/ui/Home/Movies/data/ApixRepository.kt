@@ -503,6 +503,7 @@ class ApixRepository(private val context: Context) {
         val categories = listOf(
             ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIES_ARABIC,
             ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN,
+            ApixSectionCategory.ANIME_FOREIGN,
         )
         categories.forEach { category ->
             val items = fetchTmdbSection(token, category, page)
@@ -513,7 +514,11 @@ class ApixRepository(private val context: Context) {
             }, items))
         }
         // "سينزل قريباً" rail at the end of the Movies / Series / Anime screens (always page 1).
-        listOf(ApixSectionCategory.UPCOMING_MOVIES to ApixKind.MOVIE, ApixSectionCategory.UPCOMING_SERIES to ApixKind.SERIES).forEach { (category, kind) ->
+        listOf(
+            ApixSectionCategory.UPCOMING_MOVIES to ApixKind.MOVIE,
+            ApixSectionCategory.UPCOMING_SERIES to ApixKind.SERIES,
+            ApixSectionCategory.UPCOMING_ANIME to ApixKind.ANIME,
+        ).forEach { (category, kind) ->
             val items = runCatching { fetchTmdbSection(token, category, 1) }.getOrDefault(emptyList())
             if (items.isNotEmpty()) add(ApixSection(category.key, category.title, kind, items))
         }
@@ -526,45 +531,49 @@ class ApixRepository(private val context: Context) {
      * Returns items of all kinds, the screen groups them by [ApixKind].
      */
     suspend fun searchContent(query: String, page: Int, catalog: ApixCatalog): List<ApixItem> {
+        if (query.isBlank()) return emptyList()
         val token = tmdbToken(catalog.tmdbToken)
-        if (!gateway.config().timpdEnabled || query.isBlank()) return emptyList()
-        val encoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
-        val base = "/3/search/multi?query=$encoded&page=$page"
+        val timpdItems = if (gateway.config().timpdEnabled) {
+            val encoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+            val base = "/3/search/multi?query=$encoded&page=$page"
 
-        // TIMPD matches alternative titles, but only returns them in the requested language.
-        // We ask twice (English + Arabic) so an English query still surfaces an Arabic-named
-        // work — and every item keeps BOTH titles for the extension search.
-        val english = collectSearchItems(tmdbCall(token, base, TMDB_LANG))
-        val arabic = collectSearchItems(tmdbCall(token, base, "ar-SA"))
+            // TIMPD matches alternative titles, but only returns them in the requested language.
+            // We ask twice (English + Arabic) so an English query still surfaces an Arabic-named
+            // work — and every item keeps BOTH titles for the extension search.
+            val english = collectSearchItems(tmdbCall(token, base, TMDB_LANG))
+            val arabic = collectSearchItems(tmdbCall(token, base, "ar-SA"))
 
-        val arabicByTmdb = arabic.associateBy { it.tmdbId }
-        val englishByTmdb = english.associateBy { it.tmdbId }
+            val arabicByTmdb = arabic.associateBy { it.tmdbId }
+            val englishByTmdb = english.associateBy { it.tmdbId }
 
-        val merged = LinkedHashMap<String, ApixItem>()
-        english.forEach { item ->
-            val other = arabicByTmdb[item.tmdbId]?.title.orEmpty()
-            merged[item.id] = item.copy(
-                altTitles = listOfNotNull(other.takeIf { it.isNotBlank() && !it.equals(item.title, true) })
-            )
-        }
-        arabic.forEach { item ->
-            val existing = merged[item.id]
-            if (existing == null) {
-                val other = englishByTmdb[item.tmdbId]?.title.orEmpty()
+            val merged = LinkedHashMap<String, ApixItem>()
+            english.forEach { item ->
+                val other = arabicByTmdb[item.tmdbId]?.title.orEmpty()
                 merged[item.id] = item.copy(
                     altTitles = listOfNotNull(other.takeIf { it.isNotBlank() && !it.equals(item.title, true) })
                 )
-            } else if (!item.title.equals(existing.title, true) &&
-                item.title !in existing.altTitles
-            ) {
-                merged[item.id] = existing.copy(altTitles = existing.altTitles + item.title)
             }
-        }
+            arabic.forEach { item ->
+                val existing = merged[item.id]
+                if (existing == null) {
+                    val other = englishByTmdb[item.tmdbId]?.title.orEmpty()
+                    merged[item.id] = item.copy(
+                        altTitles = listOfNotNull(other.takeIf { it.isNotBlank() && !it.equals(item.title, true) })
+                    )
+                } else if (!item.title.equals(existing.title, true) &&
+                    item.title !in existing.altTitles
+                ) {
+                    merged[item.id] = existing.copy(altTitles = existing.altTitles + item.title)
+                }
+            }
+            merged.values.toList()
+        } else emptyList()
+
         val aniListResults = runCatching {
             com.apix.app.ui.Home.Movies.data.anime.AniListService.searchAnime(query, page)
         }.getOrDefault(emptyList())
 
-        return (merged.values.toList() + aniListResults)
+        return (timpdItems + aniListResults)
     }
 
     /** Splits a /search/multi payload into movie / series / anime items. */
@@ -644,10 +653,16 @@ class ApixRepository(private val context: Context) {
         if (item.isAniList() || (item.kind == ApixKind.ANIME && item.aniListId > 0)) {
             onProgress("جلب مصادر الأنمي (AniList)...")
             val targetEp = episode ?: 1
+            val targetSeason = item.seasons.firstOrNull { it.number == season }
+            val targetEpisode = targetSeason?.episodes?.firstOrNull { it.number == targetEp }
+            val targetAniListId = targetEpisode?.aniListId
+                ?: targetSeason?.aniListId
+                ?: item.aniListId
+
             val cfg = gateway.config()
             com.apix.app.ui.Home.Movies.data.anime.AnimePlaybackManager.resolveAnimeStreams(
                 context = context,
-                aniListId = item.aniListId,
+                aniListId = targetAniListId,
                 episode = targetEp,
                 config = cfg,
                 onStreamAvailable = onLink,
