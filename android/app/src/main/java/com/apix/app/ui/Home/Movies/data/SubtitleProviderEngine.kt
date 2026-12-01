@@ -472,7 +472,7 @@ object SubtitleProviderEngine {
     ): List<SubtitleData> = kotlinx.coroutines.coroutineScope {
         val tasks = listOf(
             // Provider 3: YTS Subtitles (movies)
-            kotlinx.coroutines.async(Dispatchers.IO) {
+            async(Dispatchers.IO) {
                 if (!isMovie) return@async emptyList<SubtitleData>()
                 runCatching {
                     val url = "https://yts-subs.com/movie-imdb/" + imdbId
@@ -505,7 +505,7 @@ object SubtitleProviderEngine {
                 }.getOrDefault(emptyList())
             },
             // Provider 4: Subscene Mirrors
-            kotlinx.coroutines.async(Dispatchers.IO) {
+            async(Dispatchers.IO) {
                 runCatching {
                     val target = if (isMovie) "https://subscene.best/subtitles/movie-" + imdbId else "https://subscene.best/subtitles/series-" + imdbId
                     val req = Request.Builder().url(target).header("User-Agent", "Mozilla/5.0").build()
@@ -531,7 +531,7 @@ object SubtitleProviderEngine {
                 }.getOrDefault(emptyList())
             },
             // Provider 5: Addic7ed (TV Series)
-            kotlinx.coroutines.async(Dispatchers.IO) {
+            async(Dispatchers.IO) {
                 if (isMovie || season == null || episode == null) return@async emptyList<SubtitleData>()
                 runCatching {
                     val url = "https://www.addic7ed.com/serie/" + imdbId + "/" + season + "/" + episode + "/8"
@@ -551,7 +551,7 @@ object SubtitleProviderEngine {
                 }.getOrDefault(emptyList())
             },
             // Provider 6: AnimeTosho (Anime subtitles)
-            kotlinx.coroutines.async(Dispatchers.IO) {
+            async(Dispatchers.IO) {
                 runCatching {
                     val searchUrl = "https://animetosho.org/json?q=" + imdbId
                     val req = Request.Builder().url(searchUrl).header("User-Agent", "Mozilla/5.0").build()

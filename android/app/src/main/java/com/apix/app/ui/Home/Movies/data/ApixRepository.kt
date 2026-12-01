@@ -451,6 +451,10 @@ class ApixRepository(private val context: Context) {
             ApixSectionCategory.ANIME_FOREIGN -> "/3/discover/tv?with_genres=16&without_original_language=ja,ko&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.ANIME_JAPANESE -> "/3/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.ANIME_KOREAN -> "/3/discover/tv?with_genres=16&with_original_language=ko&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
+            // AniList-only categories must never be sent through the TIMPD/TMDB fetcher.
+            ApixSectionCategory.ANIME_POPULAR,
+            ApixSectionCategory.ANIME_TOP_RATED,
+            ApixSectionCategory.ANIME_MOVIES -> return emptyList()
             ApixSectionCategory.MOVIE_COLLECTIONS -> return FAMOUS_COLLECTIONS
             ApixSectionCategory.UPCOMING_MOVIES -> "/3/discover/movie?primary_release_date.gte=${upcomingStart()}&primary_release_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.UPCOMING_SERIES -> "/3/discover/tv?first_air_date.gte=${upcomingStart()}&first_air_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES,16"
@@ -459,7 +463,8 @@ class ApixRepository(private val context: Context) {
         val kind = when (category) {
             ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIES_ARABIC, ApixSectionCategory.MOVIE_COLLECTIONS -> ApixKind.MOVIE
             ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN -> ApixKind.SERIES
-            ApixSectionCategory.ANIME_FOREIGN, ApixSectionCategory.ANIME_JAPANESE, ApixSectionCategory.ANIME_KOREAN -> ApixKind.ANIME
+            ApixSectionCategory.ANIME_FOREIGN, ApixSectionCategory.ANIME_JAPANESE, ApixSectionCategory.ANIME_KOREAN,
+            ApixSectionCategory.ANIME_POPULAR, ApixSectionCategory.ANIME_TOP_RATED, ApixSectionCategory.ANIME_MOVIES -> ApixKind.ANIME
             ApixSectionCategory.UPCOMING_MOVIES -> ApixKind.MOVIE
             ApixSectionCategory.UPCOMING_SERIES -> ApixKind.SERIES
             ApixSectionCategory.UPCOMING_ANIME -> ApixKind.ANIME
