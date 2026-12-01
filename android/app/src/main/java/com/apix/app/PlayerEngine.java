@@ -232,7 +232,7 @@ public class PlayerEngine {
         if (mediaItem == null) return null;
         String lower = resolvedUrl != null ? resolvedUrl.toLowerCase() : "";
         boolean isDash = lower.contains(".mpd");
-        boolean isHls = forceHls || lower.contains(".m3u8") || lower.contains("#hls");
+        boolean isHls = forceHls || lower.contains(".m3u8") || lower.contains("#hls") || lower.contains("master.txt") || lower.contains("/media/") || (mediaItem.localConfiguration != null && MimeTypes.APPLICATION_M3U8.equals(mediaItem.localConfiguration.mimeType));
 
         if (isDash) {
             DashChunkSource.Factory chunkFactory = new DefaultDashChunkSource.Factory(factory);

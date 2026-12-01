@@ -9,6 +9,8 @@ data class MoviesConfig(
     @SerializedName("timpdEnabled") val timpdEnabled: Boolean = true,
     @SerializedName("vidyEnabled") val vidyEnabled: Boolean = true,
     @SerializedName("vixsrcEnabled") val vixsrcEnabled: Boolean = true,
+    @SerializedName("animeSource1Enabled") val animeSource1Enabled: Boolean = true,
+    @SerializedName("animeSource2Enabled") val animeSource2Enabled: Boolean = true,
     @SerializedName("playerType") val playerType: String = "kt",
     @SerializedName("timpdKeys") val timpdKeys: List<String> = emptyList(),
     @SerializedName("providers") val providers: List<ProviderRule> = emptyList(),
@@ -16,7 +18,11 @@ data class MoviesConfig(
     @SerializedName("subtitleEngines") val subtitleEngines: SubtitleEnginesConfig = SubtitleEnginesConfig(),
     /** Independent movie engine 3. The admin panel supplies ordered Worker base URLs. */
     @SerializedName("movieEngine3") val movieEngine3: MovieEngine3Config = MovieEngine3Config(),
-)
+) {
+    companion object {
+        val DEFAULT = MoviesConfig()
+    }
+}
 
 /**
  * Ordered Worker failover for Movie Engine 3. Only one Worker is contacted at a time.

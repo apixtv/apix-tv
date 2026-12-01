@@ -240,8 +240,9 @@ class ApixRepository(private val context: Context) {
                 val featuredPool = mixed.filter { it.id in newFeatured }
 
                 val upcoming = runCatching { fetchUpcoming() }.getOrDefault(emptyList())
+                val animeSections = runCatching { fetchAnimeSections() }.getOrDefault(emptyList())
                 catalog = catalog.copy(
-                    sections = fetched,
+                    sections = fetched + animeSections,
                     upcoming = upcoming.ifEmpty { catalog.upcoming } + featuredPool.filter { p -> upcoming.none { it.id == p.id } && fetched.none { s -> s.items.any { it.id == p.id } } }.map { it.copy(tags = it.tags + "featured") },
                     studios = if (catalog.studios.isEmpty() || catalog.studios.all { it.id == "tmdb" }) GLOBAL_STUDIOS else catalog.studios,
                     featuredIds = if (newFeatured.isNotEmpty()) newFeatured else catalog.featuredIds,
@@ -281,6 +282,13 @@ class ApixRepository(private val context: Context) {
 
     /** Fetches the next TIMPD page for one kind (the "المزيد" button). */
     suspend fun loadMore(sectionId: String, page: Int, catalog: ApixCatalog, sort: ApixSort = ApixSort.POPULAR): List<ApixItem> {
+        if (sectionId == "anime_popular" || sectionId == "anime_top_rated" || sectionId == "anime_movies" || sectionId.startsWith("anime_")) {
+            return when (sectionId) {
+                "anime_top_rated" -> com.apix.app.ui.Home.Movies.data.anime.AniListService.getTopRatedAnimeSeries(page = page)
+                "anime_movies" -> com.apix.app.ui.Home.Movies.data.anime.AniListService.getPopularAnimeMovies(page = page)
+                else -> com.apix.app.ui.Home.Movies.data.anime.AniListService.getPopularAnimeSeries(page = page)
+            }
+        }
         val token = tmdbToken(catalog.tmdbToken)
         if (!gateway.config().timpdEnabled) return emptyList()
         val category = ApixSectionCategory.fromKey(sectionId) ?: return emptyList()
@@ -290,6 +298,10 @@ class ApixRepository(private val context: Context) {
     /** Persists a catalog snapshot (used after "load more" / episode enrichment). */
     
     suspend fun fetchItemDetails(itemId: String, token: String = ""): ApixItem? {
+        if (itemId.startsWith("anilist_")) {
+            val aniId = itemId.removePrefix("anilist_").toIntOrNull() ?: return null
+            return com.apix.app.ui.Home.Movies.data.anime.AniListService.getAnimeDetails(aniId)
+        }
         val t = tmdbToken(token)
         if (!gateway.config().timpdEnabled) return null
         val tmdbId = itemId.substringAfterLast(':').substringAfterLast('_').toIntOrNull()?.takeIf { it > 0 } ?: return null
@@ -472,11 +484,25 @@ class ApixRepository(private val context: Context) {
     private fun upcomingStart(): String = ReleaseDates.today()
     private fun upcomingEnd(): String = "${ReleaseDates.today().take(4)}-12-31"
 
+    private suspend fun fetchAnimeSections(): List<ApixSection> = buildList {
+        val popular = runCatching { com.apix.app.ui.Home.Movies.data.anime.AniListService.getPopularAnimeSeries(1) }.getOrDefault(emptyList())
+        if (popular.isNotEmpty()) {
+            add(ApixSection("anime_popular", "أنمي متصدر (AniList)", ApixKind.ANIME, popular))
+        }
+        val topRated = runCatching { com.apix.app.ui.Home.Movies.data.anime.AniListService.getTopRatedAnimeSeries(1) }.getOrDefault(emptyList())
+        if (topRated.isNotEmpty()) {
+            add(ApixSection("anime_top_rated", "أعلى تقييماً (AniList)", ApixKind.ANIME, topRated))
+        }
+        val movies = runCatching { com.apix.app.ui.Home.Movies.data.anime.AniListService.getPopularAnimeMovies(1) }.getOrDefault(emptyList())
+        if (movies.isNotEmpty()) {
+            add(ApixSection("anime_movies", "أفلام الأنمي (AniList)", ApixKind.ANIME, movies))
+        }
+    }
+
     private fun fetchTmdbSections(token: String, page: Int): List<ApixSection> = buildList {
         val categories = listOf(
             ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIES_ARABIC,
             ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN,
-            ApixSectionCategory.ANIME_FOREIGN, ApixSectionCategory.ANIME_JAPANESE, ApixSectionCategory.ANIME_KOREAN,
         )
         categories.forEach { category ->
             val items = fetchTmdbSection(token, category, page)
@@ -487,8 +513,7 @@ class ApixRepository(private val context: Context) {
             }, items))
         }
         // "سينزل قريباً" rail at the end of the Movies / Series / Anime screens (always page 1).
-        listOf(ApixSectionCategory.UPCOMING_MOVIES to ApixKind.MOVIE, ApixSectionCategory.UPCOMING_SERIES to ApixKind.SERIES,
-            ApixSectionCategory.UPCOMING_ANIME to ApixKind.ANIME).forEach { (category, kind) ->
+        listOf(ApixSectionCategory.UPCOMING_MOVIES to ApixKind.MOVIE, ApixSectionCategory.UPCOMING_SERIES to ApixKind.SERIES).forEach { (category, kind) ->
             val items = runCatching { fetchTmdbSection(token, category, 1) }.getOrDefault(emptyList())
             if (items.isNotEmpty()) add(ApixSection(category.key, category.title, kind, items))
         }
@@ -535,7 +560,11 @@ class ApixRepository(private val context: Context) {
                 merged[item.id] = existing.copy(altTitles = existing.altTitles + item.title)
             }
         }
-        return merged.values.toList()
+        val aniListResults = runCatching {
+            com.apix.app.ui.Home.Movies.data.anime.AniListService.searchAnime(query, page)
+        }.getOrDefault(emptyList())
+
+        return (merged.values.toList() + aniListResults)
     }
 
     /** Splits a /search/multi payload into movie / series / anime items. */
@@ -548,21 +577,21 @@ class ApixRepository(private val context: Context) {
             val o = arr.optJSONObject(i) ?: continue
             when (o.optString("media_type")) {
                 "movie" -> movies.put(o)
-                "tv" -> {
-                    val genres = o.optJSONArray("genre_ids")
-                    val isAnime = (0 until (genres?.length() ?: 0)).any { genres?.optInt(it) == 16 }
-                    if (isAnime) anime.put(o) else series.put(o)
-                }
+                "tv" -> series.put(o) // Western animation and all TV remain under series
             }
         }
         return mapTmdb(movies, ApixKind.MOVIE, "movie") +
-            mapTmdb(series, ApixKind.SERIES, "series") +
-            mapTmdb(anime, ApixKind.ANIME, "anime")
+            mapTmdb(series, ApixKind.SERIES, "series")
     }
 
     /** Loads seasons + episodes for a TIMPD series/anime item. */
     suspend fun fetchSeasons(item: ApixItem, catalog: ApixCatalog): List<ApixSeason> {
         if (item.kind == ApixKind.MOVIE) return emptyList()
+        if (item.isAniList() || (item.kind == ApixKind.ANIME && item.aniListId > 0)) {
+            if (item.seasons.isNotEmpty()) return item.seasons
+            val detail = com.apix.app.ui.Home.Movies.data.anime.AniListService.getAnimeDetails(item.aniListId)
+            return detail?.seasons ?: item.seasons
+        }
         val token = tmdbToken(catalog.tmdbToken)
         val id = item.tmdbId.takeIf { it > 0 }
             ?: item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull()
@@ -612,6 +641,20 @@ class ApixRepository(private val context: Context) {
         onProgress: (String) -> Unit = {},
         cinemaOsActivity: Activity? = null,
     ) = kotlinx.coroutines.coroutineScope {
+        if (item.isAniList() || (item.kind == ApixKind.ANIME && item.aniListId > 0)) {
+            onProgress("جلب مصادر الأنمي (AniList)...")
+            val targetEp = episode ?: 1
+            val cfg = gateway.config()
+            com.apix.app.ui.Home.Movies.data.anime.AnimePlaybackManager.resolveAnimeStreams(
+                context = context,
+                aniListId = item.aniListId,
+                episode = targetEp,
+                config = cfg,
+                onStreamAvailable = onLink,
+                onSubtitleAvailable = onSub
+            )
+            return@coroutineScope
+        }
         val tmdb = item.tmdbId.takeIf { it > 0 } ?: item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
         val seenSubtitles = Collections.synchronizedSet(mutableSetOf<String>())
 
@@ -833,6 +876,9 @@ class ApixRepository(private val context: Context) {
     private val favoriteMetadata = java.util.concurrent.ConcurrentHashMap<String, ApixItem>()
     private fun hydrateFavorite(entry: ApixItem): ApixItem {
         favoriteMetadata[entry.id]?.let { return it }
+        if (entry.id.startsWith("anilist_") || entry.isAniList()) {
+            return entry
+        }
         val id = entry.tmdbId
         if (entry.id.startsWith("collection:")) return FAMOUS_COLLECTIONS.firstOrNull { it.id == entry.id } ?: entry
         val media = if (entry.kind == ApixKind.MOVIE) "movie" else "tv"

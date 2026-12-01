@@ -101,9 +101,11 @@ data class ApixItem(
     val originalLanguage: String = "",
     val imdbId: String = "",
     val aniListId: Int = 0,
+    val contentProvider: String = "",
     /** Full TIMPD release date (yyyy-MM-dd); a future date locks playback. */
     val releaseDate: String = "",
 ) {
+    fun isAniList(): Boolean = contentProvider.equals("ANILIST", ignoreCase = true) || (aniListId > 0 && tmdbId == 0)
     fun isUnreleased(today: String = ReleaseDates.today()): Boolean = releaseDate.length >= 10 && releaseDate > today
 }
 

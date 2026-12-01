@@ -1,0 +1,84 @@
+package com.apix.app
+
+import com.apix.app.ui.Home.Movies.data.ApixItem
+import com.apix.app.ui.Home.Movies.data.ApixKind
+import com.apix.app.ui.Home.Movies.data.ExtractorLink
+import com.apix.app.ui.Home.Movies.data.ExtractorLinkType
+import com.apix.app.ui.Home.Movies.data.anime.AniEmbedResolver
+import com.apix.app.ui.Home.Movies.data.anime.AnimeEmbedResolver
+import com.apix.app.ui.Home.Movies.data.anime.AnimeModelsKt
+import com.apix.app.ui.Home.Movies.data.anime.AnimePlaybackManager
+import com.apix.app.ui.Home.Movies.data.anime.AnimeStream
+import com.apix.app.ui.Home.Movies.data.anime.AnimeSubtitle
+import com.apix.app.ui.Home.Movies.data.anime.ContentProvider
+import com.apix.app.ui.Home.Movies.engine.MoviesConfig
+import org.junit.Assert.*
+import org.junit.Test
+
+class AnimeEngineTest {
+
+    @Test
+    fun testAnimeStreamToExtractorLinkMapping() {
+        val stream = AnimeStream(
+            sourceId = AnimePlaybackManager.SOURCE_ANIEMBED,
+            sourceName = AniEmbedResolver.SOURCE_NAME,
+            url = "https://cdn.example.com/stream/master.txt",
+            quality = 1080,
+            format = ExtractorLinkType.M3U8,
+            headers = mapOf("Referer" to "https://aniembed.se/e/16498/1"),
+            referer = "https://aniembed.se/e/16498/1"
+        )
+
+        val link = stream.toExtractorLink()
+        assertEquals(AnimePlaybackManager.SOURCE_ANIEMBED, link.sourceId)
+        assertEquals(AniEmbedResolver.SOURCE_NAME, link.source)
+        assertEquals(1080, link.quality)
+        assertEquals("1080p", link.name)
+        assertEquals(ExtractorLinkType.M3U8, link.type)
+        assertEquals("https://aniembed.se/e/16498/1", link.referer)
+        assertEquals("https://aniembed.se/e/16498/1", link.headers["Referer"])
+    }
+
+    @Test
+    fun testAnimeSubtitleToSubtitleDataMapping() {
+        val sub = AnimeSubtitle(
+            label = "عربي",
+            url = "https://animeembed.com/media/sub_ar_token.vtt",
+            language = "ar",
+            headers = mapOf("Referer" to "https://animeembed.com/embed/ani/16498/1")
+        )
+
+        val data = sub.toSubtitleData()
+        assertEquals("عربي", data.originalName)
+        assertEquals("ar", data.languageCode)
+        assertEquals("text/vtt", data.mimeType)
+        assertEquals("https://animeembed.com/embed/ani/16498/1", data.headers["Referer"])
+    }
+
+    @Test
+    fun testAniListApixItemIdentification() {
+        val item = ApixItem(
+            id = "anilist_16498",
+            tmdbId = 0,
+            aniListId = 16498,
+            title = "Attack on Titan",
+            kind = ApixKind.ANIME,
+            contentProvider = "ANILIST"
+        )
+
+        assertTrue(item.isAniList())
+        assertEquals(0, item.tmdbId)
+        assertEquals(16498, item.aniListId)
+    }
+
+    @Test
+    fun testMoviesConfigAnimeTogglesDefault() {
+        val config = MoviesConfig.DEFAULT
+        assertTrue(config.animeSource1Enabled)
+        assertTrue(config.animeSource2Enabled)
+
+        val disabledOne = config.copy(animeSource1Enabled = false)
+        assertFalse(disabledOne.animeSource1Enabled)
+        assertTrue(disabledOne.animeSource2Enabled)
+    }
+}

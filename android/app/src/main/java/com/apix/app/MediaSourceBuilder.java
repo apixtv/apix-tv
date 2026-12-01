@@ -50,7 +50,7 @@ public class MediaSourceBuilder {
         if (url == null) return null;
         String l = url.toLowerCase();
         if (hint) return MimeTypes.APPLICATION_M3U8;
-        if (l.contains(".m3u8") || l.contains("#hls") || l.contains("/hls/") || l.contains("/playlist") || l.contains("vixsrc") || l.contains("rendition=") || (l.contains("type=video") && l.contains("token="))) return MimeTypes.APPLICATION_M3U8;
+        if (l.contains(".m3u8") || l.contains("master.txt") || l.contains("/media/") || l.contains("aniembed") || l.contains("animeembed") || l.contains("#hls") || l.contains("/hls/") || l.contains("/playlist") || l.contains("vixsrc") || l.contains("rendition=") || (l.contains("type=video") && l.contains("token="))) return MimeTypes.APPLICATION_M3U8;
         if (l.contains(".mpd")) return MimeTypes.APPLICATION_MPD;
         if (l.contains(".ts") && (l.contains("?") || l.endsWith(".ts"))) return MimeTypes.VIDEO_MP2T;
         // HLS hidden behind fake image / web / disguised extensions (centerfastai, html, js, etc.)

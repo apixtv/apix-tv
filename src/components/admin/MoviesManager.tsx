@@ -20,6 +20,8 @@ interface MoviesConfig {
   timpdEnabled: boolean;
   vidyEnabled: boolean;
   vixsrcEnabled: boolean;
+  animeSource1Enabled: boolean;
+  animeSource2Enabled: boolean;
   playerType: 'kt' | 'engine2';
   timpdKeys: string[];
   providers: MovieProvider[];
@@ -32,6 +34,8 @@ const EMPTY: MoviesConfig = {
   timpdEnabled: true,
   vidyEnabled: true,
   vixsrcEnabled: true,
+  animeSource1Enabled: true,
+  animeSource2Enabled: true,
   playerType: 'kt',
   timpdKeys: [''],
   providers: [],
@@ -63,6 +67,8 @@ export default function MoviesManager() {
           timpdEnabled: value.timpdEnabled !== false,
           vidyEnabled: value.vidyEnabled !== false,
           vixsrcEnabled: value.vixsrcEnabled !== false,
+          animeSource1Enabled: value.animeSource1Enabled !== false,
+          animeSource2Enabled: value.animeSource2Enabled !== false,
           playerType: value.playerType === 'engine2' ? 'engine2' : 'kt',
           timpdKeys: value.timpdKeys?.length ? value.timpdKeys : [''],
           providers,
