@@ -1001,16 +1001,40 @@ fun PlayerScreen(
                 latestPlaybackError = error.message ?: error.errorCodeName
                 var httpCause: Throwable? = error
                 var httpStatus = 0
+                var failedResource = "مورد غير محدد"
+                var responseMessage = ""
+                var responseBodyBytes = 0
+                var diagnosticHeaders = emptyMap<String, List<String>>()
                 while (httpCause != null) {
                     if (httpCause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
                         httpStatus = httpCause.responseCode
+                        responseMessage = httpCause.responseMessage.orEmpty()
+                        responseBodyBytes = httpCause.responseBody.size
+                        val failedUri = httpCause.dataSpec.uri
+                        val failedPath = failedUri.path.orEmpty().lowercase()
+                        val resourceType = when {
+                            failedPath.endsWith(".css") || failedPath.endsWith(".m3u8") -> "قائمة HLS"
+                            failedPath.endsWith(".js") || failedPath.endsWith(".ts") || failedPath.endsWith(".m4s") -> "مقطع فيديو/صوت"
+                            else -> "طلب تابع للبث"
+                        }
+                        // Never log the signed path, query, cookies, or authorization values.
+                        failedResource = "$resourceType على ${failedUri.host ?: "خادم غير معروف"}"
+                        val safeHeaderNames = setOf("content-type", "server", "www-authenticate", "cf-ray", "x-request-id")
+                        diagnosticHeaders = httpCause.headerFields.filterKeys {
+                            it != null && safeHeaderNames.contains(it.lowercase())
+                        }
+                        Log.w(
+                            "PlayerScreen",
+                            "HTTP $httpStatus on $failedResource; message=$responseMessage; " +
+                                "bodyBytes=$responseBodyBytes; responseHeaders=$diagnosticHeaders"
+                        )
                         break
                     }
                     httpCause = httpCause.cause
                 }
                 errorMessage = when (httpStatus) {
-                    404 -> "خطأ تقني: ${error.errorCodeName}\nالخادم أعاد 404: الرابط أو أحد مقاطع البث غير موجود. جاري الانتقال لسيرفر بديل."
-                    403 -> "خطأ تقني: ${error.errorCodeName}\nالخادم رفض الطلب (403): انتهت صلاحية التوكن أو الترويسات غير مطابقة."
+                    404 -> "خطأ تقني: ${error.errorCodeName}\nالخادم أعاد 404 على $failedResource: المورد أو أحد مقاطع البث غير موجود."
+                    403 -> "خطأ تقني: ${error.errorCodeName}\nالخادم رفض طلب $failedResource (403). هذا لا يثبت وحده انتهاء التوكن؛ يلزم فحص صلاحية الرابط ومتطلبات الوصول لدى مزوّد البث."
                     0 -> "خطأ تقني: ${error.errorCodeName}\n${error.cause?.message ?: error.message.orEmpty()}"
                     else -> "خطأ تقني: ${error.errorCodeName}\nرمز HTTP: $httpStatus"
                 }
