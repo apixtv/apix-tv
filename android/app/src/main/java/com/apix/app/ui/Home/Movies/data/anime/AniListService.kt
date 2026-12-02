@@ -113,9 +113,9 @@ object AniListService {
     """
 
     private const val SEARCH_MATCH_QUERY = """
-    query ($search: String, $type: MediaType) {
+    query (${'$'}search: String, ${'$'}type: MediaType) {
       Page(page: 1, perPage: 8) {
-        media(type: $type, search: $search, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+        media(type: ${'$'}type, search: ${'$'}search, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
           id
           format
           status

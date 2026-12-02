@@ -285,6 +285,12 @@ object AnimeEmbedResolver {
         )
     }
 
+    private fun parseQuality(url: String): Int {
+        val regex = Regex("""(?i)\b(\d{3,4})p\b""")
+        val match = regex.find(url)
+        return match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+    }
+
     private fun resolveAbsoluteUrl(base: String, path: String): String {
         return if (path.startsWith("http://") || path.startsWith("https://")) path
         else base.trimEnd('/') + "/" + path.trimStart('/')

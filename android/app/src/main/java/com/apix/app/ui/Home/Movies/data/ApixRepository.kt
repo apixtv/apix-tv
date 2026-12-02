@@ -379,8 +379,6 @@ class ApixRepository(private val context: Context) {
             val category = ApixSectionCategory.fromKey(sectionId) ?: return emptyList()
             return fetchTmdbSection(token, category, page, sort)
         }
-        val token = tmdbToken(catalog.tmdbToken)
-        if (!gateway.config().timpdEnabled) return emptyList()
         if (sectionId == ApixSectionCategory.MOVIE_COLLECTIONS.key) return fetchMoreCollections(token, page)
         if (sectionId == "new_movies" || sectionId == "new_series") {
             val kind = if (sectionId == "new_movies") ApixKind.MOVIE else ApixKind.SERIES
