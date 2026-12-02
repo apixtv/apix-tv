@@ -48,8 +48,9 @@ public class RetryManager {
                         // Exhausted primary → try backup.
                         config.url = config.backupUrl;
                         config.backupUrl = null;
-                        String format = config.url.contains(".m3u8") ? "hls"
-                                      : (config.url.contains(".mpd") ? "dash" : "other");
+                        String backupPath = config.url.toLowerCase().split("[?#]", 2)[0];
+                        String format = (backupPath.endsWith(".m3u8") || backupPath.endsWith(".css")) ? "hls"
+                                      : (backupPath.contains(".mpd") ? "dash" : "other");
                         MediaItem item = MediaSourceBuilder.build(config, format);
                         if (item != null) {
                             player.setMediaItem(item);
