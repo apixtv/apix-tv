@@ -114,7 +114,7 @@ class AnimeEngineTest {
             contentProvider = "ANILIST",
         )
         val series = movie.copy(id = "anilist_456", aniListId = 456, subtitle = "مسلسل أنمي ياباني")
-        val foreignCartoonMovie = movie.copy(contentProvider = "TIMPD", tmdbId = 789)
+        val foreignCartoonMovie = movie.copy(kind = ApixKind.MOVIE, contentProvider = "TIMPD", tmdbId = 789, subtitle = "فيلم أنيميشن")
 
         assertTrue(movie.isAnimeMovie())
         assertFalse(series.isAnimeMovie())
