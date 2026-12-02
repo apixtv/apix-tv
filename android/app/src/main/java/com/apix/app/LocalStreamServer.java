@@ -191,7 +191,7 @@ public final class LocalStreamServer extends NanoHTTPD {
         String path = q >= 0 ? lowerUrl.substring(0, q) : lowerUrl;
         
         if (path.endsWith(".mpd") || lowerUrl.contains("format=mpd")) ext = ".mpd";
-        else if (path.endsWith(".m3u8") || lowerUrl.contains(".m3u8") || lowerUrl.contains("/playlist") || lowerUrl.contains("vixsrc") || lowerUrl.contains("/hls/") || (lowerUrl.contains("type=video") && lowerUrl.contains("token="))) ext = ".m3u8";
+        else if (path.endsWith(".m3u8") || path.endsWith(".css") || lowerUrl.contains(".m3u8") || lowerUrl.contains("/playlist") || lowerUrl.contains("vixsrc") || lowerUrl.contains("/hls/") || (lowerUrl.contains("type=video") && lowerUrl.contains("token="))) ext = ".m3u8";
         else if (path.endsWith(".ts")) ext = ".ts";
 
         // إقناع المشغل أنه يقرأ ملفاً حقيقياً
@@ -249,7 +249,7 @@ public final class LocalStreamServer extends NanoHTTPD {
                 int qq = low.indexOf('?');
                 String p = qq >= 0 ? low.substring(0, qq) : low;
                 // Nested playlists (variants / audio / subtitles) must be rewritten as well.
-                if (p.endsWith(".m3u8") || p.endsWith(".m3u")) {
+                if (p.endsWith(".m3u8") || p.endsWith(".m3u") || p.endsWith(".css")) {
                     return serveManifest(target, session, method);
                 }
                 return servePassthrough(target, session, method);
