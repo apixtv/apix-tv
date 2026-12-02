@@ -102,6 +102,7 @@ data class ApixItem(
     val trailerQuery: String? = null,
     /** TMDB/worker original language, used to classify the modern category shelves. */
     val originalLanguage: String = "",
+    val originalTitle: String = "",
     val imdbId: String = "",
     val aniListId: Int = 0,
     val contentProvider: String = "",
@@ -110,7 +111,9 @@ data class ApixItem(
 ) {
     fun isAniList(): Boolean = contentProvider.equals("ANILIST", ignoreCase = true) || (aniListId > 0 && tmdbId == 0)
     fun isAnimeMovie(): Boolean =
-        kind == ApixKind.ANIME && isAniList() && subtitle.trim().startsWith("فيلم أنمي")
+        kind == ApixKind.ANIME && (subtitle.trim().contains("فيلم") || tags.contains("movie") || id.contains("anime_movie") || id.startsWith("movie_"))
+    fun isAnime(): Boolean =
+        kind == ApixKind.ANIME || isTimdpAnime() || isAniList() || aniListId > 0
     fun isTimdpAnime(): Boolean =
         !isAniList() && tags.any { it.equals("animation", ignoreCase = true) } &&
             originalLanguage.trim().lowercase(java.util.Locale.ROOT) in setOf("ja", "ko", "zh")

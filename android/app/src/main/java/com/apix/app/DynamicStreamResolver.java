@@ -242,7 +242,7 @@ public final class DynamicStreamResolver {
         if (url == null) return false;
         String lower = url.toLowerCase();
         return lower.contains(".m3u8") || lower.contains("#hls") || lower.contains("/hls/")
-                || lower.contains("master.txt") || lower.endsWith(".txt") || lower.contains(".txt?")
+                || lower.contains("master.txt") || lower.contains("playlist.txt") || lower.contains(".txt")
                 || lower.contains("/media/") || lower.contains("aniembed") || lower.contains("animeembed");
     }
 

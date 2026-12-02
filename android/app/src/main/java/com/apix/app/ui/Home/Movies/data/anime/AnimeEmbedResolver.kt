@@ -210,19 +210,24 @@ object AnimeEmbedResolver {
                     val headers = request.requestHeaders ?: emptyMap()
                     val referer = headers["Referer"] ?: headers["referer"] ?: embedUrl
 
-                    // Check for HLS media endpoint /media/{token}
+                    // Check for HLS media endpoint /media/{token} or playlist
                     if (lower.contains("/media/") && !lower.contains(".ts") && !isThumbnailOrStoryboard(urlStr)) {
+                        val quality = parseQuality(urlStr)
+                        val isMulti = quality == 0 || lower.contains("master") || lower.contains("playlist")
+                        val effQuality = if (isMulti) 0 else quality
+                        val sName = if (effQuality == 0) "$SOURCE_NAME (متعدد الدقة)" else "$SOURCE_NAME - سيرفر إضافي ${effQuality}p"
+                        val sId = if (effQuality == 0) SOURCE_ID else "${SOURCE_ID}_extra_${effQuality}"
                         val stream = AnimeStream(
-                            sourceId = SOURCE_ID,
-                            sourceName = SOURCE_NAME,
+                            sourceId = sId,
+                            sourceName = sName,
                             url = urlStr,
-                            quality = 0,
+                            quality = effQuality,
                             format = ExtractorLinkType.M3U8,
                             headers = headers,
                             referer = referer
                         )
                         if (foundStreams.putIfAbsent(urlStr, stream) == null) {
-                            Log.d(TAG, "AnimeEmbed /media/ stream detected: $urlStr")
+                            Log.d(TAG, "AnimeEmbed /media/ stream detected: $sName -> $urlStr")
                             onStreamFound?.invoke(stream)
                         }
                     }

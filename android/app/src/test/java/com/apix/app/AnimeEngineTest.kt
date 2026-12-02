@@ -151,4 +151,88 @@ class AnimeEngineTest {
         )
         assertTrue(upcomingItem.isUnreleased())
     }
+
+    @Test
+    fun testMultiQualityStreamNaming() {
+        val masterStream = AnimeStream(
+            sourceId = AnimePlaybackManager.SOURCE_ANIEMBED,
+            sourceName = "${AniEmbedResolver.SOURCE_NAME} (متعدد الدقة)",
+            url = "https://cdn.example.com/stream/playlist.txt",
+            quality = 0,
+            format = ExtractorLinkType.M3U8
+        )
+        val link = masterStream.toExtractorLink()
+        assertEquals("متعدد (Auto)", link.name)
+        assertTrue(masterStream.sourceName.contains("متعدد الدقة"))
+
+        val extraStream = AnimeStream(
+            sourceId = "${AnimePlaybackManager.SOURCE_ANIEMBED}_extra_720",
+            sourceName = "${AniEmbedResolver.SOURCE_NAME} - سيرفر إضافي 720p",
+            url = "https://cdn.example.com/stream/720/index.m3u8",
+            quality = 720,
+            format = ExtractorLinkType.M3U8
+        )
+        val extraLink = extraStream.toExtractorLink()
+        assertEquals("720p", extraLink.name)
+        assertTrue(extraStream.sourceName.contains("سيرفر إضافي 720p"))
+    }
+
+    @Test
+    fun testFavoriteGroupSeparatesAnimationAndAnime() {
+        val animeMovie = ApixItem(
+            id = "anime_movie_123",
+            tmdbId = 123,
+            title = "Kimetsu no Yaiba Movie",
+            kind = ApixKind.ANIME,
+            originalLanguage = "ja",
+            tags = listOf("TIMPD", "animation", "movie")
+        )
+
+        val animeSeries = ApixItem(
+            id = "anime_tv_456",
+            tmdbId = 456,
+            title = "Solo Leveling",
+            kind = ApixKind.ANIME,
+            originalLanguage = "ko",
+            tags = listOf("TIMPD", "animation")
+        )
+
+        val disneyMovie = ApixItem(
+            id = "movie_789",
+            tmdbId = 789,
+            title = "Frozen",
+            kind = ApixKind.MOVIE,
+            originalLanguage = "en",
+            tags = listOf("TIMPD", "animation")
+        )
+
+        val regularMovie = ApixItem(
+            id = "movie_999",
+            tmdbId = 999,
+            title = "Inception",
+            kind = ApixKind.MOVIE,
+            originalLanguage = "en",
+            tags = listOf("TIMPD")
+        )
+
+        val collection = ApixItem(
+            id = "collection:10",
+            tmdbId = 10,
+            title = "Star Wars Collection",
+            kind = ApixKind.MOVIE
+        )
+
+        assertTrue(com.apix.app.ui.Home.Movies.engine.FavoriteGroup.ANIME.matches(animeMovie))
+        assertTrue(com.apix.app.ui.Home.Movies.engine.FavoriteGroup.ANIME.matches(animeSeries))
+        assertFalse(com.apix.app.ui.Home.Movies.engine.FavoriteGroup.ANIMATION.matches(animeMovie))
+
+        assertTrue(com.apix.app.ui.Home.Movies.engine.FavoriteGroup.ANIMATION.matches(disneyMovie))
+        assertFalse(com.apix.app.ui.Home.Movies.engine.FavoriteGroup.MOVIES.matches(disneyMovie))
+
+        assertTrue(com.apix.app.ui.Home.Movies.engine.FavoriteGroup.MOVIES.matches(regularMovie))
+        assertFalse(com.apix.app.ui.Home.Movies.engine.FavoriteGroup.ANIMATION.matches(regularMovie))
+
+        assertTrue(com.apix.app.ui.Home.Movies.engine.FavoriteGroup.COLLECTIONS.matches(collection))
+        assertFalse(com.apix.app.ui.Home.Movies.engine.FavoriteGroup.MOVIES.matches(collection))
+    }
 }

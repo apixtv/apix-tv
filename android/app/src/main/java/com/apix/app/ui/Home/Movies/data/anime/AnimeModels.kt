@@ -29,7 +29,7 @@ data class AnimeStream(
     fun toExtractorLink(audioSources: List<ExtractorAudioSource> = emptyList()): ExtractorLink {
         val link = ExtractorLink(
             source = sourceName,
-            name = if (quality > 0) "${quality}p" else "Auto",
+            name = if (quality > 0) "${quality}p" else "متعدد (Auto)",
             url = url,
             type = format
         )

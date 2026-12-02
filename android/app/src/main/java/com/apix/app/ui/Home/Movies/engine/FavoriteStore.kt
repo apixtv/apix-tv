@@ -36,8 +36,10 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
         .put("kind", item.kind.name)
         .put("title", item.title)
         .put("posterUrl", item.posterUrl)
+        .put("backdropUrl", item.backdropUrl)
         .put("year", item.year)
         .put("rating", item.rating)
+        .put("genre", item.genre)
         .put("tags", JSONArray(item.tags))
 
     private fun parseItem(raw: JSONObject): ApixItem? {
@@ -56,8 +58,10 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
             tmdbId = tmdbId,
             title = raw.optString("title"),
             posterUrl = raw.optString("posterUrl"),
+            backdropUrl = raw.optString("backdropUrl"),
             year = raw.optString("year"),
             rating = raw.optString("rating", ""),
+            genre = raw.optString("genre", ""),
             kind = kind,
             tags = tagsList
         )
@@ -156,19 +160,43 @@ class FavoriteStore(private val context: Context, private val gateway: MovieGate
 }
 
 enum class FavoriteGroup(val title: String) {
-    MOVIES("الأفلام"), SERIES("المسلسلات"), ANIME("الأنمي"), ANIMATION("الأنيميشن"), COLLECTIONS("سلاسل الأفلام");
+    MOVIES("الأفلام"),
+    SERIES("المسلسلات"),
+    ANIME("الأنمي"),
+    ANIMATION("الأنيميشن"),
+    COLLECTIONS("سلاسل الأفلام");
+
     fun matches(item: ApixItem): Boolean {
         val collection = item.id.startsWith("collection:")
-        val animation = item.kind == ApixKind.MOVIE && animation(item)
+        val isJaKoAnime = isAnimeWork(item)
+        val isAnim = isAnimationWork(item)
         return when (this) {
             COLLECTIONS -> collection
-            SERIES -> !collection && item.kind == ApixKind.SERIES && !animation(item)
-            ANIME -> !collection && (item.kind == ApixKind.ANIME || (item.kind == ApixKind.SERIES && animation(item)))
-            ANIMATION -> !collection && animation
-            MOVIES -> !collection && item.kind == ApixKind.MOVIE && !animation
+            ANIME -> !collection && isJaKoAnime
+            ANIMATION -> !collection && !isJaKoAnime && isAnim
+            SERIES -> !collection && !isJaKoAnime && !isAnim && item.kind == ApixKind.SERIES
+            MOVIES -> !collection && !isJaKoAnime && !isAnim && item.kind == ApixKind.MOVIE
         }
     }
-    private fun animation(item: ApixItem): Boolean = item.tags.any {
-        it.equals("animation", true) || it.contains("أنمي") || it.contains("كرتون") || it.contains("أنميشن") || it.contains("رسوم")
+
+    private fun isAnimeWork(item: ApixItem): Boolean {
+        if (item.kind == ApixKind.ANIME) return true
+        if (item.isAnime() || item.isTimdpAnime()) return true
+        val lang = item.originalLanguage.trim().lowercase(java.util.Locale.ROOT)
+        if (lang in setOf("ja", "ko", "zh") && isAnimationWork(item)) return true
+        val titleLower = (item.title + " " + item.subtitle).lowercase(java.util.Locale.ROOT)
+        return titleLower.contains("أنمي") || titleLower.contains("anime")
+    }
+
+    private fun isAnimationWork(item: ApixItem): Boolean {
+        if (item.tags.any {
+            it.equals("animation", true) || it.contains("أنمي") || it.contains("كرتون") ||
+                it.contains("أنميشن") || it.contains("رسوم")
+        }) return true
+        val g = item.genre.lowercase(java.util.Locale.ROOT)
+        if (g.contains("أنميشن") || g.contains("رسوم") || g.contains("animation") || g.contains("كرتون")) return true
+        val s = item.subtitle.lowercase(java.util.Locale.ROOT)
+        if (s.contains("أنميشن") || s.contains("رسوم") || s.contains("كرتون")) return true
+        return false
     }
 }

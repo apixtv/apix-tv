@@ -112,6 +112,34 @@ object AniListService {
     }
     """
 
+    private const val SEARCH_MATCH_QUERY = """
+    query ($search: String, $type: MediaType) {
+      Page(page: 1, perPage: 8) {
+        media(type: $type, search: $search, isAdult: false, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+          id
+          format
+          status
+          episodes
+          startDate { year month day }
+          title { romaji english native }
+          relations {
+            edges {
+              relationType
+              node {
+                id
+                format
+                type
+                episodes
+                startDate { year month day }
+                title { romaji english native }
+              }
+            }
+          }
+        }
+      }
+    }
+    """
+
     private const val DETAIL_QUERY = """
     query (${'$'}id: Int) {
       Media(id: ${'$'}id, type: ANIME, isAdult: false) {
@@ -628,4 +656,127 @@ object AniListService {
             releaseDate = formattedDate
         )
     }
+
+    data class AniListMatch(
+        val aniListId: Int,
+        val episodeNumber: Int,
+        val matchedTitle: String = "",
+    )
+
+    /**
+     * Dynamically matches a TMDB anime item to its corresponding AniList ID on-demand at playback time.
+     * No caching or database persistence is performed.
+     */
+    suspend fun matchTmdbToAniList(
+        searchTitle: String,
+        englishTitle: String = "",
+        nativeTitle: String = "",
+        year: String = "",
+        seasonNumber: Int = 1,
+        episodeNumber: Int = 1,
+        isMovie: Boolean = false,
+        tmdbToken: String = "",
+    ): AniListMatch? {
+        val candidates = listOf(englishTitle, searchTitle, nativeTitle)
+            .map { it.trim() }
+            .filter { it.isNotBlank() && it.length >= 2 }
+            .distinct()
+
+        if (candidates.isEmpty()) return null
+
+        for (queryStr in candidates) {
+            val queryWithSeason = if (!isMovie && seasonNumber > 1) "$queryStr Season $seasonNumber" else queryStr
+            val vars = mapOf("search" to queryWithSeason, "type" to "ANIME")
+            val result = executeQuery(SEARCH_MATCH_QUERY, vars, "match_${queryWithSeason.hashCode()}")
+            val mediaArray = result?.optJSONObject("Page")?.optJSONArray("media")
+            if (mediaArray != null && mediaArray.length() > 0) {
+                if (isMovie) {
+                    for (i in 0 until mediaArray.length()) {
+                        val m = mediaArray.optJSONObject(i) ?: continue
+                        val fmt = m.optString("format")
+                        if (fmt == "MOVIE" || fmt.isBlank()) {
+                            return AniListMatch(
+                                aniListId = m.optInt("id"),
+                                episodeNumber = 1,
+                                matchedTitle = m.optJSONObject("title")?.optString("romaji").orEmpty()
+                            )
+                        }
+                    }
+                    val first = mediaArray.optJSONObject(0)
+                    if (first != null) {
+                        return AniListMatch(
+                            aniListId = first.optInt("id"),
+                            episodeNumber = 1,
+                            matchedTitle = first.optJSONObject("title")?.optString("romaji").orEmpty()
+                        )
+                    }
+                } else {
+                    if (seasonNumber > 1) {
+                        for (i in 0 until mediaArray.length()) {
+                            val m = mediaArray.optJSONObject(i) ?: continue
+                            val romaji = m.optJSONObject("title")?.optString("romaji", "").orEmpty()
+                            val eng = m.optJSONObject("title")?.optString("english", "").orEmpty()
+                            val seasonRegex = Regex("(?i)\\b(?:season\\s*${seasonNumber}|${seasonNumber}(?:nd|rd|th)\\s*season)\\b")
+                            if (seasonRegex.containsMatchIn(romaji) || seasonRegex.containsMatchIn(eng)) {
+                                return AniListMatch(
+                                    aniListId = m.optInt("id"),
+                                    episodeNumber = episodeNumber,
+                                    matchedTitle = romaji.ifBlank { eng }
+                                )
+                            }
+                        }
+                    }
+
+                    val baseVars = mapOf("search" to queryStr, "type" to "ANIME")
+                    val baseResult = executeQuery(SEARCH_MATCH_QUERY, baseVars, "match_base_${queryStr.hashCode()}")
+                    val baseMedia = baseResult?.optJSONObject("Page")?.optJSONArray("media")?.optJSONObject(0)
+                        ?: mediaArray.optJSONObject(0)
+
+                    if (baseMedia != null) {
+                        if (seasonNumber <= 1) {
+                            return AniListMatch(
+                                aniListId = baseMedia.optInt("id"),
+                                episodeNumber = episodeNumber,
+                                matchedTitle = baseMedia.optJSONObject("title")?.optString("romaji").orEmpty()
+                            )
+                        }
+
+                        val relations = baseMedia.optJSONObject("relations")?.optJSONArray("edges")
+                        val sequels = mutableListOf<JSONObject>()
+                        if (relations != null) {
+                            for (r in 0 until relations.length()) {
+                                val edge = relations.optJSONObject(r) ?: continue
+                                if (edge.optString("relationType") == "SEQUEL") {
+                                    edge.optJSONObject("node")?.let { sequels.add(it) }
+                                }
+                            }
+                        }
+                        sequels.sortWith(compareBy<JSONObject> {
+                            it.optJSONObject("startDate")?.optInt("year", 0) ?: 0
+                        }.thenBy {
+                            it.optJSONObject("startDate")?.optInt("month", 0) ?: 0
+                        })
+
+                        val sequelIndex = seasonNumber - 2
+                        if (sequelIndex in sequels.indices) {
+                            val seq = sequels[sequelIndex]
+                            return AniListMatch(
+                                aniListId = seq.optInt("id"),
+                                episodeNumber = episodeNumber,
+                                matchedTitle = seq.optJSONObject("title")?.optString("romaji").orEmpty()
+                            )
+                        }
+
+                        return AniListMatch(
+                            aniListId = baseMedia.optInt("id"),
+                            episodeNumber = episodeNumber,
+                            matchedTitle = baseMedia.optJSONObject("title")?.optString("romaji").orEmpty()
+                        )
+                    }
+                }
+            }
+        }
+        return null
+    }
+
 }

@@ -86,12 +86,12 @@ fun ApixActionButton(
             .focusable(interactionSource = interaction),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, tint = if (active) Color.Black else ApixGold)
-            Spacer(Modifier.width(8.dp))
-            Text(text, color = fg, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            Icon(icon, null, tint = if (active) Color.Black else ApixGold, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(text, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -103,7 +103,7 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
     val focused by interaction.collectIsFocusedAsState()
     val heroBorder by animateColorAsState(if (focused) ApixGold else Color.Transparent, label = "hero_border")
     Box(
-        modifier = modifier.fillMaxWidth().height(360.dp).clip(shape)
+        modifier = modifier.fillMaxWidth().heightIn(min = 320.dp).clip(shape)
             .background(Brush.verticalGradient(listOf(Color(0xFF2A241A), Color(0xFF0B0B0B))))
     ) {
         val art = item.backdropUrl.ifBlank { item.posterUrl }
@@ -115,27 +115,52 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.92f)))))
-        Column(modifier = Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Column {
-                Text(item.subtitle.ifBlank { "الأبرز الآن" }, color = ApixGold, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.95f)))))
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp)
+        ) {
+            Text(item.subtitle.ifBlank { "الأبرز الآن" }, color = ApixGold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Text(item.title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (item.overview.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Text(item.title, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(item.overview, color = Color(0xFFE6E6E6), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (lockedUntil != null) {
                 Spacer(Modifier.height(10.dp))
-                Text(item.overview, color = Color(0xFFE6E6E6), fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                if (lockedUntil != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(lockedUntil, color = ApixGold, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Lock, null, tint = ApixGold, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(lockedUntil, color = ApixGold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (lockedUntil != null) ApixActionButton(text = "المشاهدة مقفلة", icon = Icons.Default.Lock, onClick = {})
-                else ApixActionButton(text = "شاهد الآن", icon = Icons.Default.PlayArrow, onClick = onPlay)
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (lockedUntil != null) {
+                    ApixActionButton(
+                        text = "المشاهدة مقفلة",
+                        icon = Icons.Default.Lock,
+                        onClick = {},
+                        modifier = Modifier.weight(1.2f, fill = false),
+                    )
+                } else {
+                    ApixActionButton(
+                        text = "شاهد الآن",
+                        icon = Icons.Default.PlayArrow,
+                        onClick = onPlay,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
                 ApixActionButton(
                     text = if (favorite) "في المفضلة" else "المفضلة",
                     icon = if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     onClick = onFav,
                     highlighted = favorite,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
             }
         }
@@ -303,9 +328,10 @@ fun PosterCard(item: ApixItem, focused: Boolean = false, onClick: () -> Unit, mo
     Column(modifier = modifier.width(160.dp).scale(scale).clickable(interactionSource = interaction, indication = null, onClick = onClick).focusable(interactionSource = interaction)) {
         Box(modifier = Modifier.height(240.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF202020)).border(borderWidth, border, RoundedCornerShape(22.dp)), contentAlignment = Alignment.BottomStart) {
 
-            if (item.posterUrl.isNotBlank()) {
+            val art = item.posterUrl.ifBlank { item.backdropUrl }
+            if (art.isNotBlank()) {
                 AsyncImage(
-                    model = item.posterUrl,
+                    model = art,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -329,7 +355,7 @@ fun PosterCard(item: ApixItem, focused: Boolean = false, onClick: () -> Unit, mo
                     Spacer(Modifier.height(4.dp))
                 }
                 Text(item.year.ifBlank { "" }, color = ApixGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                if (item.posterUrl.isBlank()) {
+                if (art.isBlank()) {
                     Spacer(Modifier.height(6.dp))
                     Text(item.title, color = Color.White, fontWeight = FontWeight.ExtraBold, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }

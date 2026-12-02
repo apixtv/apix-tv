@@ -105,28 +105,44 @@ object AniEmbedResolver {
                     val headers = request.requestHeaders ?: emptyMap()
                     val referer = headers["Referer"] ?: headers["referer"] ?: embedUrl
 
-                    // Check for HLS manifest or master.txt
+                    // Check for HLS manifest or master.txt / playlist.txt
                     val isM3u8Ext = lower.contains(".m3u8")
-                    val isMasterTxt = lower.contains("master.txt")
+                    val isTxtPlaylist = lower.contains("master.txt") || lower.contains("playlist.txt") || lower.endsWith(".txt") || lower.contains(".txt?")
                     val isPlaylist = lower.contains("playlist") || lower.contains("manifest")
-                    val isHlsPotential = isM3u8Ext || isMasterTxt || isPlaylist
+                    val isHlsPotential = isM3u8Ext || isTxtPlaylist || isPlaylist
 
                     if (isHlsPotential && !lower.contains(".ts") && !isThumbnailOrStoryboard(urlStr)) {
-                        // Validate content-type or verify HLS signature safely
-                        val linkType = ExtractorLinkType.M3U8
                         val quality = parseQuality(urlStr)
-                        val stream = AnimeStream(
-                            sourceId = SOURCE_ID,
-                            sourceName = SOURCE_NAME,
-                            url = urlStr,
-                            quality = quality,
-                            format = linkType,
-                            headers = headers,
-                            referer = referer
-                        )
-                        if (foundStreams.putIfAbsent(urlStr, stream) == null) {
-                            Log.d(TAG, "AniEmbed stream found: $urlStr")
-                            onStreamFound?.invoke(stream)
+                        val isMaster = isTxtPlaylist || lower.contains("master") || lower.contains("playlist.txt") || (quality == 0 && isPlaylist)
+                        val effQuality = if (isMaster) 0 else quality
+
+                        // Avoid duplicating internal child renditions of the same master
+                        val baseUrl = urlStr.substringBeforeLast("/")
+                        val isChildRendition = effQuality == 0 && foundStreams.keys.any { existing ->
+                            existing != urlStr && existing.substringBeforeLast("/") == baseUrl && (existing.contains("master") || existing.contains("playlist.txt"))
+                        }
+
+                        if (!isChildRendition) {
+                            val linkType = ExtractorLinkType.M3U8
+                            val streamName = if (effQuality == 0) {
+                                "$SOURCE_NAME (متعدد الدقة)"
+                            } else {
+                                "$SOURCE_NAME - سيرفر إضافي ${effQuality}p"
+                            }
+                            val streamId = if (effQuality == 0) SOURCE_ID else "${SOURCE_ID}_extra_${effQuality}"
+                            val stream = AnimeStream(
+                                sourceId = streamId,
+                                sourceName = streamName,
+                                url = urlStr,
+                                quality = effQuality,
+                                format = linkType,
+                                headers = headers,
+                                referer = referer
+                            )
+                            if (foundStreams.putIfAbsent(urlStr, stream) == null) {
+                                Log.d(TAG, "AniEmbed stream found: $streamName -> $urlStr")
+                                onStreamFound?.invoke(stream)
+                            }
                         }
                     }
 
