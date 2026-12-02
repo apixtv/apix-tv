@@ -15,6 +15,9 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -65,7 +68,13 @@ fun SectionScreen(
 
     val isCollectionDetail = sectionId?.startsWith("collection:") == true
     val collectionId = if (isCollectionDetail) sectionId.orEmpty().removePrefix("collection:") else null
-    val collectionItem = if (isCollectionDetail) FAMOUS_COLLECTIONS.firstOrNull { it.id == sectionId || it.id.endsWith(collectionId ?: "") } else null
+    val collectionItem = if (isCollectionDetail) {
+        val collectionKey = "collection:${collectionId.orEmpty()}"
+        state.catalog.itemById(collectionKey)
+            ?: state.browsePages.values.asSequence().flatMap { it.items.asSequence() }.firstOrNull { it.id == collectionKey }
+            ?: state.favoriteItems.firstOrNull { it.id == collectionKey }
+            ?: FAMOUS_COLLECTIONS.firstOrNull { it.id == collectionKey }
+    } else null
 
     var collectionParts by remember(collectionId) { mutableStateOf<List<ApixItem>>(emptyList()) }
     var collectionLoading by remember(collectionId) { mutableStateOf(isCollectionDetail) }
@@ -216,6 +225,18 @@ fun SectionScreen(
                                 )
                             )
                         }
+                        IconButton(
+                            onClick = { collectionItem?.let { onFavorite(it.id) } },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
+                                .background(Color.Black.copy(alpha = 0.58f), RoundedCornerShape(50))
+                        ) {
+                            val isSaved = collectionItem?.id?.let { it in state.favorites } == true
+                            Icon(
+                                imageVector = if (isSaved) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = if (isSaved) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                                tint = if (isSaved) ApixGold else Color.White,
+                            )
+                        }
                         Column(
                             modifier = Modifier.align(Alignment.BottomStart).padding(18.dp)
                         ) {
@@ -285,8 +306,18 @@ fun SectionScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    itemsIndexed(visibleItems, key = { _, item -> item.id }) { idx, item ->
+                    val collectionPage = state.browsePages[sectionId]
+                    val collectionItems = (visibleItems + collectionPage?.items.orEmpty()).distinctBy { it.id }
+                    itemsIndexed(collectionItems, key = { _, item -> item.id }) { idx, item ->
                         CollectionCard(item = item, index = idx + 1, onClick = { onOpenSection("collection:${item.id.removePrefix("collection:")}") })
+                    }
+                    if (collectionPage?.exhausted != true) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            LoadMoreButton(loading = collectionPage?.loading == true, onClick = {
+                                if (collectionPage == null || collectionPage.page == 0) onEnsureBrowse(sectionId, sort)
+                                else onLoadMore(sectionId)
+                            })
+                        }
                     }
                 }
             } else {
@@ -339,9 +370,8 @@ fun SectionScreen(
                 }
             } else if (kind == ApixKind.ANIME) {
                 val preferredOrder = listOf(
-                    ApixSectionCategory.ANIME_POPULAR.key,
-                    ApixSectionCategory.ANIME_TOP_RATED.key,
                     ApixSectionCategory.ANIME_MOVIES.key,
+                    ApixSectionCategory.ANIME_POPULAR.key,
                     ApixSectionCategory.ANIME_FOREIGN.key,
                     ApixSectionCategory.UPCOMING_ANIME.key,
                 )

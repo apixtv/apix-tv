@@ -32,17 +32,11 @@ import com.apix.app.ui.Home.Movies.data.*
 import com.apix.app.ui.Home.Movies.ui.components.*
 import com.apix.app.ui.Home.Movies.ui.theme.*
 
-private enum class SearchFilter(
-    val label: String,
-    val kind: ApixKind?,
-    val isAniListOnly: Boolean? = null,
-    val animationOnly: Boolean = false,
-) {
+private enum class SearchFilter(val label: String, val kind: ApixKind?) {
     ALL("الكل", null),
     MOVIES("أفلام", ApixKind.MOVIE),
     SERIES("مسلسلات", ApixKind.SERIES),
-    ANIME("أنمي (AniList)", ApixKind.ANIME, true),
-    CARTOON("أنميشن أجنبي", null, animationOnly = true),
+    ANIME("أنمي", ApixKind.ANIME),
 }
 
 /**
@@ -74,21 +68,12 @@ fun SearchScreen(
 
     val results = remember(state.searchResults, filter) {
         state.searchResults.filter { item ->
-            when {
-                filter.animationOnly -> item.tags.any { it.equals("animation", ignoreCase = true) } && !item.isAniList()
-                filter.kind == null -> true
-                filter.kind != item.kind -> false
-                filter.kind == ApixKind.MOVIE || filter.kind == ApixKind.SERIES ->
-                    item.tags.none { it.equals("animation", ignoreCase = true) }
-                filter.isAniListOnly != null -> item.isAniList() == filter.isAniListOnly
-                else -> true
-            }
+            filter.kind == null || filter.kind == item.kind
         }
     }
-    val movies = results.filter { it.kind == ApixKind.MOVIE && it.tags.none { tag -> tag.equals("animation", true) } }
-    val series = results.filter { it.kind == ApixKind.SERIES && it.tags.none { tag -> tag.equals("animation", true) } }
-    val japaneseKoreanAnime = results.filter { it.kind == ApixKind.ANIME && it.isAniList() }
-    val westernAnimation = results.filter { it.tags.any { tag -> tag.equals("animation", true) } && !it.isAniList() }
+    val movies = results.filter { it.kind == ApixKind.MOVIE }
+    val series = results.filter { it.kind == ApixKind.SERIES }
+    val anime = results.filter { it.kind == ApixKind.ANIME }
 
     Column(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         AppTopBar(title = "البحث", onBack = onBack)
@@ -160,8 +145,7 @@ fun SearchScreen(
             listOf(
                 "الأفلام" to movies,
                 "المسلسلات" to series,
-                "الأنمي (AniList)" to japaneseKoreanAnime,
-                "أنميشن أجنبي (TIMPD)" to westernAnimation,
+                "الأنمي" to anime,
             ).forEach { (title, list) ->
                 if (list.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {

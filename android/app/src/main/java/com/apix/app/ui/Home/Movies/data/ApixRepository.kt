@@ -215,43 +215,31 @@ class ApixRepository(private val context: Context) {
             catalog.categorySections().isEmpty() || isNewDay || forceRefresh ||
             catalog.sections.none { it.id.startsWith("upcoming_") }) && gateway.config().timpdEnabled
         if (shouldFetchSections) {
-            onProgress(0.65f, "جلب وتحديث المحتوى اليومي")
-            val daySeed = calNow.get(java.util.Calendar.DAY_OF_YEAR)
-            val dynamicPage = (daySeed % 3) + 1
-            val fetched = runCatching { fetchTmdbSections(token, page = dynamicPage) }.getOrDefault(emptyList())
-            if (fetched.isNotEmpty()) {
-                val trendingMovies = runCatching {
-                    val res = tmdbCall(token, "/3/trending/movie/day")?.optJSONArray("results")
-                    mapTmdb(res, ApixKind.MOVIE, "trend_m").filter { it.backdropUrl.isNotBlank() }
-                }.getOrDefault(emptyList())
-                val trendingTv = runCatching {
-                    val res = tmdbCall(token, "/3/trending/tv/day")?.optJSONArray("results")
-                    mapTmdb(res, ApixKind.SERIES, "trend_tv").filter { it.backdropUrl.isNotBlank() }
-                }.getOrDefault(emptyList())
-                // Merge the most popular with new-and-popular releases (now playing / on the air).
-                val newPopular = runCatching {
-                    mapTmdb(tmdbCall(token, "/3/movie/now_playing?page=1")?.optJSONArray("results"), ApixKind.MOVIE, "trend_m")
-                        .filter { it.backdropUrl.isNotBlank() && !it.isUnreleased() }
-                }.getOrDefault(emptyList())
-                val hotItems = (trendingMovies + trendingTv).distinctBy { it.id }
-                val mixed = buildList {
-                    val a = hotItems.iterator(); val b = newPopular.iterator()
-                    while (a.hasNext() || b.hasNext()) { if (a.hasNext()) add(a.next()); if (b.hasNext()) add(b.next()) }
-                }.distinctBy { it.id }
-                val newFeatured = (mixed.take(8).map { it.id } + fetched.flatMap { it.items }.take(6).map { it.id }).distinct().take(8)
-                val featuredPool = mixed.filter { it.id in newFeatured }
-
-                val upcoming = runCatching { fetchUpcoming() }.getOrDefault(emptyList())
-                val animeSections = runCatching { fetchAnimeSections() }.getOrDefault(emptyList())
-                catalog = catalog.copy(
-                    sections = fetched + animeSections,
-                    upcoming = upcoming.ifEmpty { catalog.upcoming } + featuredPool.filter { p -> upcoming.none { it.id == p.id } && fetched.none { s -> s.items.any { it.id == p.id } } }.map { it.copy(tags = it.tags + "featured") },
-                    studios = if (catalog.studios.isEmpty() || catalog.studios.all { it.id == "tmdb" }) GLOBAL_STUDIOS else catalog.studios,
-                    featuredIds = if (newFeatured.isNotEmpty()) newFeatured else catalog.featuredIds,
-                    tmdbToken = token,
-                    hasTmdb = true,
-                )
+            onProgress(0.65f, "اكتشاف المحتوى الجديد والرائج")
+            val fetched = runCatching { fetchTmdbSections(token, page = 1) }.getOrDefault(emptyList())
+            val discovery = runCatching { fetchFreshTmdbItems(token) }.getOrDefault(emptyList())
+            val freshMovies = discovery.filter { it.kind == ApixKind.MOVIE && !it.isUnreleased() }
+            val freshSeries = discovery.filter { it.kind == ApixKind.SERIES && !it.isUnreleased() }
+            val upcoming = runCatching { fetchUpcoming() }.getOrDefault(emptyList())
+            val animeSections = runCatching { fetchAnimeSections() }.getOrDefault(emptyList())
+            val discoverySections = buildList {
+                if (freshMovies.isNotEmpty()) add(ApixSection("new_movies", "أفلام جديدة ورائجة", ApixKind.MOVIE, freshMovies))
+                if (freshSeries.isNotEmpty()) add(ApixSection("new_series", "مسلسلات جديدة ومواسم حديثة", ApixKind.SERIES, freshSeries))
             }
+            val mergedSections = preserveKnownSeasons(fetched + discoverySections + animeSections, catalog.sections)
+            val featuredPool = (freshMovies + freshSeries).take(16)
+            recordTmdbRefresh(System.currentTimeMillis(), discovery)
+            catalog = catalog.copy(
+                sections = mergedSections,
+                upcoming = (upcoming + discovery.filter { it.isUnreleased() })
+                    .distinctBy { contentIdentity(it) }
+                    .take(60),
+                studios = if (catalog.studios.isEmpty() || catalog.studios.all { it.id == "tmdb" }) GLOBAL_STUDIOS else catalog.studios,
+                featuredIds = (featuredPool.take(8).map { it.id } + fetched.flatMap { it.items }.take(4).map { it.id })
+                    .distinct().take(8).ifEmpty { catalog.featuredIds },
+                tmdbToken = token,
+                hasTmdb = true,
+            )
         }
 
         // Remove anime records left by older TIMPD caches before persisting or displaying them.
@@ -271,11 +259,109 @@ class ApixRepository(private val context: Context) {
         return catalog
     }
 
-    /** Movies and series releasing after today and before the end of the current year. */
+    private fun contentIdentity(item: ApixItem): String = "${item.kind}:${item.tmdbId.takeIf { it > 0 } ?: item.id}"
+
+    /** Keep season/episode metadata already enriched by the user in prior catalog snapshots. */
+    private fun preserveKnownSeasons(fresh: List<ApixSection>, old: List<ApixSection>): List<ApixSection> {
+        val history = old.flatMap { it.items }.filter { it.tmdbId > 0 }
+            .associateBy { "${it.kind}:${it.tmdbId}" }
+        return fresh.map { section -> section.copy(items = section.items.map { item ->
+            val previous = history[contentIdentity(item)]
+            if (previous == null || previous.seasons.isEmpty()) item else item.copy(
+                seasons = (previous.seasons + item.seasons).distinctBy { it.number }
+            )
+        }) }
+    }
+
+    private fun recordTmdbRefresh(at: Long, items: List<ApixItem>) {
+        runCatching {
+            val history = org.json.JSONArray(prefs.getString(KEY_TMDB_REFRESH_HISTORY, "[]"))
+            val entry = JSONObject().put("at", at).put("ids", JSONArray().also { ids ->
+                items.map(::contentIdentity).distinct().forEach { ids.put(it) }
+            }).put("seasonIds", JSONArray().also { ids ->
+                items.filter { "fresh_season" in it.tags }.map(::contentIdentity).distinct().forEach { ids.put(it) }
+            })
+            val kept = (0 until history.length()).mapNotNull { history.optJSONObject(it) }.takeLast(29)
+            val next = JSONArray().apply { kept.forEach { put(it) }; put(entry) }
+            prefs.edit().putString(KEY_TMDB_REFRESH_HISTORY, next.toString()).apply()
+        }
+    }
+
+    /**
+     * Combines trending, now-playing, new-airing and upcoming TMDb feeds. A popular
+     * legacy show only enters the new rail when its first air date or a season start
+     * is inside the overlap window.
+     */
+    private fun fetchFreshTmdbItems(token: String, page: Int = 1): List<ApixItem> {
+        val today = ReleaseDates.today()
+        val recentStart = ReleaseDates.addDays(-45)
+        val futureEnd = ReleaseDates.addDays(45)
+        val ranked = LinkedHashMap<String, Pair<ApixItem, JSONObject>>()
+        fun collect(path: String, kind: ApixKind, key: String) {
+            val results = tmdbCall(token, path)?.optJSONArray("results") ?: return
+            for (index in 0 until results.length()) {
+                val raw = results.optJSONObject(index) ?: continue
+                val date = raw.optString("release_date").ifBlank { raw.optString("first_air_date") }
+                if (!TmdbDiscoveryPolicy.isRecent(date, recentStart, today) &&
+                    !TmdbDiscoveryPolicy.isUpcoming(date, today, futureEnd)) continue
+                val item = mapTmdb(JSONArray().put(raw), kind, key).firstOrNull() ?: continue
+                val tags = item.tags + if (date > today) "upcoming" else "fresh_release"
+                val mapped = item.copy(tags = tags)
+                val identity = contentIdentity(mapped)
+                val previous = ranked[identity]
+                if (previous == null || discoveryScore(raw, date) > discoveryScore(previous.second, previous.first.releaseDate)) {
+                    ranked[identity] = mapped to raw
+                }
+            }
+        }
+        val dateWindowMovie = "/3/discover/movie?primary_release_date.gte=$recentStart&primary_release_date.lte=$futureEnd&sort_by=popularity.desc&without_genres=$BLOCKED_GENRES&without_keywords=$BLOCKED_KEYWORDS&page=1"
+        val dateWindowTv = "/3/discover/tv?first_air_date.gte=$recentStart&first_air_date.lte=$futureEnd&sort_by=popularity.desc&without_genres=$BLOCKED_GENRES,16&without_keywords=$BLOCKED_KEYWORDS&page=1"
+        listOf("/3/trending/movie/day?page=$page", "/3/trending/movie/week?page=$page", "/3/movie/now_playing?page=$page", "/3/movie/upcoming?page=$page", dateWindowMovie.replace("page=1", "page=$page"))
+            .forEach { collect(it, ApixKind.MOVIE, "movie") }
+        listOf("/3/trending/tv/day?page=$page", "/3/trending/tv/week?page=$page", "/3/tv/on_the_air?page=$page", "/3/tv/airing_today?page=$page", dateWindowTv.replace("page=1", "page=$page"))
+            .forEach { collect(it, ApixKind.SERIES, "series") }
+
+        // Scan recent season starts independently of a series' original premiere.
+        val tvCandidates = ranked.values.map { it.first }.filter { it.kind == ApixKind.SERIES }
+            .sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }.take(24)
+        for (candidate in tvCandidates) {
+            val detail = tmdbCall(token, "/3/tv/${candidate.tmdbId}") ?: continue
+            val season = detail.optJSONObject("last_season_to_air") ?: continue
+            val seasonDate = season.optString("air_date")
+            val seasonNumber = season.optInt("season_number", 0)
+            if (seasonNumber <= 0 || !TmdbDiscoveryPolicy.isRecent(seasonDate, recentStart, today)) continue
+            val seasonItem = mapTmdb(JSONArray().put(detail), ApixKind.SERIES, "series").firstOrNull() ?: continue
+            val updated = seasonItem.copy(
+                subtitle = "موسم جديد · الموسم $seasonNumber",
+                releaseDate = seasonDate,
+                year = seasonDate.take(4),
+                tags = seasonItem.tags + "fresh_season",
+            )
+            val identity = contentIdentity(updated)
+            val rawForScore = detail.put("release_date", seasonDate)
+            val previous = ranked[identity]
+            if (previous == null || "fresh_season" !in previous.first.tags) ranked[identity] = updated to rawForScore
+        }
+        return ranked.values.map { it.first }.sortedWith(
+            compareByDescending<ApixItem> { it.releaseDate }
+                .thenByDescending { it.tags.contains("fresh_season") }
+                .thenByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
+                .thenByDescending { ranked[contentIdentity(it)]?.second?.optDouble("popularity", 0.0) ?: 0.0 }
+                .thenByDescending { ranked[contentIdentity(it)]?.second?.optInt("vote_count", 0) ?: 0 }
+        ).take(40).map { item ->
+            if (item.releaseDate > today) item.copy(tags = item.tags + "upcoming") else item
+        }
+    }
+
+    private fun discoveryScore(raw: JSONObject, date: String): Double =
+        (date.filter(Char::isDigit).toLongOrNull() ?: 0L) * 1_000_000.0 +
+            raw.optDouble("popularity", 0.0) * 1_000.0 +
+            raw.optDouble("vote_average", 0.0) * 10.0 + raw.optInt("vote_count", 0) / 1_000.0
+
+    /** Movies and series releasing within the rolling upcoming window. */
     private fun fetchUpcoming(): List<ApixItem> {
         val today = ReleaseDates.today()
-        val end = "${today.take(4)}-12-31"
-        if (today >= end) return emptyList()
+        val end = ReleaseDates.addDays(180)
         val movies = mapTmdb(tmdbCall("", "/3/discover/movie?primary_release_date.gte=$today&primary_release_date.lte=$end&sort_by=popularity.desc&without_genres=$BLOCKED_GENRES&without_keywords=$BLOCKED_KEYWORDS&page=1")?.optJSONArray("results"), ApixKind.MOVIE, "soon_movie")
         val series = mapTmdb(tmdbCall("", "/3/discover/tv?first_air_date.gte=$today&first_air_date.lte=$end&sort_by=popularity.desc&without_genres=$BLOCKED_GENRES&without_keywords=$BLOCKED_KEYWORDS&page=1")?.optJSONArray("results"), ApixKind.SERIES, "soon_tv")
         val merged = buildList {
@@ -296,6 +382,11 @@ class ApixRepository(private val context: Context) {
         }
         val token = tmdbToken(catalog.tmdbToken)
         if (!gateway.config().timpdEnabled) return emptyList()
+        if (sectionId == ApixSectionCategory.MOVIE_COLLECTIONS.key) return fetchMoreCollections(token, page)
+        if (sectionId == "new_movies" || sectionId == "new_series") {
+            val kind = if (sectionId == "new_movies") ApixKind.MOVIE else ApixKind.SERIES
+            return fetchFreshTmdbItems(token, page).filter { it.kind == kind && !it.isUnreleased() }
+        }
         val category = ApixSectionCategory.fromKey(sectionId) ?: return emptyList()
         return fetchTmdbSection(token, category, page, sort)
     }
@@ -315,6 +406,49 @@ class ApixRepository(private val context: Context) {
         val json = tmdbCall(t, path) ?: return null
         val kind = if (isTv) ApixKind.SERIES else ApixKind.MOVIE
         return mapTmdb(org.json.JSONArray().put(json), kind, "tmdb").firstOrNull()?.copy(id = itemId)
+    }
+
+    private fun collectionFromJson(json: JSONObject, fallback: ApixItem? = null): ApixItem? {
+        val id = json.optInt("id", fallback?.id?.removePrefix("collection:")?.toIntOrNull() ?: 0)
+        if (id <= 0) return null
+        fun image(field: String, width: String, old: String): String {
+            val path = json.optString(field).takeIf { it.isNotBlank() && it != "null" }
+                ?: old.substringAfter("/t/p/").substringAfter('/', "").takeIf { it.isNotBlank() }
+            return path?.let { "https://image.tmdb.org/t/p/$width/$it" }.orEmpty()
+        }
+        return ApixItem(
+            id = "collection:$id", tmdbId = id,
+            title = json.optString("name").ifBlank { fallback?.title.orEmpty() },
+            subtitle = fallback?.subtitle.orEmpty(),
+            overview = json.optString("overview").ifBlank { fallback?.overview.orEmpty() },
+            posterUrl = image("poster_path", "w500", fallback?.posterUrl.orEmpty()),
+            backdropUrl = image("backdrop_path", "w1280", fallback?.backdropUrl.orEmpty()),
+            kind = ApixKind.MOVIE,
+            year = fallback?.year.orEmpty(),
+            tags = fallback?.tags.orEmpty(),
+        ).takeIf { it.title.isNotBlank() }
+    }
+
+    private fun fetchCollectionMetadata(token: String, items: List<ApixItem>): List<ApixItem> =
+        items.map { item ->
+            val id = item.id.removePrefix("collection:")
+            val detail = tmdbCall(token, "/3/collection/$id")
+            detail?.let { collectionFromJson(it, item) } ?: item
+        }
+
+    /** Discover more collections through each page of popular movies; no hard-coded IDs required. */
+    private fun fetchMoreCollections(token: String, page: Int): List<ApixItem> {
+        val movies = tmdbCall(token, "/3/movie/popular?page=$page")?.optJSONArray("results") ?: return emptyList()
+        val found = LinkedHashMap<Int, ApixItem>()
+        for (index in 0 until movies.length()) {
+            val movieId = movies.optJSONObject(index)?.optInt("id", 0) ?: 0
+            if (movieId <= 0) continue
+            val detail = tmdbCall(token, "/3/movie/$movieId") ?: continue
+            val collection = detail.optJSONObject("belongs_to_collection") ?: continue
+            val item = collectionFromJson(collection) ?: continue
+            if (FAMOUS_COLLECTIONS.none { it.id == item.id }) found.putIfAbsent(item.tmdbId, item)
+        }
+        return found.values.toList()
     }
 
     suspend fun fetchCollectionParts(collectionId: String, token: String = ""): List<ApixItem> {
@@ -384,10 +518,17 @@ class ApixRepository(private val context: Context) {
 
     private fun ApixCatalog.withoutTimdpAnime(): ApixCatalog {
         val blockedIds = allItems().filter { it.isTimdpAnime() }.map { it.id }.toSet()
-        if (blockedIds.isEmpty()) return this
+        val officialNames = mapOf(
+            "anime_popular" to "مسلسلات أنمي",
+            "anime_movies" to "أفلام أنمي",
+            "anime_foreign" to "مسلسلات أنيميشن",
+        )
         return copy(
-            sections = sections.map { section ->
-                section.copy(items = section.items.filterNot { it.id in blockedIds })
+            sections = sections.filterNot { it.id == "anime_top_rated" }.map { section ->
+                section.copy(
+                    title = officialNames[section.id] ?: section.title,
+                    items = section.items.filterNot { it.id in blockedIds },
+                )
             }.filter { it.items.isNotEmpty() },
             upcoming = upcoming.filterNot { it.id in blockedIds },
             featuredIds = featuredIds.filterNot { it in blockedIds },
@@ -486,7 +627,7 @@ class ApixRepository(private val context: Context) {
             ApixSectionCategory.ANIME_POPULAR,
             ApixSectionCategory.ANIME_TOP_RATED,
             ApixSectionCategory.ANIME_MOVIES -> return emptyList()
-            ApixSectionCategory.MOVIE_COLLECTIONS -> return FAMOUS_COLLECTIONS
+            ApixSectionCategory.MOVIE_COLLECTIONS -> return fetchCollectionMetadata(token, FAMOUS_COLLECTIONS)
             ApixSectionCategory.UPCOMING_MOVIES -> "/3/discover/movie?primary_release_date.gte=${upcomingStart()}&primary_release_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.UPCOMING_SERIES -> "/3/discover/tv?first_air_date.gte=${upcomingStart()}&first_air_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES,16"
             ApixSectionCategory.UPCOMING_ANIME -> return emptyList()
@@ -518,20 +659,16 @@ class ApixRepository(private val context: Context) {
     }
 
     private fun upcomingStart(): String = ReleaseDates.today()
-    private fun upcomingEnd(): String = "${ReleaseDates.today().take(4)}-12-31"
+    private fun upcomingEnd(): String = ReleaseDates.addDays(180)
 
     private suspend fun fetchAnimeSections(): List<ApixSection> = buildList {
         val popular = runCatching { com.apix.app.ui.Home.Movies.data.anime.AniListService.getPopularAnimeSeries(1) }.getOrDefault(emptyList())
         if (popular.isNotEmpty()) {
-            add(ApixSection("anime_popular", "أنمي متصدر (AniList)", ApixKind.ANIME, popular))
-        }
-        val topRated = runCatching { com.apix.app.ui.Home.Movies.data.anime.AniListService.getTopRatedAnimeSeries(1) }.getOrDefault(emptyList())
-        if (topRated.isNotEmpty()) {
-            add(ApixSection("anime_top_rated", "أعلى تقييماً (AniList)", ApixKind.ANIME, topRated))
+            add(ApixSection("anime_popular", "مسلسلات أنمي", ApixKind.ANIME, popular))
         }
         val movies = runCatching { com.apix.app.ui.Home.Movies.data.anime.AniListService.getPopularAnimeMovies(1) }.getOrDefault(emptyList())
         if (movies.isNotEmpty()) {
-            add(ApixSection("anime_movies", "أفلام الأنمي (AniList)", ApixKind.ANIME, movies))
+            add(ApixSection("anime_movies", "أفلام أنمي", ApixKind.ANIME, movies))
         }
     }
 
@@ -1180,6 +1317,7 @@ private fun JSONArray.stringList(): List<String> =
 private const val PREFS = "apix_ui"
 private const val KEY_CATALOG = "cache_catalog"
 private const val KEY_CACHED_AT = "cache_at"
+private const val KEY_TMDB_REFRESH_HISTORY = "tmdb_refresh_history"
 private const val KEY_EXT_SIG = "ext_signature"
 private const val KEY_EXT_AT = "ext_synced_at"
 private const val KEY_FAVORITES = "favorites"

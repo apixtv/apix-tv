@@ -1971,10 +1971,15 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
             }
         } catch (_: Exception) {}
         // ترتيب من الأعلى للأسفل: حسب الدقة أولاً، ثم البتريت كمعيار ثانٍ
-        val sorted = qualityTracks.sortedWith(
-            compareByDescending<Triple<TrackInfo, Int, Int>> { it.second }
-                .thenByDescending { it.third }
-        ).map { it.first }
+        val sorted = qualityTracks
+            .sortedWith(
+                compareByDescending<Triple<TrackInfo, Int, Int>> { it.second }
+                    .thenByDescending { it.third }
+            )
+            // HLS may expose several codecs/bitrates at the same resolution. Keep
+            // one selectable entry per actual height; Auto remains adaptive.
+            .distinctBy { if (it.second > 0) it.second else it.first.label.lowercase() }
+            .map { it.first }
         mutableListOf(autoTrack).apply { addAll(sorted) }
     }
 

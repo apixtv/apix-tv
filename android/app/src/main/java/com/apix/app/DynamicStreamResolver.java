@@ -229,7 +229,8 @@ public final class DynamicStreamResolver {
         else if (hashIndex != -1) cutIndex = hashIndex;
 
         String pathOnly = cutIndex != -1 ? lower.substring(0, cutIndex) : lower;
-        if (pathOnly.endsWith(".m3u8") || lower.contains(".m3u8")) return false;
+        if (pathOnly.endsWith(".m3u8") || lower.contains(".m3u8") ||
+                pathOnly.endsWith(".txt") || lower.contains(".txt?")) return false;
         if (pathOnly.endsWith(".mpd") || lower.contains(".mpd")) return false;
         if (pathOnly.endsWith(".ts") || lower.contains(".ts?") ||
                 lower.contains(".ts&") || pathOnly.endsWith(".mp4") ||

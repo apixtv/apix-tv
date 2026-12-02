@@ -278,6 +278,7 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
             ?: state.value.searchResults.firstOrNull { it.id == id }
             ?: state.value.favoriteItems.firstOrNull { it.id == id }
             ?: state.value.dynamicItems.firstOrNull { it.id == id }
+            ?: state.value.browsePages.values.asSequence().flatMap { it.items.asSequence() }.firstOrNull { it.id == id }
             ?: run {
                 val tmdb = id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
                 val kind = when {

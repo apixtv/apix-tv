@@ -272,22 +272,6 @@ fun CollectionCard(
                 )
             )
         )
-        Box(
-            modifier = Modifier
-                .padding(10.dp)
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(ApixGold)
-                .align(Alignment.TopEnd),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "",
-                color = Color.Black,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 14.sp
-            )
-        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)

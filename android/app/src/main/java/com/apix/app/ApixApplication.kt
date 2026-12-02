@@ -20,6 +20,7 @@ class ApixApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        com.apix.app.ui.Home.Movies.data.DashboardRefresh.schedule(applicationContext)
         com.apix.app.security.InterceptionGuard.start(applicationContext)
         // Mark TV-Box hardware BEFORE loading libv (sec.cpp reads apix.is_tv
         // via getprop and adjusts its silent-kill policy accordingly).

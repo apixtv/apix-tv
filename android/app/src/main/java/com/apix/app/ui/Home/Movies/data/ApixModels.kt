@@ -14,10 +14,10 @@ enum class ApixSectionCategory(val key: String, val title: String) {
     SERIES_ARABIC("series_ar", "مسلسلات عربية"),
     SERIES_FOREIGN("series_foreign", "مسلسلات أجنبية"),
     SERIES_KOREAN("series_ko", "مسلسلات كورية"),
-    ANIME_POPULAR("anime_popular", "أنمي متصدر (AniList)"),
-    ANIME_TOP_RATED("anime_top_rated", "أعلى تقييماً (AniList)"),
-    ANIME_MOVIES("anime_movies", "أفلام الأنمي (AniList)"),
-    ANIME_FOREIGN("anime_foreign", "أنميشن أجنبي"),
+    ANIME_POPULAR("anime_popular", "مسلسلات أنمي"),
+    ANIME_TOP_RATED("anime_top_rated", "مسلسلات أنمي"),
+    ANIME_MOVIES("anime_movies", "أفلام أنمي"),
+    ANIME_FOREIGN("anime_foreign", "مسلسلات أنيميشن"),
     ANIME_JAPANESE("anime_ja", "أنمي ياباني"),
     ANIME_KOREAN("anime_ko", "أنمي كوري"),
     MOVIE_COLLECTIONS("movie_collections", "سلاسل الأفلام"),
@@ -55,7 +55,7 @@ data class ApixCatalog(
     }
     fun sectionsOf(kind: ApixKind): List<ApixSection> = sections.filter { it.kind == kind }
     fun sectionById(id: String): ApixSection? = sections.firstOrNull { it.id == id }
-    fun categorySections(kind: ApixKind): List<ApixSection> = sections.filter { it.kind == kind && (ApixSectionCategory.fromKey(it.id) != null || it.id.startsWith("anime_")) }
+    fun categorySections(kind: ApixKind): List<ApixSection> = sections.filter { it.kind == kind && (ApixSectionCategory.fromKey(it.id) != null || it.id.startsWith("anime_") || it.id.startsWith("new_")) }
     fun categorySections(): List<ApixSection> = sections.filter { ApixSectionCategory.fromKey(it.id) != null }
     fun itemsOf(kind: ApixKind): List<ApixItem> = sections.filter { it.kind == kind && !it.id.startsWith("upcoming_") }.flatMap { it.items }
     fun studioById(id: String): ApixStudio? = studios.firstOrNull { it.id == id }
@@ -118,7 +118,16 @@ data class ApixItem(
 }
 
 object ReleaseDates {
-    fun today(): String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+    fun today(): String = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+        timeZone = java.util.TimeZone.getTimeZone("Asia/Baghdad")
+    }.format(java.util.Date())
+    fun addDays(days: Int): String {
+        val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Baghdad"))
+        calendar.add(java.util.Calendar.DAY_OF_YEAR, days)
+        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("Asia/Baghdad")
+        }.format(calendar.time)
+    }
     fun display(date: String): String = runCatching {
         val d = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(date)!!
         java.text.SimpleDateFormat("d MMMM yyyy", java.util.Locale("ar")).format(d)

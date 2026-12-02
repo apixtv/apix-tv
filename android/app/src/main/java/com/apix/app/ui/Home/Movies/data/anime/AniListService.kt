@@ -379,18 +379,11 @@ object AniListService {
         media: JSONObject,
         pageMedia: Map<Int, JSONObject>,
     ): JSONObject {
-        var current = media
-        val visited = mutableSetOf(current.optInt("id", 0))
-        repeat(6) {
-            val prequelId = findSeriesPrequelId(current) ?: return current
-            if (!visited.add(prequelId)) return current
-            val prequel = pageMedia[prequelId]
-                ?: executeQuery(DETAIL_QUERY, mapOf("id" to prequelId), "detail_" + prequelId)
-                    ?.optJSONObject("Media")
-                ?: return current
-            current = prequel
-        }
-        return current
+        val prequelId = findSeriesPrequelId(media) ?: return media
+        return pageMedia[prequelId]
+            ?: executeQuery(DETAIL_QUERY, mapOf("id" to prequelId), "detail_" + prequelId)
+                ?.optJSONObject("Media")
+            ?: media
     }
 
     private fun findSeriesPrequelId(media: JSONObject): Int? {
@@ -449,8 +442,12 @@ object AniListService {
 
         val backdrop = m.optString("bannerImage", "").ifBlank { poster }
 
-        var desc = m.optString("description", "")
-        desc = desc.replace(Regex("<[^>]*>"), "").replace("&quot;", "\"").replace("&amp;", "&")
+        val rawDescription = m.optString("description", "")
+        val desc = android.text.Html.fromHtml(rawDescription, android.text.Html.FROM_HTML_MODE_COMPACT)
+            .toString()
+            .replace(Regex("[\\t\\n\\r\\u0000-\\u001F]+"), " ")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
 
         val format = m.optString("format", "TV").uppercase(Locale.ROOT)
         val isMovie = format == "MOVIE"
@@ -507,7 +504,7 @@ object AniListService {
                 val node = edge.optJSONObject("node") ?: continue
                 val nodeType = node.optString("type", "").uppercase(Locale.ROOT)
                 val nodeFormat = node.optString("format", "").uppercase(Locale.ROOT)
-                if (nodeType != "ANIME" || nodeFormat !in SERIES_FORMATS) continue
+                if (nodeType != "ANIME" || nodeFormat != "TV") continue
                 if (node.optBoolean("isAdult", false)) continue
                 val nodeGenres = node.optJSONArray("genres")
                 val isNodeAdult = (0 until (nodeGenres?.length() ?: 0)).any {
@@ -521,6 +518,13 @@ object AniListService {
             }
         }
 
+        val orderedSequels = sequels.sortedWith(compareBy<JSONObject> {
+            it.optJSONObject("startDate")?.optInt("year", 0) ?: 0
+        }.thenBy {
+            it.optJSONObject("startDate")?.optInt("month", 0) ?: 0
+        }.thenBy {
+            it.optJSONObject("startDate")?.optInt("day", 0) ?: 0
+        })
         val seasonsList = mutableListOf<ApixSeason>()
         if (!isMovie) {
             // Season 1: main entry
@@ -549,7 +553,7 @@ object AniListService {
             )
 
             // Sequels grouped as Season 2, Season 3...
-            for (seqNode in sequels) {
+            for (seqNode in orderedSequels) {
                 seasonIndex++
                 val seqId = seqNode.optInt("id", 0)
                 val seqTitleObj = seqNode.optJSONObject("title")
@@ -582,7 +586,7 @@ object AniListService {
                 seasonsList.add(
                     ApixSeason(
                         number = seasonIndex,
-                        title = if (seqTitle.isNotBlank()) "الموسم $seasonIndex: $seqTitle" else "الموسم $seasonIndex",
+                        title = "الموسم $seasonIndex",
                         episodes = seqEps,
                         aniListId = seqId
                     )

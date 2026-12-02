@@ -79,7 +79,7 @@ object AnimeEmbedResolver {
                                 sourceId = SOURCE_ID,
                                 sourceName = SOURCE_NAME,
                                 url = streamUrl,
-                                quality = 1080,
+                                quality = 0,
                                 format = ExtractorLinkType.M3U8,
                                 headers = mapOf("Referer" to embedUrl, "User-Agent" to USER_AGENT),
                                 referer = embedUrl
@@ -216,7 +216,7 @@ object AnimeEmbedResolver {
                             sourceId = SOURCE_ID,
                             sourceName = SOURCE_NAME,
                             url = urlStr,
-                            quality = 1080,
+                            quality = 0,
                             format = ExtractorLinkType.M3U8,
                             headers = headers,
                             referer = referer
