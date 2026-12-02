@@ -231,8 +231,9 @@ public class PlayerEngine {
             DefaultLoadErrorHandlingPolicy errorPolicy) {
         if (mediaItem == null) return null;
         String lower = resolvedUrl != null ? resolvedUrl.toLowerCase() : "";
+        String pathOnly = lower.split("[?#]", 2)[0];
         boolean isDash = lower.contains(".mpd");
-        boolean isHls = forceHls || lower.contains(".m3u8") || lower.contains("#hls") || lower.contains("/hls/")
+        boolean isHls = forceHls || pathOnly.endsWith(".css") || lower.contains(".m3u8") || lower.contains("#hls") || lower.contains("/hls/")
                 || lower.contains("master.txt") || lower.contains("playlist.txt") || lower.endsWith(".txt") || lower.contains(".txt?")
                 || lower.contains("/media/") || lower.contains("aniembed") || lower.contains("animeembed")
                 || (mediaItem.localConfiguration != null && MimeTypes.APPLICATION_M3U8.equals(mediaItem.localConfiguration.mimeType));
@@ -287,6 +288,15 @@ public class PlayerEngine {
         if (r != null && r.userAgent != null && !r.userAgent.isEmpty()) return r.userAgent;
         if (c != null && c.headers != null && c.headers.userAgent != null
                 && !c.headers.userAgent.isEmpty()) return c.headers.userAgent;
+        if (c != null && c.customHeaders != null) {
+            for (Map.Entry<String, String> entry : c.customHeaders.entrySet()) {
+                if ("User-Agent".equalsIgnoreCase(entry.getKey()) && notEmpty(entry.getValue())) return entry.getValue();
+            }
+        }
+        String sourceUrl = r != null && notEmpty(r.url) ? r.url : (c != null ? c.url : null);
+        if (isMajedCssHlsUrl(sourceUrl)) {
+            return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Mobile Safari/537.36";
+        }
         return null;
     }
 
@@ -315,7 +325,31 @@ public class PlayerEngine {
             if (notEmpty(r.referer)) m.put("Referer", r.referer);
             if (r.headers != null) m.putAll(r.headers);
         }
+        String sourceUrl = r != null && notEmpty(r.url) ? r.url : (c != null ? c.url : null);
+        if (isMajedCssHlsUrl(sourceUrl) && !hasHeaderIgnoreCase(m, "Referer")) {
+            m.put("Referer", "https://player.majedfiles.site");
+        }
         return m;
+    }
+
+    private static boolean hasHeaderIgnoreCase(Map<String, String> headers, String name) {
+        for (String key : headers.keySet()) {
+            if (key != null && key.equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isMajedCssHlsUrl(String url) {
+        if (url == null) return false;
+        try {
+            Uri uri = Uri.parse(url);
+            String host = uri.getHost();
+            String path = uri.getPath();
+            return host != null && host.equalsIgnoreCase("smarter.majedfiles.site")
+                    && path != null && path.toLowerCase().endsWith(".css");
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private static boolean notEmpty(String s) { return s != null && !s.isEmpty(); }
