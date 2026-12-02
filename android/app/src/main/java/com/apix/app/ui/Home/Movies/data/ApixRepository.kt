@@ -661,16 +661,16 @@ class ApixRepository(private val context: Context) {
             ApixSectionCategory.SERIES_ARABIC -> "/3/discover/tv?with_original_language=ar&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.SERIES_FOREIGN -> "/3/discover/tv?without_original_language=ar,ko&without_genres=$BLOCKED_GENRES,16&sort_by=popularity.desc&vote_count.gte=20"
             ApixSectionCategory.SERIES_KOREAN -> "/3/discover/tv?with_original_language=ko&without_genres=$BLOCKED_GENRES,16&sort_by=popularity.desc&vote_count.gte=20"
-            ApixSectionCategory.ANIME_MOVIES -> "/3/discover/movie?with_genres=16&with_original_language=ja,ko&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
-            ApixSectionCategory.ANIME_POPULAR -> "/3/discover/tv?with_genres=16&with_original_language=ja,ko&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
-            ApixSectionCategory.ANIME_TOP_RATED -> "/3/discover/tv?with_genres=16&with_original_language=ja,ko&sort_by=vote_average.desc&vote_count.gte=100&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.ANIME_MOVIES -> "/3/discover/movie?with_genres=16&with_original_language=ja|ko&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.ANIME_POPULAR -> "/3/discover/tv?with_genres=16&with_original_language=ja|ko&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.ANIME_TOP_RATED -> "/3/discover/tv?with_genres=16&with_original_language=ja|ko&sort_by=vote_average.desc&vote_count.gte=100&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.ANIME_FOREIGN -> "/3/discover/tv?with_genres=16&without_original_language=ja,ko,zh&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.ANIME_JAPANESE -> "/3/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.ANIME_KOREAN -> "/3/discover/tv?with_genres=16&with_original_language=ko&sort_by=popularity.desc&vote_count.gte=10&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.MOVIE_COLLECTIONS -> return fetchCollectionMetadata(token, FAMOUS_COLLECTIONS)
             ApixSectionCategory.UPCOMING_MOVIES -> "/3/discover/movie?primary_release_date.gte=${upcomingStart()}&primary_release_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES"
             ApixSectionCategory.UPCOMING_SERIES -> "/3/discover/tv?first_air_date.gte=${upcomingStart()}&first_air_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES,16"
-            ApixSectionCategory.UPCOMING_ANIME -> "/3/discover/tv?with_genres=16&with_original_language=ja,ko&first_air_date.gte=${upcomingStart()}&first_air_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES"
+            ApixSectionCategory.UPCOMING_ANIME -> "/3/discover/tv?with_genres=16&with_original_language=ja|ko&first_air_date.gte=${upcomingStart()}&first_air_date.lte=${upcomingEnd()}&without_genres=$BLOCKED_GENRES"
         } + "&without_keywords=$BLOCKED_KEYWORDS&page=$page"
         val kind = when (category) {
             ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIES_ARABIC, ApixSectionCategory.MOVIE_COLLECTIONS -> ApixKind.MOVIE
@@ -710,6 +710,9 @@ class ApixRepository(private val context: Context) {
 
         val foreign = fetchTmdbSection(token, ApixSectionCategory.ANIME_FOREIGN, 1)
         if (foreign.isNotEmpty()) add(ApixSection(ApixSectionCategory.ANIME_FOREIGN.key, "مسلسلات أنيميشن", ApixKind.ANIME, foreign))
+
+        val upcoming = fetchTmdbSection(token, ApixSectionCategory.UPCOMING_ANIME, 1)
+        if (upcoming.isNotEmpty()) add(ApixSection(ApixSectionCategory.UPCOMING_ANIME.key, "سينزل قريباً", ApixKind.ANIME, upcoming))
     }
 
     private fun fetchTmdbSections(token: String, page: Int): List<ApixSection> = buildList {
@@ -876,6 +879,7 @@ class ApixRepository(private val context: Context) {
             val tmdbId = item.tmdbId.takeIf { it > 0 }
                 ?: item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
 
+            val altTitles = mutableListOf<String>()
             if (tmdbId > 0) {
                 val path = if (isMovie) "/3/movie/$tmdbId" else "/3/tv/$tmdbId"
                 val tmdbMeta = tmdbCall(tmdbToken(), path, language = "en-US")
@@ -884,12 +888,25 @@ class ApixRepository(private val context: Context) {
                     val orig = tmdbMeta.optString("original_name").ifBlank { tmdbMeta.optString("original_title") }
                     if (orig.isNotBlank()) nativeTitle = orig
                 }
+                val altPath = if (isMovie) "/3/movie/$tmdbId/alternative_titles" else "/3/tv/$tmdbId/alternative_titles"
+                val altMeta = tmdbCall(tmdbToken(), altPath)
+                if (altMeta != null) {
+                    val titlesArr = altMeta.optJSONArray("titles") ?: altMeta.optJSONArray("results")
+                    if (titlesArr != null) {
+                        for (i in 0 until titlesArr.length()) {
+                            val tObj = titlesArr.optJSONObject(i) ?: continue
+                            val t = tObj.optString("title")
+                            if (t.isNotBlank()) altTitles.add(t)
+                        }
+                    }
+                }
             }
 
             val match = com.apix.app.ui.Home.Movies.data.anime.AniListService.matchTmdbToAniList(
                 searchTitle = searchTitle,
                 englishTitle = engTitle,
                 nativeTitle = nativeTitle,
+                alternativeTitles = altTitles,
                 year = item.year,
                 seasonNumber = targetSeasonNum,
                 episodeNumber = targetEp,

@@ -18,6 +18,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.net.URI
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -48,11 +50,97 @@ object AnimeEmbedResolver {
         onStreamFound: ((AnimeStream) -> Unit)? = null,
         onSubFound: ((AnimeSubtitle) -> Unit)? = null,
     ): AnimeResolveResult = withContext(Dispatchers.Main) {
-        val embedUrl = "$BASE_ORIGIN/embed/ani/$aniListId/$episode"
+        val embedUrl = "$BASE_ORIGIN/embed/ani/$aniListId/$episode?autoplay=1"
         val foundStreams = ConcurrentHashMap<String, AnimeStream>()
         val foundSubs = ConcurrentHashMap<String, AnimeSubtitle>()
         val foundAudios = ConcurrentHashMap<String, AnimeAudio>()
         val playClicked = AtomicBoolean(false)
+
+        // ── Fast HTTP Extraction Path ─────────────────────────────────────
+        withContext(Dispatchers.IO) {
+            try {
+                val conn = (URL(embedUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                }
+                if (conn.responseCode in 200..299) {
+                    val html = conn.inputStream.bufferedReader().use { it.readText() }
+                    val cfgMatch = Regex("<script type=\"application/json\" id=\"config\">(.*?)</script>").find(html)
+                    if (cfgMatch != null) {
+                        val session = JSONObject(cfgMatch.groupValues[1]).optString("session")
+                        if (session.isNotBlank()) {
+                            for (serverNum in listOf("1", "2")) {
+                                try {
+                                    val sConn = (URL("$BASE_ORIGIN/internal/source?session=$session&server=$serverNum").openConnection() as HttpURLConnection).apply {
+                                        connectTimeout = 4000
+                                        readTimeout = 4000
+                                        setRequestProperty("User-Agent", USER_AGENT)
+                                        setRequestProperty("Referer", embedUrl)
+                                        setRequestProperty("Accept", "application/json")
+                                    }
+                                    if (sConn.responseCode in 200..299) {
+                                        val sourceJson = JSONObject(sConn.inputStream.bufferedReader().use { it.readText() })
+                                        val rawSource = sourceJson.optString("source")
+                                        if (rawSource.isNotBlank()) {
+                                            val streamUrl = resolveAbsoluteUrl(BASE_ORIGIN, rawSource)
+                                            val streamName = if (serverNum == "1") SOURCE_NAME else "$SOURCE_NAME - سيرفر $serverNum"
+                                            val streamId = if (serverNum == "1") SOURCE_ID else "${SOURCE_ID}_s$serverNum"
+                                            val stream = AnimeStream(
+                                                sourceId = streamId,
+                                                sourceName = streamName,
+                                                url = streamUrl,
+                                                quality = 0,
+                                                format = ExtractorLinkType.M3U8,
+                                                headers = mapOf("Referer" to embedUrl, "User-Agent" to USER_AGENT),
+                                                referer = embedUrl
+                                            )
+                                            if (foundStreams.putIfAbsent(streamUrl, stream) == null) {
+                                                Log.d(TAG, "AnimeEmbed fast HTTP stream found: $streamUrl")
+                                                onStreamFound?.invoke(stream)
+                                            }
+                                        }
+                                        val tracks = sourceJson.optJSONArray("tracks")
+                                        if (tracks != null) {
+                                            for (i in 0 until tracks.length()) {
+                                                val t = tracks.optJSONObject(i) ?: continue
+                                                val file = t.optString("file")
+                                                if (file.isBlank() || isThumbnailOrStoryboard(file)) continue
+                                                val subUrl = resolveAbsoluteUrl(BASE_ORIGIN, file)
+                                                val label = t.optString("label", "Arabic").ifBlank { "Arabic" }
+                                                val lang = detectSubtitleLanguage(label, file)
+                                                val sub = AnimeSubtitle(
+                                                    label = label,
+                                                    url = subUrl,
+                                                    language = lang,
+                                                    headers = mapOf("Referer" to embedUrl, "User-Agent" to USER_AGENT),
+                                                    mimeType = "text/vtt",
+                                                    source = SOURCE_NAME
+                                                )
+                                                if (foundSubs.putIfAbsent(subUrl, sub) == null) {
+                                                    onSubFound?.invoke(sub)
+                                                }
+                                            }
+                                        }
+                                    }
+                                } catch (ignored: Throwable) {}
+                            }
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                Log.d(TAG, "Fast HTTP extraction skipped or failed: ${e.message}")
+            }
+        }
+
+        if (foundStreams.isNotEmpty()) {
+            return@withContext AnimeResolveResult(
+                streams = foundStreams.values.toList(),
+                subtitles = foundSubs.values.toList(),
+                audios = foundAudios.values.toList()
+            )
+        }
 
         var webView: WebView? = null
         try {
@@ -172,11 +260,23 @@ object AnimeEmbedResolver {
                                     if (window.__apixAnimeEmbedClicked) return true;
                                     var btn = document.getElementById('start') ||
                                               document.querySelector('button[aria-label*="Play"]') ||
+                                              document.querySelector('.play-btn') ||
                                               document.querySelector('#intro button');
-                                    if (btn && !btn.hasAttribute('disabled')) {
-                                        window.__apixAnimeEmbedClicked = true;
-                                        btn.click();
-                                        return true;
+                                    if (btn) {
+                                        try {
+                                            btn.removeAttribute('disabled');
+                                            btn.disabled = false;
+                                            btn.click();
+                                            window.__apixAnimeEmbedClicked = true;
+                                            return true;
+                                        } catch (e) {}
+                                    }
+                                    if (window.Hls && window.hls) {
+                                        try { window.hls.startLoad(-1); window.__apixAnimeEmbedClicked = true; return true; } catch (e) {}
+                                    }
+                                    var v = document.querySelector('video');
+                                    if (v) {
+                                        try { v.muted = true; v.play(); window.__apixAnimeEmbedClicked = true; return true; } catch (e) {}
                                     }
                                     return false;
                                 }
@@ -211,7 +311,8 @@ object AnimeEmbedResolver {
                     val referer = headers["Referer"] ?: headers["referer"] ?: embedUrl
 
                     // Check for HLS media endpoint /media/{token} or playlist
-                    if (lower.contains("/media/") && !lower.contains(".ts") && !isThumbnailOrStoryboard(urlStr)) {
+                    val isHlsStream = (lower.contains("/media/") || lower.contains(".m3u8") || lower.contains("playlist.txt") || lower.contains("master.txt")) && !lower.contains(".ts") && !isThumbnailOrStoryboard(urlStr)
+                    if (isHlsStream) {
                         val quality = parseQuality(urlStr)
                         val isMulti = quality == 0 || lower.contains("master") || lower.contains("playlist")
                         val effQuality = if (isMulti) 0 else quality

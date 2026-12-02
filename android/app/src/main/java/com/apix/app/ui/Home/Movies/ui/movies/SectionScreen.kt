@@ -174,6 +174,10 @@ fun SectionScreen(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = ApixGold)
                 }
+            } else if (visibleItems.isEmpty() && (page == null || page.loading)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = ApixGold)
+                }
             } else {
                 LazyVerticalGrid(
                     state = gridState,
@@ -293,8 +297,9 @@ fun SectionScreen(
 } else if (sectionId != null) {
             val isCollections = sectionId == ApixSectionCategory.MOVIE_COLLECTIONS.key
             val page = state.browsePages[sectionId]
-            val visibleItems = if (isCollections) state.catalog.sectionById(sectionId)?.items.orEmpty()
-                else page?.items.orEmpty()
+            val sectionFallback = state.catalog.sectionById(sectionId)?.items.orEmpty()
+            val visibleItems = if (isCollections) sectionFallback
+                else (page?.items?.takeIf { it.isNotEmpty() } ?: sectionFallback)
 
             if (isCollections) {
                 // Collections with wide banner and golden numbered circles
@@ -319,6 +324,10 @@ fun SectionScreen(
                             })
                         }
                     }
+                }
+            } else if (visibleItems.isEmpty() && (page == null || page.loading)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = ApixGold)
                 }
             } else {
                 LazyVerticalGrid(

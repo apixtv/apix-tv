@@ -98,70 +98,126 @@ fun ApixActionButton(
 
 @Composable
 fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () -> Unit, modifier: Modifier = Modifier, lockedUntil: String? = null) {
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(24.dp)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val heroBorder by animateColorAsState(if (focused) ApixGold else Color.Transparent, label = "hero_border")
+    val posterImg = item.posterUrl.ifBlank { item.backdropUrl }
+    val backdropImg = item.backdropUrl.ifBlank { item.posterUrl }
+
     Box(
-        modifier = modifier.fillMaxWidth().heightIn(min = 320.dp).clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF2A241A), Color(0xFF0B0B0B))))
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(if (focused) 2.5.dp else 1.dp, if (focused) heroBorder else Color.White.copy(alpha = 0.15f), shape)
+            .background(Brush.verticalGradient(listOf(Color(0xFF221E18), Color(0xFF0D0D0D))))
     ) {
-        val art = item.backdropUrl.ifBlank { item.posterUrl }
-        if (art.isNotBlank()) {
+        if (backdropImg.isNotBlank()) {
             AsyncImage(
-                model = art,
-                contentDescription = item.title,
+                model = backdropImg,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Black.copy(alpha = 0.95f)))))
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp)
-        ) {
-            Text(item.subtitle.ifBlank { "الأبرز الآن" }, color = ApixGold, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            Text(item.title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (item.overview.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(item.overview, color = Color(0xFFE6E6E6), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (lockedUntil != null) {
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Lock, null, tint = ApixGold, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(lockedUntil, color = ApixGold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (lockedUntil != null) {
-                    ApixActionButton(
-                        text = "المشاهدة مقفلة",
-                        icon = Icons.Default.Lock,
-                        onClick = {},
-                        modifier = Modifier.weight(1.2f, fill = false),
+        Box(
+            modifier = Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.Black.copy(alpha = 0.45f),
+                        Color.Black.copy(alpha = 0.85f),
+                        Color.Black.copy(alpha = 0.96f)
                     )
-                } else {
-                    ApixActionButton(
-                        text = "شاهد الآن",
-                        icon = Icons.Default.PlayArrow,
-                        onClick = onPlay,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                }
-                ApixActionButton(
-                    text = if (favorite) "في المفضلة" else "المفضلة",
-                    icon = if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    onClick = onFav,
-                    highlighted = favorite,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
+            )
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (posterImg.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .width(115.dp)
+                        .aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(1.5.dp, if (focused) ApixGold else Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                        .background(Color(0xFF1A1A1A))
+                ) {
+                    AsyncImage(
+                        model = posterImg,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    item.subtitle.ifBlank { "الأبرز الآن" },
+                    color = ApixGold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    item.title,
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (item.overview.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        item.overview,
+                        color = Color(0xFFD6D6D6),
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (lockedUntil != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Lock, null, tint = ApixGold, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(lockedUntil, color = ApixGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (lockedUntil != null) {
+                        ApixActionButton(
+                            text = "المشاهدة مقفلة",
+                            icon = Icons.Default.Lock,
+                            onClick = {},
+                        )
+                    } else {
+                        ApixActionButton(
+                            text = "شاهد الآن",
+                            icon = Icons.Default.PlayArrow,
+                            onClick = onPlay,
+                        )
+                    }
+                    ApixActionButton(
+                        text = if (favorite) "في المفضلة" else "المفضلة",
+                        icon = if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        onClick = onFav,
+                        highlighted = favorite,
+                    )
+                }
             }
         }
     }

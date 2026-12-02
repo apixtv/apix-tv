@@ -241,7 +241,8 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                                 val hasServer1 = currentLinks.any { it.source.contains("سيرفر الأساسي") || it.source.contains("Vidy") }
                                 val hasServer2 = currentLinks.any { it.source.contains("سيرفر الأساسي 2") || it.source.contains("VixSrc") }
                                 val hasServer3 = currentLinks.any { it.sourceId?.startsWith("cinemaos") == true || it.source.contains("CinemaOS") || it.source.contains("مصدر سيرفري") }
-                                val primaryReady = if (item.isAniList()) {
+                                val isAnimeItem = item.isAnime() || item.kind == ApixKind.ANIME || item.isAniList() || item.aniListId > 0
+                                val primaryReady = if (isAnimeItem) {
                                     hasAnimeSource1 && hasAnimeSource2
                                 } else {
                                     (hasServer1 && hasServer2) || (isMovie && hasServer3 && (hasServer1 || hasServer2))
@@ -249,12 +250,11 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                                 if (primaryReady) {
                                     launchJob?.cancel()
                                     doLaunch()
-                                } else if (launchJob == null && !item.isAniList()) {
-                                    // Movie/series may start after a short grace period. Anime waits
-                                    // for both independent WebView resolvers (or their own timeout).
+                                } else if (launchJob == null) {
+                                    val graceMs = if (isAnimeItem) 2_800L else 1_600L
                                     launchJob = requestScope.launch(Dispatchers.Main) {
-                                        kotlinx.coroutines.delay(1_600L)
-                                        if (generation == requestGeneration && !launched) {
+                                        kotlinx.coroutines.delay(graceMs)
+                                        if (generation == requestGeneration && !launched && links.isNotEmpty()) {
                                             doLaunch()
                                         }
                                     }

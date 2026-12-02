@@ -122,6 +122,7 @@ object AniListService {
           episodes
           startDate { year month day }
           title { romaji english native }
+          synonyms
           relations {
             edges {
               relationType
@@ -671,13 +672,14 @@ object AniListService {
         searchTitle: String,
         englishTitle: String = "",
         nativeTitle: String = "",
+        alternativeTitles: List<String> = emptyList(),
         year: String = "",
         seasonNumber: Int = 1,
         episodeNumber: Int = 1,
         isMovie: Boolean = false,
         tmdbToken: String = "",
     ): AniListMatch? {
-        val candidates = listOf(englishTitle, searchTitle, nativeTitle)
+        val candidates = (listOf(englishTitle, searchTitle, nativeTitle) + alternativeTitles)
             .map { it.trim() }
             .filter { it.isNotBlank() && it.length >= 2 }
             .distinct()
@@ -716,7 +718,8 @@ object AniListService {
                             val m = mediaArray.optJSONObject(i) ?: continue
                             val romaji = m.optJSONObject("title")?.optString("romaji", "").orEmpty()
                             val eng = m.optJSONObject("title")?.optString("english", "").orEmpty()
-                            val seasonRegex = Regex("(?i)\\b(?:season\\s*${seasonNumber}|${seasonNumber}(?:nd|rd|th)\\s*season)\\b")
+                            val romanSeason = when (seasonNumber) { 2 -> "II"; 3 -> "III"; 4 -> "IV"; 5 -> "V"; else -> "" }
+                            val seasonRegex = Regex("(?i)\\b(?:season\\s*${seasonNumber}|${seasonNumber}(?:nd|rd|th|st)\\s*season|part\\s*${seasonNumber}|cour\\s*${seasonNumber}${if (romanSeason.isNotEmpty()) "|\\b$romanSeason\\b" else ""})\\b")
                             if (seasonRegex.containsMatchIn(romaji) || seasonRegex.containsMatchIn(eng)) {
                                 return AniListMatch(
                                     aniListId = m.optInt("id"),
