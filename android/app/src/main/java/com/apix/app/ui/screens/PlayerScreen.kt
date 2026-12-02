@@ -738,14 +738,21 @@ fun PlayerScreen(
             }
             val workingUrl = if (!resolvedStream.url.isNullOrBlank()) resolvedStream.url else streamUrl
             val isForceHls = resolvedStream.forceHls || detectStreamFormat(workingUrl) == "hls"
+            val isMajedCssHls = isMajedCssHlsStream(workingUrl)
+            val customUserAgent = cfg.customHeaders?.entries
+                ?.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+            val customReferer = cfg.customHeaders?.entries
+                ?.firstOrNull { it.key.equals("Referer", ignoreCase = true) || it.key.equals("Referrer", ignoreCase = true) }?.value
 
             val updatedCustom = (cfg.customHeaders ?: emptyMap()).toMutableMap()
             if (resolvedStream.headers != null && resolvedStream.headers.isNotEmpty()) {
                 updatedCustom.putAll(resolvedStream.headers)
             }
             val updatedHeaders = com.apix.app.data.PlayerHeaders(
-                userAgent = resolvedStream.userAgent ?: cfg.headers?.userAgent,
-                referer = resolvedStream.referer ?: cfg.headers?.referer,
+                userAgent = resolvedStream.userAgent ?: customUserAgent ?: cfg.headers?.userAgent
+                    ?: if (isMajedCssHls) MAJED_CSS_HLS_USER_AGENT else null,
+                referer = resolvedStream.referer ?: customReferer ?: cfg.headers?.referer
+                    ?: if (isMajedCssHls) MAJED_CSS_HLS_REFERER else null,
                 cookie = cfg.headers?.cookie,
                 origin = cfg.headers?.origin
             )
@@ -2359,14 +2366,24 @@ private fun buildMediaSourceWithDrm(
     return androidx.media3.exoplayer.source.MergingMediaSource(videoSource, subtitleSource)
 }
 
+private const val MAJED_CSS_HLS_REFERER = "https://player.majedfiles.site"
+private const val MAJED_CSS_HLS_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Mobile Safari/537.36"
+
+private fun isMajedCssHlsStream(url: String): Boolean {
+    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+    return uri.host?.equals("smarter.majedfiles.site", ignoreCase = true) == true &&
+        uri.path.orEmpty().endsWith(".css", ignoreCase = true)
+}
+
 private fun detectStreamFormat(url: String): String {
     val lower = url.lowercase()
-    val pathWithoutQuery = lower.substringBefore("?")
+    val pathWithoutQuery = lower.substringBefore("?").substringBefore("#")
 
     return when {
         lower.endsWith("#hls") || lower.contains(".png") ||
             lower.contains(".jpg") || lower.contains(".webp") ||
-            lower.contains(".json") -> "hls"
+            lower.contains(".json") || pathWithoutQuery.endsWith(".css") -> "hls"
         pathWithoutQuery.endsWith(".m3u8") || lower.contains(".m3u8") ||
             pathWithoutQuery.endsWith(".txt") || lower.contains(".txt") ||
             lower.contains("master.txt") || lower.contains("/media/") ||
