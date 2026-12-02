@@ -229,7 +229,7 @@ public final class DynamicStreamResolver {
         else if (hashIndex != -1) cutIndex = hashIndex;
 
         String pathOnly = cutIndex != -1 ? lower.substring(0, cutIndex) : lower;
-        if (pathOnly.endsWith(".m3u8") || lower.contains(".m3u8") ||
+        if (pathOnly.endsWith(".m3u8") || pathOnly.endsWith(".css") || lower.contains(".m3u8") ||
                 pathOnly.endsWith(".txt") || lower.contains(".txt?")) return false;
         if (pathOnly.endsWith(".mpd") || lower.contains(".mpd")) return false;
         if (pathOnly.endsWith(".ts") || lower.contains(".ts?") ||
@@ -241,7 +241,8 @@ public final class DynamicStreamResolver {
     private static boolean looksLikeHls(String url) {
         if (url == null) return false;
         String lower = url.toLowerCase();
-        return lower.contains(".m3u8") || lower.contains("#hls") || lower.contains("/hls/")
+        String pathOnly = lower.split("[?#]", 2)[0];
+        return pathOnly.endsWith(".css") || lower.contains(".m3u8") || lower.contains("#hls") || lower.contains("/hls/")
                 || lower.contains("master.txt") || lower.contains("playlist.txt") || lower.contains(".txt")
                 || lower.contains("/media/") || lower.contains("aniembed") || lower.contains("animeembed");
     }
