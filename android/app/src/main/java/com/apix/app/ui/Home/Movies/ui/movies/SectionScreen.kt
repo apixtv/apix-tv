@@ -174,10 +174,6 @@ fun SectionScreen(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = ApixGold)
                 }
-            } else if (visibleItems.isEmpty() && (page == null || page.loading)) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = ApixGold)
-                }
             } else {
                 LazyVerticalGrid(
                     state = gridState,
