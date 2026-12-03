@@ -46,6 +46,7 @@ object SubtitleApiFallback {
         val episode: Int?,
         val title: String,
         val year: String,
+        val isAnime: Boolean = false,
         /** AniList identity for anime. Wyzie supports this directly. */
         val aniListId: Int = 0,
         /** Episode number within the resolved AniList entry (may be a sequel entry). */
@@ -95,6 +96,7 @@ object SubtitleApiFallback {
             req.imdbId?.takeIf { Regex("^tt\\d{5,10}$").matches(it) }?.let { put("imdbId", it) }
             if (req.title.isNotBlank()) put("title", req.title.take(200))
             if (Regex("^\\d{4}$").matches(req.year)) put("year", req.year)
+            if (req.isAnime) put("isAnime", true)
             if (req.aniListId > 0) put("aniListId", req.aniListId)
             if (!req.isMovie) {
                 put("season", req.season)
