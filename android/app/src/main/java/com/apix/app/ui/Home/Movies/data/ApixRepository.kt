@@ -978,6 +978,10 @@ class ApixRepository(private val context: Context) {
             if (targetAniListId > 0) launch(Dispatchers.IO) {
                 val subTmdb = tmdbId.takeIf { it > 0 }
                     ?: runCatching { findAnimeTmdbId(item, engTitle, isMovie) }.getOrDefault(0)
+                // Internal engines and the anime embeds run side by side; the API fallback starts
+                // as soon as both finished without Arabic (or after 15 s), not after 15 s + 12 s.
+                val internalDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+                launch(Dispatchers.IO) { try {
                 if (subTmdb > 0) {
                     val subs = runCatching {
                         withTimeoutOrNull(15_000L) {
@@ -993,9 +997,13 @@ class ApixRepository(private val context: Context) {
                     }.getOrDefault(emptyList())
                     subs.forEach(onSub)
                 }
-                // The anime embeds deliver their own Arabic/English tracks; wait for them
-                // before deciding the normal engines found no Arabic subtitle.
-                if (!arabicDelivered.get()) withTimeoutOrNull(12_000L) { animeEmbedsDone.await() }
+                } finally { internalDone.complete(Unit) } }
+                // The anime embeds deliver their own Arabic/English tracks; wait for them and the
+                // internal engines before deciding that no Arabic subtitle exists.
+                withTimeoutOrNull(15_000L) {
+                    while (!arabicDelivered.get() &&
+                        !(internalDone.isCompleted && animeEmbedsDone.isCompleted)) delay(300L)
+                }
                 runSubtitleApiFallback(
                     arabicDelivered = arabicDelivered,
                     tmdbId = subTmdb,
@@ -1258,7 +1266,9 @@ class ApixRepository(private val context: Context) {
         }
         Log.i(TAG, "Calling subtitle APIs: anime=$isAnime, aniList=${aniListId > 0}, S${season ?: 0}E${episode ?: 0}, absolute=${absoluteEpisode ?: 0}")
         val subs = runCatching {
-            withTimeoutOrNull(25_000L) {
+            // The gateway may need ~20 s for anime (AniList + catalogue + absolute numbering),
+            // then each file is downloaded once; 25 s used to cut it off before any reply.
+            withTimeoutOrNull(50_000L) {
                 SubtitleApiFallback.fetch(
                     context,
                     SubtitleApiFallback.Request(
@@ -1274,7 +1284,7 @@ class ApixRepository(private val context: Context) {
                         aniListEpisode = aniListEpisode,
                         absoluteEpisode = absoluteEpisode,
                     ),
-                ) { body -> gateway.post(body) }
+                ) { body -> gateway.post(body, readTimeoutMs = 40_000) }
             }.orEmpty()
         }.onFailure { Log.w(TAG, "Subtitle API fallback failed: ${it.javaClass.simpleName}: ${it.message}") }
             .getOrDefault(emptyList())

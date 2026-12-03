@@ -151,6 +151,11 @@ const mergeSubtitleResults = (cfg: ApiSourceConfig, ...lists: FallbackSubtitle[]
 // ------------------------------------------------------------------ Wyzie
 
 const WYZIE_BASE = "https://sub.wyzie.io/search";
+// The app waits about 35 s for the whole fallback. Lookups that used to run one after another
+// (AniList, then catalogue, then absolute numbering: up to 30 s for anime episodes) now run in
+// at most two parallel rounds so the reply always arrives before the app gives up.
+const WYZIE_TIMEOUT_MS = 9000;
+const SUBDL_TIMEOUT_MS = 9000;
 
 async function searchWyzieIdentity(
   cfg: ApiSourceConfig,
@@ -178,8 +183,12 @@ async function searchWyzieIdentity(
     }
     u.searchParams.set("language", cfg.languages.join(","));
     u.searchParams.set("format", "srt,ass,vtt");
+    // Wyzie searches only its default source unless told otherwise, and it widens to the other
+    // sources only when that source has nothing at all. Anime episodes often have English there
+    // and Arabic elsewhere, so the Arabic file was never returned. Ask every source the key may use.
+    u.searchParams.set("source", "all");
     u.searchParams.set("key", key);
-    const r = await fetch(u, { signal: AbortSignal.timeout(10000), headers: { Accept: "application/json" } });
+    const r = await fetch(u, { signal: AbortSignal.timeout(WYZIE_TIMEOUT_MS), headers: { Accept: "application/json" } });
     // Wyzie uses 404 for an unmapped anime id or an empty subtitle result. That is not a bad key.
     if (r.status === 404) {
       await r.body?.cancel();
@@ -221,25 +230,24 @@ export async function searchWyzie(cfg: ApiSourceConfig, req: FallbackRequest): P
   // Wyzie supports AniList ids directly. For sequels, the selected season's AniList id and
   // its local episode number are more accurate than the root series' TMDB SxxExx numbering.
   if (req.aniListId > 0) {
-    results.push(await searchWyzieIdentity(cfg, req, "anilist", req.season, req.aniListEpisode || req.episode));
+    results.push(await searchWyzieIdentity(cfg, req, "anilist", req.season, req.aniListEpisode || req.episode).catch(() => []));
     const merged = mergeSubtitleResults(cfg, ...results);
     if (hasEveryRequestedLanguage(merged, cfg.languages)) return merged;
   }
 
-  // Keep IMDb/TMDB lookup as a fallback. Do not stop merely because one requested language
-  // was found; another language (especially Arabic) may exist only under the other numbering.
+  // Catalogue (IMDb/TMDB SxxExx) and, for anime, absolute S01E<n> numbering run together in
+  // one round. Do not stop merely because one requested language was found; Arabic may exist
+  // only under the other numbering.
+  const round: Promise<FallbackSubtitle[]>[] = [];
   if (req.imdbId || req.tmdbId > 0) {
-    results.push(await searchWyzieIdentity(cfg, req, "catalog", req.season, req.episode));
+    round.push(searchWyzieIdentity(cfg, req, "catalog", req.season, req.episode));
+    if (req.isAnime && req.type === "tv" && req.absoluteEpisode > 0 &&
+        (req.season !== 1 || req.absoluteEpisode !== req.episode)) {
+      round.push(searchWyzieIdentity(cfg, req, "catalog", 1, req.absoluteEpisode));
+    }
   }
-  let merged = mergeSubtitleResults(cfg, ...results);
-  if (hasEveryRequestedLanguage(merged, cfg.languages) || !req.isAnime || req.type !== "tv") return merged;
-
-  // Some subtitle records number a long-running anime from episode 1 across every season.
-  if (req.absoluteEpisode > 0 && (req.season !== 1 || req.absoluteEpisode !== req.episode)) {
-    results.push(await searchWyzieIdentity(cfg, req, "catalog", 1, req.absoluteEpisode));
-    merged = mergeSubtitleResults(cfg, ...results);
-  }
-  return merged;
+  if (round.length) results.push(...await Promise.all(round.map(p => p.catch(() => []))));
+  return mergeSubtitleResults(cfg, ...results);
 }
 
 // ------------------------------------------------------------------ SubDL
@@ -288,7 +296,7 @@ async function searchSubdlEpisode(
     u.searchParams.set("languages", cfg.languages.map(l => l.toUpperCase()).join(","));
     u.searchParams.set("subs_per_page", "10");
     u.searchParams.set("unpack", "1");
-    const r = await fetch(u, { signal: AbortSignal.timeout(10000), headers: { Accept: "application/json" } });
+    const r = await fetch(u, { signal: AbortSignal.timeout(SUBDL_TIMEOUT_MS), headers: { Accept: "application/json" } });
     const data = await safeJson(r);
     const err = String(data?.error ?? data?.message ?? "").toLowerCase();
     if (r.status === 429 || r.status === 402) return { ok: false, rotate: true };
@@ -334,14 +342,17 @@ async function searchSubdlEpisode(
 export async function searchSubdl(cfg: ApiSourceConfig, req: FallbackRequest): Promise<FallbackSubtitle[]> {
   if (!cfg.enabled || !cfg.keys.length || !cfg.languages.length) return [];
 
-  const standard = await searchSubdlEpisode(cfg, req, req.season, req.episode);
-  if (req.type !== "tv" || !req.isAnime || req.absoluteEpisode <= 0 ||
-      req.season === 1 && req.absoluteEpisode === req.episode ||
-      hasEveryRequestedLanguage(standard, cfg.languages)) return standard;
+  const needsAbsolute = req.type === "tv" && req.isAnime && req.absoluteEpisode > 0 &&
+    !(req.season === 1 && req.absoluteEpisode === req.episode);
+  if (!needsAbsolute) return await searchSubdlEpisode(cfg, req, req.season, req.episode);
 
-  // When catalogues store a long-running anime as one continuous sequence, retry as S01E<absolute>.
-  // Merge by language: an SxxExx result in English must not suppress an available Arabic S01E<abs>.
-  const absolute = await searchSubdlEpisode(cfg, req, 1, req.absoluteEpisode);
+  // Long-running anime are often catalogued as one continuous sequence (S01E<absolute>).
+  // Both numberings run in parallel; merge by language so an English SxxExx result never
+  // suppresses an Arabic S01E<absolute> one.
+  const [standard, absolute] = await Promise.all([
+    searchSubdlEpisode(cfg, req, req.season, req.episode).catch(() => []),
+    searchSubdlEpisode(cfg, req, 1, req.absoluteEpisode).catch(() => []),
+  ]);
   return mergeSubtitleResults(cfg, standard, absolute);
 }
 

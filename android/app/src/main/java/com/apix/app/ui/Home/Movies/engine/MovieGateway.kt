@@ -33,7 +33,7 @@ class MovieGateway(private val context: Context) {
         return runCatching { refreshConfig() }.getOrElse { config() }
     }
 
-    fun post(body: JSONObject, accountCode: String? = null): JSONObject {
+    fun post(body: JSONObject, accountCode: String? = null, readTimeoutMs: Int = 20_000): JSONObject {
         val worker = BuildConfig.WORKER_URL.trimEnd('/')
         require(worker.startsWith("https://")) { "بوابة الأفلام غير مهيأة" }
         val gate = context.getSharedPreferences("gate_prefs", Context.MODE_PRIVATE)
@@ -45,7 +45,7 @@ class MovieGateway(private val context: Context) {
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 12_000
-            connection.readTimeout = 20_000
+            connection.readTimeout = readTimeoutMs
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
             connection.setRequestProperty("x-device-id", DeviceIntegrity.deviceId(context))

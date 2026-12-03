@@ -87,7 +87,8 @@ Deno.test("Wyzie merges AniList and catalogue results when a language is still m
       { enabled: true, keys: ["merge-key"], languages: ["ar", "en"] },
       { ...req, isAnime: true, aniListId: 21, aniListEpisode: 5, absoluteEpisode: 56, season: 2, episode: 8 },
     );
-    assert(attempted.length === 2, "AniList and catalogue lookups both run if languages are missing");
+    assert(attempted.length === 3, "AniList, then catalogue and absolute lookups run if languages are missing: " + attempted.length);
+    assert(attempted.slice(1).every(u => u.searchParams.get("source") === "all"), "every Wyzie source is searched");
     assert(out.some(s => s.language === "ar") && out.some(s => s.language === "en"), "merge requested languages");
   } finally { globalThis.fetch = orig; }
 });
