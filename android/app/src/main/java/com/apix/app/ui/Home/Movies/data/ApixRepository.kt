@@ -1243,10 +1243,16 @@ class ApixRepository(private val context: Context) {
         absoluteEpisode: Int? = null,
         onSub: (SubtitleData) -> Unit,
     ) {
-        if (arabicDelivered.get()) return
+        if (arabicDelivered.get()) {
+            Log.i(TAG, "API subtitle fallback skipped: an Arabic track was already emitted")
+            return
+        }
         val apiSources = runCatching { gateway.refreshConfigIfStale().subtitleApiSources }.getOrNull()
-        if (apiSources?.anyEnabled() != true) return
-        Log.i(TAG, "No Arabic subtitle from the engines; trying SubDL/Wyzie fallback")
+        if (apiSources?.anyEnabled() != true) {
+            Log.i(TAG, "API subtitle fallback skipped: no enabled API source with a key")
+            return
+        }
+        Log.i(TAG, "Calling subtitle APIs: anime=$isAnime, aniList=${aniListId > 0}, S${season ?: 0}E${episode ?: 0}, absolute=${absoluteEpisode ?: 0}")
         val subs = runCatching {
             withTimeoutOrNull(25_000L) {
                 SubtitleApiFallback.fetch(
@@ -1266,7 +1272,9 @@ class ApixRepository(private val context: Context) {
                     ),
                 ) { body -> gateway.post(body) }
             }.orEmpty()
-        }.getOrDefault(emptyList())
+        }.onFailure { Log.w(TAG, "Subtitle API fallback failed: ${it.javaClass.simpleName}: ${it.message}") }
+            .getOrDefault(emptyList())
+        Log.i(TAG, "Subtitle APIs materialized ${subs.size} tracks; Arabic=${subs.count(SubtitleApiFallback::isArabic)}")
         // Arabic first so the player picks it automatically.
         subs.sortedByDescending { SubtitleApiFallback.isArabic(it) }.forEach(onSub)
     }
