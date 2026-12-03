@@ -197,6 +197,7 @@ object SubtitleProviderEngine {
                                 isMovie = isMovie,
                                 season = season,
                                 episode = episode,
+                                absoluteEpisode = absoluteEpisode,
                                 languages = required,
                                 maxPerLanguage = maxPerLanguage,
                             )
@@ -245,10 +246,11 @@ object SubtitleProviderEngine {
         isMovie: Boolean,
         season: Int?,
         episode: Int?,
+        absoluteEpisode: Int?,
         languages: List<String>,
         maxPerLanguage: Int,
     ): List<SubtitleData> {
-        val endpoint = buildEndpoint(rootUrl, imdbId, isMovie, season, episode, languages, maxPerLanguage)
+        val endpoint = buildEndpoint(rootUrl, imdbId, isMovie, season, episode, absoluteEpisode, languages, maxPerLanguage)
         val request = Request.Builder()
             .url(endpoint)
             .header("Accept", "application/json")
@@ -282,6 +284,7 @@ object SubtitleProviderEngine {
         isMovie: Boolean,
         season: Int?,
         episode: Int?,
+        absoluteEpisode: Int?,
         languages: List<String>,
         maxPerLanguage: Int,
     ): HttpUrl {
@@ -306,6 +309,9 @@ object SubtitleProviderEngine {
         if (!isMovie && season != null && episode != null) {
             builder.addQueryParameter("season", season.toString())
                 .addQueryParameter("episode", episode.toString())
+            absoluteEpisode?.takeIf { it > 0 }?.let {
+                builder.addQueryParameter("absoluteEpisode", it.toString())
+            }
         }
         return builder.build()
     }
