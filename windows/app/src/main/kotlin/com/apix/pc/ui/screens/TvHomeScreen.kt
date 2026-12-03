@@ -58,7 +58,7 @@ fun TvHomeScreen(vm: AppViewModel, onChannelClick: (Channel) -> Unit,
     var sources by remember { mutableStateOf(emptyList<TvResolvedSource>()) }
     var showSources by remember { mutableStateOf(false) }
 
-    var iptv by remember { mutableStateOf(readIptvAccount()) }
+    var iptv by remember { mutableStateOf(readIptv()) }
     var iptvHost by remember { mutableStateOf("") }
     var iptvUser by remember { mutableStateOf("") }
     var iptvPass by remember { mutableStateOf("") }
