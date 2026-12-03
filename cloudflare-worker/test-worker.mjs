@@ -3,9 +3,17 @@ import assert from "node:assert/strict";
 
 const originalFetch = globalThis.fetch;
 const upstreamPaths = [];
+const vidyQueries = [];
 globalThis.fetch = async (input) => {
   const url = new URL(String(input));
   upstreamPaths.push(`${url.hostname}${url.pathname}`);
+  if (url.hostname === "subtitles.vidy.st") {
+    vidyQueries.push({
+      id: url.searchParams.get("id"),
+      season: url.searchParams.get("season"),
+      episode: url.searchParams.get("episode"),
+    });
+  }
   if (url.hostname === "opensubtitles-v3.strem.io") {
     return new Response(JSON.stringify({ subtitles: [
       { id: "os-ar-1", url: "https://files.example/ar-main.srt", lang: "ara", label: "Arabic release" },
@@ -46,6 +54,17 @@ try {
   const movieResponse = await worker.fetch(movieRequest, {}, {});
   assert.equal(movieResponse.status, 200);
   assert.ok(upstreamPaths.includes("opensubtitles-v3.strem.io/subtitles/movie/tt0111161.json"), "movie endpoint must follow the Stremio resource route");
+  // TMDB-only anime must not be rejected as an invalid IMDb id, and absolute numbering
+  // must cause a second S01E<absolute> provider lookup.
+  vidyQueries.length = 0;
+  const animeRequest = new Request("https://worker.example/v1/subtitles?imdbId=16498&tmdbId=16498&type=series&season=2&episode=8&absoluteEpisode=56&languages=ar,en");
+  const animeResponse = await worker.fetch(animeRequest, {}, {});
+  assert.equal(animeResponse.status, 200);
+  const animeData = await animeResponse.json();
+  assert.equal(animeData.ok, true);
+  assert.equal(animeData.request.imdbId, "16498");
+  assert.ok(vidyQueries.some(q => q.season === "2" && q.episode === "8"), "normal episode query");
+  assert.ok(vidyQueries.some(q => q.season === "1" && q.episode === "56"), "absolute episode query");
   console.log("Worker tests passed:", data.subtitles.length, "subtitles", data.languagesFound.join(","));
 } finally {
   globalThis.fetch = originalFetch;
