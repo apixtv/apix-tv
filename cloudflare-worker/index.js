@@ -39,9 +39,11 @@ export default {
     }
     if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
 
-    const imdbId = (url.searchParams.get("imdbId") || "").trim().toLowerCase();
-    if (!/^tt\d{5,12}$/.test(imdbId)) {
-      return json({ ok: false, error: "invalid_imdb_id", message: "imdbId must look like tt0111161" }, 400);
+    // The Android client may have only a TMDB id (AniList-only anime frequently has no IMDb id).
+    // Keep the public query name for compatibility, but accept either a real IMDb id or numeric TMDB id.
+    const imdbId = (url.searchParams.get("imdbId") || url.searchParams.get("id") || url.searchParams.get("tmdbId") || "").trim().toLowerCase();
+    if (!/^tt\d{5,12}$/.test(imdbId) && !/^\d{1,10}$/.test(imdbId)) {
+      return json({ ok: false, error: "invalid_content_id", message: "imdbId must be an IMDb id or numeric TMDB id" }, 400);
     }
 
     let type = (url.searchParams.get("type") || "movie").trim().toLowerCase();
@@ -50,8 +52,12 @@ export default {
 
     const season = Number(url.searchParams.get("season") || 0);
     const episode = Number(url.searchParams.get("episode") || 0);
+    const absoluteEpisode = Number(url.searchParams.get("absoluteEpisode") || 0);
     if (type === "series" && (!Number.isInteger(season) || season < 1 || !Number.isInteger(episode) || episode < 1)) {
       return json({ ok: false, error: "invalid_episode", message: "Series requests require positive season and episode" }, 400);
+    }
+    if (type === "series" && absoluteEpisode !== 0 && (!Number.isInteger(absoluteEpisode) || absoluteEpisode < 1 || absoluteEpisode > 100000)) {
+      return json({ ok: false, error: "invalid_absolute_episode" }, 400);
     }
 
     const requestedLanguages = (url.searchParams.get("languages") || DEFAULT_LANGUAGES.join(","))
@@ -62,16 +68,28 @@ export default {
 
     const requestInfo = { imdbId, type, season: type === "series" ? season : null, episode: type === "series" ? episode : null, languages, maxPerLanguage };
 
-    // Providers are independent. One failure must not hide successful results from another.
-    const jobs = [
-      fetchOpenSubtitlesV3(requestInfo),
-      fetchVidy(requestInfo),
-    ];
-    if (env.SUBDL_STREMIO_MANIFEST_URL) jobs.push(fetchSubdlAddon(requestInfo, env.SUBDL_STREMIO_MANIFEST_URL));
+    // Anime catalogues disagree on numbering. Query the selected S/E first, then (when
+    // different) S01E<absoluteEpisode>. The outward response schema stays unchanged.
+    const lookupVariants = [requestInfo];
+    if (type === "series" && absoluteEpisode > 0 && (season !== 1 || episode !== absoluteEpisode)) {
+      lookupVariants.push({ ...requestInfo, season: 1, episode: absoluteEpisode });
+    }
 
-    const settled = await Promise.allSettled(jobs);
+    // Providers are independent. One failure must not hide successful results from another.
+    const jobs = [];
+    for (let i = 0; i < lookupVariants.length; i++) {
+      const lookup = lookupVariants[i];
+      const suffix = i === 0 ? "" : "-absolute-s01e" + lookup.episode;
+      jobs.push({ id: "opensubtitles-v3" + suffix, run: () => fetchOpenSubtitlesV3(lookup) });
+      jobs.push({ id: "vidy" + suffix, run: () => fetchVidy(lookup) });
+      if (env.SUBDL_STREMIO_MANIFEST_URL) {
+        jobs.push({ id: "subdl-stremio" + suffix, run: () => fetchSubdlAddon(lookup, env.SUBDL_STREMIO_MANIFEST_URL) });
+      }
+    }
+
+    const settled = await Promise.allSettled(jobs.map(job => job.run()));
     const providerResults = settled.map((entry, index) => {
-      const id = index === 0 ? "opensubtitles-v3" : index === 1 ? "vidy" : "subdl-stremio";
+      const id = jobs[index].id;
       if (entry.status === "fulfilled") return { id, ok: true, count: entry.value.length, subtitles: entry.value };
       return { id, ok: false, count: 0, subtitles: [], error: safeError(entry.reason) };
     });
@@ -116,9 +134,9 @@ export default {
 };
 
 async function fetchOpenSubtitlesV3(req) {
-  // OpenSubtitles v3 is a Stremio addon. For episode queries its video id is imdb:season:episode.
-  // Stremio addon protocol: /subtitles/{type}/{videoId}.json.
-  // For episodes, Stremio video ids use imdb:season:episode.
+  // OpenSubtitles v3 Stremio resource IDs require IMDb ids; do not send a TMDB id as an IMDb id.
+  if (!/^tt\d{5,12}$/.test(req.imdbId)) return [];
+  // For episode queries its video id is imdb:season:episode.
   const videoId = req.type === "movie" ? req.imdbId : `${req.imdbId}:${req.season}:${req.episode}`;
   const path = `/subtitles/${req.type}/${videoId}.json`;
   const data = await fetchJson(`https://opensubtitles-v3.strem.io${path}`, {
@@ -128,6 +146,9 @@ async function fetchOpenSubtitlesV3(req) {
 }
 
 async function fetchSubdlAddon(req, configuredManifestUrl) {
+  // The configured Stremio addon expects IMDb video IDs. TMDB-only requests still use Vidy
+  // and the paid-key SubDL/Wyzie gateway; never construct a fake IMDb resource id here.
+  if (!/^tt\d{5,12}$/.test(req.imdbId)) return [];
   // Store the configured/private manifest URL as a Cloudflare secret. It may contain a user
   // configuration segment/API key and must never be returned to the Android client.
   const manifest = new URL(configuredManifestUrl);
