@@ -874,6 +874,9 @@ class ApixRepository(private val context: Context) {
             onSubRaw(sub)
         }
         val isAnime = item.kind == ApixKind.ANIME || item.isAnime() || item.isAniList() || item.aniListId > 0
+        var subtitleAniListId = item.aniListId.takeIf { it > 0 } ?: 0
+        var subtitleAniListEpisode = episode?.takeIf { it > 0 } ?: 1
+        var subtitleAbsoluteEpisode: Int? = null
         if (isAnime) {
             onProgress("جلب مصادر الأنمي...")
             val targetEp = episode ?: 1
@@ -883,8 +886,10 @@ class ApixRepository(private val context: Context) {
             val searchTitle = item.originalTitle.ifBlank { item.title }
             var engTitle = ""
             var nativeTitle = item.originalTitle
+            // AniList-only records use ids such as "anilist_16498". That suffix is an AniList
+            // id, NOT a TMDB id; treating it as TMDB silently breaks every downstream subtitle lookup.
             val tmdbId = item.tmdbId.takeIf { it > 0 }
-                ?: item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
+                ?: if (item.isAniList()) 0 else item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
 
             val altTitles = mutableListOf<String>()
             val tmdbSeasons = mutableListOf<com.apix.app.ui.Home.Movies.data.anime.AnimeEpisodeMapper.TmdbSeason>()
@@ -927,6 +932,15 @@ class ApixRepository(private val context: Context) {
                 }
             }
 
+            // AniList-only catalogue entries already carry the correct AniList id for each sequel
+            // season. Use those counts when TMDB season metadata is unavailable.
+            val episodeMappingSeasons = tmdbSeasons.ifEmpty {
+                item.seasons.map { seasonInfo ->
+                    com.apix.app.ui.Home.Movies.data.anime.AnimeEpisodeMapper.TmdbSeason(
+                        seasonInfo.number, seasonInfo.episodes.size,
+                    )
+                }
+            }
             val match = com.apix.app.ui.Home.Movies.data.anime.AniListService.matchTmdbToAniList(
                 searchTitle = searchTitle,
                 englishTitle = engTitle,
@@ -937,18 +951,27 @@ class ApixRepository(private val context: Context) {
                 episodeNumber = targetEp,
                 isMovie = isMovie,
                 tmdbToken = tmdbToken(),
-                tmdbSeasons = tmdbSeasons,
+                tmdbSeasons = episodeMappingSeasons,
                 overview = tmdbOverview,
                 rating = tmdbRating,
             )
 
-            val targetAniListId = match?.aniListId ?: item.aniListId.takeIf { it > 0 } ?: 0
-            val resolvedEp = match?.episodeNumber ?: targetEp
+            val seasonAniListId = item.seasons.firstOrNull { it.number == targetSeasonNum }
+                ?.aniListId?.takeIf { it > 0 } ?: 0
+            // An AniList catalogue represents sequels as their own AniList entries. Searching
+            // the root entry with a sequel's local episode number returns the wrong episode.
+            val useSeasonAniList = item.isAniList() && seasonAniListId > 0
+            val targetAniListId = if (useSeasonAniList) seasonAniListId
+                else match?.aniListId ?: item.aniListId.takeIf { it > 0 } ?: 0
+            val resolvedEp = if (useSeasonAniList) targetEp else match?.episodeNumber ?: targetEp
 
-            // Internal subtitle engine for anime too (TMDB/IMDb ids, never the AniList id),
-            // running next to the anime engines so the video is not delayed by it.
+            // Both the local episode and the cross-season absolute number are retained. Wyzie
+            // uses the AniList entry + its local episode; SubDL/Workers can try S01E<absolute>.
             val animeAbsolute = com.apix.app.ui.Home.Movies.data.anime.AnimeEpisodeMapper
-                .absoluteEpisode(tmdbSeasons, targetSeasonNum, targetEp)
+                .absoluteEpisode(episodeMappingSeasons, targetSeasonNum, targetEp)
+            subtitleAniListId = targetAniListId
+            subtitleAniListEpisode = resolvedEp
+            subtitleAbsoluteEpisode = animeAbsolute.takeIf { !isMovie && it > 0 }
             // AniList-only items (no TIMPD id) used to get no internal subtitles at all; their
             // TMDB id is now looked up by title, in the background, for subtitles only.
             val animeEmbedsDone = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -980,6 +1003,9 @@ class ApixRepository(private val context: Context) {
                     episode = if (isMovie) null else targetEp,
                     title = engTitle.ifBlank { item.originalTitle.ifBlank { item.title } },
                     year = tmdbYear,
+                    aniListId = targetAniListId,
+                    aniListEpisode = if (isMovie) null else resolvedEp,
+                    absoluteEpisode = if (isMovie) null else animeAbsolute,
                     onSub = onSub,
                 )
             }
@@ -1001,14 +1027,19 @@ class ApixRepository(private val context: Context) {
                 return@coroutineScope
             }
         }
-        val tmdb = item.tmdbId.takeIf { it > 0 } ?: item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
+        val tmdb = item.tmdbId.takeIf { it > 0 }
+            ?: if (item.isAniList()) 0 else item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
+        val movieLike = item.kind == ApixKind.MOVIE || item.isAnimeMovie()
         val seenSubtitles = Collections.synchronizedSet(mutableSetOf<String>())
 
         // 1. Resolve internal & worker subtitles first before launching video playback
         onProgress("جلب الترجمات...")
         val preloadedSubs = runCatching {
             withTimeoutOrNull(4000L) {
-                resolveSubtitles(item.copy(tmdbId = tmdb), season, episode)
+                resolveSubtitles(
+                    item.copy(tmdbId = tmdb), season, episode,
+                    absoluteEpisode = if (isAnime && !movieLike) subtitleAbsoluteEpisode else null,
+                )
             }.orEmpty()
         }.getOrDefault(emptyList())
 
@@ -1024,7 +1055,6 @@ class ApixRepository(private val context: Context) {
             withTimeoutOrNull(8_000L) {
                 while (!arabicDelivered.get()) delay(400L)
             }
-            val movieLike = item.kind == ApixKind.MOVIE || item.isAnimeMovie()
             runSubtitleApiFallback(
                 arabicDelivered = arabicDelivered,
                 tmdbId = tmdb,
@@ -1034,6 +1064,9 @@ class ApixRepository(private val context: Context) {
                 episode = if (movieLike) null else (episode ?: 1),
                 title = item.originalTitle.ifBlank { item.title },
                 year = item.year,
+                aniListId = if (isAnime && !movieLike) subtitleAniListId else 0,
+                aniListEpisode = if (isAnime && !movieLike) subtitleAniListEpisode else null,
+                absoluteEpisode = if (isAnime && !movieLike) subtitleAbsoluteEpisode else null,
                 onSub = onSub,
             )
         }
@@ -1202,6 +1235,9 @@ class ApixRepository(private val context: Context) {
         episode: Int?,
         title: String,
         year: String,
+        aniListId: Int = 0,
+        aniListEpisode: Int? = null,
+        absoluteEpisode: Int? = null,
         onSub: (SubtitleData) -> Unit,
     ) {
         if (arabicDelivered.get()) return
@@ -1220,6 +1256,9 @@ class ApixRepository(private val context: Context) {
                         episode = episode,
                         title = title,
                         year = year.take(4),
+                        aniListId = aniListId,
+                        aniListEpisode = aniListEpisode,
+                        absoluteEpisode = absoluteEpisode,
                     ),
                 ) { body -> gateway.post(body) }
             }.orEmpty()
@@ -1262,7 +1301,7 @@ class ApixRepository(private val context: Context) {
     ): List<SubtitleData> {
         val isMovieItem = item.kind == ApixKind.MOVIE || item.isAnimeMovie()
         val tmdb = item.tmdbId.takeIf { it > 0 }
-            ?: (item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0)
+            ?: if (item.isAniList()) 0 else (item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0)
         var imdb = item.imdbId.takeIf { SubtitleLookupRules.isImdb(it) }.orEmpty()
         if (imdb.isBlank() && tmdb > 0) {
             val extPath = if (isMovieItem) "/3/movie/$tmdb/external_ids" else "/3/tv/$tmdb/external_ids"
