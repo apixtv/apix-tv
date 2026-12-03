@@ -46,6 +46,12 @@ object SubtitleApiFallback {
         val episode: Int?,
         val title: String,
         val year: String,
+        /** AniList identity for anime. Wyzie supports this directly. */
+        val aniListId: Int = 0,
+        /** Episode number within the resolved AniList entry (may be a sequel entry). */
+        val aniListEpisode: Int? = null,
+        /** Cross-season absolute numbering used by anime subtitle catalogues. */
+        val absoluteEpisode: Int? = null,
     )
 
     data class Remote(
@@ -89,9 +95,12 @@ object SubtitleApiFallback {
             req.imdbId?.takeIf { Regex("^tt\\d{5,10}$").matches(it) }?.let { put("imdbId", it) }
             if (req.title.isNotBlank()) put("title", req.title.take(200))
             if (Regex("^\\d{4}$").matches(req.year)) put("year", req.year)
+            if (req.aniListId > 0) put("aniListId", req.aniListId)
             if (!req.isMovie) {
                 put("season", req.season)
                 put("episode", req.episode)
+                req.aniListEpisode?.takeIf { it > 0 }?.let { put("aniListEpisode", it) }
+                req.absoluteEpisode?.takeIf { it > 0 }?.let { put("absoluteEpisode", it) }
             }
         }
     }
