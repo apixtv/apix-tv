@@ -23,6 +23,10 @@ export interface FallbackRequest {
   episode: number;
   title: string;
   year: string;
+  isAnime: boolean;
+  aniListId: number;
+  aniListEpisode: number;
+  absoluteEpisode: number;
 }
 
 export interface FallbackSubtitle {
@@ -82,6 +86,10 @@ export const parseFallbackRequest = (body: any): FallbackRequest | null => {
   const req: FallbackRequest = {
     tmdbId: int(body.tmdbId), imdbId: imdb, type,
     season: int(body.season), episode: int(body.episode), title, year,
+    isAnime: body.isAnime === true || int(body.aniListId) > 0,
+    aniListId: int(body.aniListId),
+    aniListEpisode: int(body.aniListEpisode),
+    absoluteEpisode: int(body.absoluteEpisode),
   };
   if (!req.tmdbId && !req.imdbId && !req.title) return null;
   if (type === "tv" && (!req.season || !req.episode)) return null;
@@ -132,21 +140,39 @@ const capPerLanguage = (items: FallbackSubtitle[], languages: string[]) => {
 
 const WYZIE_BASE = "https://sub.wyzie.io/search";
 
-export async function searchWyzie(cfg: ApiSourceConfig, req: FallbackRequest): Promise<FallbackSubtitle[]> {
-  if (!cfg.enabled || !cfg.keys.length || !cfg.languages.length) return [];
-  const id = req.imdbId || (req.tmdbId ? String(req.tmdbId) : "");
-  if (!id) return [];
+async function searchWyzieIdentity(
+  cfg: ApiSourceConfig,
+  req: FallbackRequest,
+  identity: "anilist" | "catalog",
+  season = req.season,
+  episode = req.episode,
+): Promise<FallbackSubtitle[]> {
   const result = await withKeys<FallbackSubtitle[]>("wyzie", cfg.keys, async key => {
     const u = new URL(WYZIE_BASE);
-    u.searchParams.set("id", id);
+    if (identity === "anilist") {
+      u.searchParams.set("anilist", String(req.aniListId));
+      if (req.type === "tv") {
+        const animeEpisode = req.aniListEpisode || req.absoluteEpisode || episode;
+        if (animeEpisode > 0) u.searchParams.set("episode", String(animeEpisode));
+      }
+    } else {
+      const id = req.imdbId || (req.tmdbId ? String(req.tmdbId) : "");
+      if (!id) return { ok: true, value: [] };
+      u.searchParams.set("id", id);
+      if (req.type === "tv") {
+        u.searchParams.set("season", String(season));
+        u.searchParams.set("episode", String(episode));
+      }
+    }
     u.searchParams.set("language", cfg.languages.join(","));
     u.searchParams.set("format", "srt,ass,vtt");
-    if (req.type === "tv") {
-      u.searchParams.set("season", String(req.season));
-      u.searchParams.set("episode", String(req.episode));
-    }
     u.searchParams.set("key", key);
     const r = await fetch(u, { signal: AbortSignal.timeout(10000), headers: { Accept: "application/json" } });
+    // Wyzie uses 404 for an unmapped anime id or an empty subtitle result. That is not a bad key.
+    if (r.status === 404) {
+      await r.body?.cancel();
+      return { ok: true, value: [] };
+    }
     if (r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429) {
       await r.body?.cancel();
       return { ok: false, rotate: true };
@@ -167,12 +193,33 @@ export async function searchWyzie(cfg: ApiSourceConfig, req: FallbackRequest): P
         provider: "wyzie", language: lang, url,
         format: String(s?.format ?? "srt").toLowerCase(),
         release: String(s?.release ?? s?.media ?? "").slice(0, 120),
-        archive: false, episode: req.episode,
+        archive: false, episode,
       });
     }
     return { ok: true, value: capPerLanguage(items, cfg.languages) };
   });
   return result ?? [];
+}
+
+export async function searchWyzie(cfg: ApiSourceConfig, req: FallbackRequest): Promise<FallbackSubtitle[]> {
+  if (!cfg.enabled || !cfg.keys.length || !cfg.languages.length) return [];
+
+  // Wyzie supports AniList ids directly. For sequels, the selected season's AniList id and
+  // its local episode number are more accurate than the root series' TMDB SxxExx numbering.
+  if (req.aniListId > 0) {
+    const byAniList = await searchWyzieIdentity(cfg, req, "anilist", req.season, req.aniListEpisode || req.episode);
+    if (byAniList.length) return byAniList;
+  }
+
+  // Keep normal IMDb/TMDB lookup as a fallback for mapped catalogues and non-AniList anime.
+  const byCatalog = await searchWyzieIdentity(cfg, req, "catalog", req.season, req.episode);
+  if (byCatalog.length || !req.isAnime || req.type !== "tv") return byCatalog;
+
+  // Some subtitle records number a long-running anime from episode 1 across every season.
+  if (req.absoluteEpisode > 0 && (req.season !== 1 || req.absoluteEpisode !== req.episode)) {
+    return searchWyzieIdentity(cfg, req, "catalog", 1, req.absoluteEpisode);
+  }
+  return byCatalog;
 }
 
 // ------------------------------------------------------------------ SubDL
@@ -198,8 +245,12 @@ const absUrl = (path: string) => {
   return path.startsWith("/") ? SUBDL_DL + path : `${SUBDL_DL}/${path}`;
 };
 
-export async function searchSubdl(cfg: ApiSourceConfig, req: FallbackRequest): Promise<FallbackSubtitle[]> {
-  if (!cfg.enabled || !cfg.keys.length || !cfg.languages.length) return [];
+async function searchSubdlEpisode(
+  cfg: ApiSourceConfig,
+  req: FallbackRequest,
+  season: number,
+  episode: number,
+): Promise<FallbackSubtitle[]> {
   const result = await withKeys<FallbackSubtitle[]>("subdl", cfg.keys, async key => {
     const u = new URL(SUBDL_BASE);
     u.searchParams.set("api_key", key);
@@ -211,8 +262,8 @@ export async function searchSubdl(cfg: ApiSourceConfig, req: FallbackRequest): P
     }
     u.searchParams.set("type", req.type);
     if (req.type === "tv") {
-      u.searchParams.set("season_number", String(req.season));
-      u.searchParams.set("episode_number", String(req.episode));
+      u.searchParams.set("season_number", String(season));
+      u.searchParams.set("episode_number", String(episode));
     }
     u.searchParams.set("languages", cfg.languages.map(l => l.toUpperCase()).join(","));
     u.searchParams.set("subs_per_page", "10");
@@ -240,9 +291,9 @@ export async function searchSubdl(cfg: ApiSourceConfig, req: FallbackRequest): P
         const ep = Number(s?.episode);
         const fullSeason = s?.full_season === true;
         // A single-episode subtitle for another episode is never the right file.
-        if (!fullSeason && Number.isFinite(ep) && ep > 0 && ep !== req.episode) continue;
+        if (!fullSeason && Number.isFinite(ep) && ep > 0 && ep !== episode) continue;
         const files = Array.isArray(s?.unpack_files) ? s.unpack_files : [];
-        const match = files.find((f: any) => Number(f?.episode) === req.episode && (!f?.season || Number(f.season) === req.season));
+        const match = files.find((f: any) => Number(f?.episode) === episode && (!f?.season || Number(f.season) === season));
         if (match?.url) {
           url = absUrl(String(match.url));
           archive = /\.(zip|rar)(\?|$)/i.test(url);
@@ -252,12 +303,23 @@ export async function searchSubdl(cfg: ApiSourceConfig, req: FallbackRequest): P
       items.push({
         provider: "subdl", language: lang, url,
         format: "srt", release: String(s?.release_name ?? s?.name ?? "").slice(0, 120),
-        archive, episode: req.episode,
+        archive, episode,
       });
     }
     return { ok: true, value: capPerLanguage(items, cfg.languages) };
   });
   return result ?? [];
+}
+
+export async function searchSubdl(cfg: ApiSourceConfig, req: FallbackRequest): Promise<FallbackSubtitle[]> {
+  if (!cfg.enabled || !cfg.keys.length || !cfg.languages.length) return [];
+
+  const standard = await searchSubdlEpisode(cfg, req, req.season, req.episode);
+  if (standard.length || req.type !== "tv" || !req.isAnime || req.absoluteEpisode <= 0) return standard;
+
+  // When catalogues store a long-running anime as one continuous sequence, retry as S01E<absolute>.
+  if (req.season === 1 && req.absoluteEpisode === req.episode) return standard;
+  return searchSubdlEpisode(cfg, req, 1, req.absoluteEpisode);
 }
 
 export async function resolveFallback(rawConfig: any, req: FallbackRequest): Promise<FallbackSubtitle[]> {
