@@ -4,6 +4,7 @@ import WebKit
 
 struct RootView: View {
     @EnvironmentObject private var viewModel: AppViewModel
+    @StateObject private var mediaCatalog = MediaCatalogViewModel()
     @State private var navigationPath: [Route] = []
     @State private var playerChannel: Channel?
     @State private var showingSearch = false
@@ -48,7 +49,8 @@ struct RootView: View {
                         })
                     }
                     .fullScreenCover(item: $playerChannel) { channel in
-                        if channel.usesWebView {
+                        let externalURL = channel.playbackURL ?? channel.externalUrl ?? ""
+                        if channel.usesWebView && !OkRuStreamResolverIOS.isLiveURL(externalURL) {
                             WebPlayerView(channel: channel)
                         } else {
                             NativePlayerView(channel: channel)
@@ -69,6 +71,7 @@ struct RootView: View {
             }
         }
         .task { await viewModel.bootstrap() }
+        .environmentObject(mediaCatalog)
     }
 
     private func handleChannelTap(_ channel: Channel) {
@@ -186,6 +189,37 @@ struct PinPromptView: View {
     }
 }
 
+private enum HomeSection: String, CaseIterable, Hashable {
+    case live, movies, series, anime
+
+    var title: String {
+        switch self {
+        case .live: return "البث المباشر"
+        case .movies: return "الأفلام"
+        case .series: return "المسلسلات"
+        case .anime: return "الأنمي"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .live: return "dot.radiowaves.left.and.right"
+        case .movies: return "film"
+        case .series: return "tv"
+        case .anime: return "sparkles.tv"
+        }
+    }
+
+    var mediaKind: MediaKind? {
+        switch self {
+        case .live: return nil
+        case .movies: return .movie
+        case .series: return .series
+        case .anime: return .anime
+        }
+    }
+}
+
 struct MainHomeView: View {
     let categories: [CategorySection]
     let selectedCategoryID: String?
@@ -197,13 +231,52 @@ struct MainHomeView: View {
     let onOpenSettings: () -> Void
 
     @Environment(\.horizontalSizeClass) private var hSize
+    @EnvironmentObject private var mediaCatalog: MediaCatalogViewModel
+    @State private var selectedSection: HomeSection = .live
 
     var body: some View {
-        if hSize == .regular {
-            iPadLayout
-        } else {
-            phoneLayout
+        VStack(spacing: 0) {
+            homeSectionPicker
+            Group {
+                switch selectedSection {
+                case .live:
+                    if hSize == .regular { iPadLayout } else { phoneLayout }
+                case .movies:
+                    MediaCatalogScreen(kind: .movie)
+                case .series:
+                    MediaCatalogScreen(kind: .series)
+                case .anime:
+                    MediaCatalogScreen(kind: .anime)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(AppTheme.background.ignoresSafeArea())
+    }
+
+    private var homeSectionPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(HomeSection.allCases, id: \.self) { section in
+                    let selected = selectedSection == section
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { selectedSection = section }
+                    } label: {
+                        Label(section.title, systemImage: section.icon)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(selected ? .black : .white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(selected ? AppTheme.gold : AppTheme.card)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+        .background(AppTheme.surface)
     }
 
     // ── iPad / Landscape layout (مطابق للأندرويد Landscape) ──────────
@@ -582,7 +655,8 @@ struct GateView: View {
         }
         .background(AppTheme.background.ignoresSafeArea())
         .fullScreenCover(item: $previewChannel) { channel in
-            if channel.usesWebView {
+            let externalURL = channel.playbackURL ?? channel.externalUrl ?? ""
+            if channel.usesWebView && !OkRuStreamResolverIOS.isLiveURL(externalURL) {
                 WebPlayerView(channel: channel)
             } else {
                 NativePlayerView(channel: channel)

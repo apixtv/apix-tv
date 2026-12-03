@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import CoreFoundation
 import Combine
 import UIKit
 
@@ -59,7 +60,25 @@ struct PlayerSubtitleTrack: Identifiable, Equatable {
     let name: String
     let url: String
     let languageCode: String
+    let headers: [String: String]
+    let mimeType: String
+
+    init(name: String, url: String, languageCode: String, headers: [String: String] = [:],
+         mimeType: String = "application/x-subrip") {
+        self.name = name
+        self.url = url
+        self.languageCode = languageCode
+        self.headers = headers
+        self.mimeType = mimeType
+    }
+
     var isAllowed: Bool { ["ar", "en"].contains(languageCode.lowercased()) }
+}
+
+private struct SubtitleCue {
+    let start: Double
+    let end: Double
+    let text: String
 }
 
 enum PlayerIconType { case play, pause, forward, rewind, back, resize, settings, server, pip }
@@ -112,12 +131,16 @@ final class NativePlayerCoordinator: ObservableObject {
     @Published var currentQualityIndex = 0
     @Published var subtitleTracks: [PlayerSubtitleTrack] = []
     @Published var currentSubtitleIndex = 0
+    @Published var activeSubtitleText = ""
     @Published var audioSources: [PlayerAudioSource] = []
     @Published var currentAudioIndex = 0
     @Published var displayMode: PlayerDisplayMode = .fit
 
     private var timeObserver: Any?
     private var cancellables = Set<AnyCancellable>()
+    private var subtitleCues: [SubtitleCue] = []
+    private var subtitleLoadTask: Task<Void, Never>?
+    private var subtitleSelectionID = UUID()
 
     static let defaultQualities: [PlayerQuality] = [
         PlayerQuality(label: "تلقائي", bitrate: 0, fps: nil, requiredMbps: 0),
@@ -148,7 +171,11 @@ final class NativePlayerCoordinator: ObservableObject {
         if !backup.isEmpty {
             list.append(PlayerServer(name: "السيرفر الاحتياطي", url: backup, headers: head, clearKey: clear, qualities: NativePlayerCoordinator.defaultQualities, healthScore: 60))
         }
-        setup(title: channel.name, url: primary, headers: head, clearKey: clear, backupUrl: backup.isEmpty ? nil : backup, servers: list, qualities: NativePlayerCoordinator.defaultQualities, subtitles: [], audioSources: [])
+        let subtitleTracks = channel.subtitleURL.map {
+            [PlayerSubtitleTrack(name: "ترجمة", url: $0.absoluteString, languageCode: "ar",
+                                 headers: head, mimeType: $0.pathExtension.lowercased() == "vtt" ? "text/vtt" : "application/x-subrip")]
+        } ?? []
+        setup(title: channel.name, url: primary, headers: head, clearKey: clear, backupUrl: backup.isEmpty ? nil : backup, servers: list, qualities: NativePlayerCoordinator.defaultQualities, subtitles: subtitleTracks, audioSources: [])
     }
 
     func setup(title: String, url: String, headers: [String: String] = [:], clearKey: String? = nil, backupUrl: String? = nil, servers: [PlayerServer] = [], qualities: [PlayerQuality] = [], subtitles: [PlayerSubtitleTrack] = [], audioSources: [PlayerAudioSource] = []) {
@@ -186,6 +213,7 @@ final class NativePlayerCoordinator: ObservableObject {
         currentQualityIndex = 0
         currentSubtitleIndex = 0
         currentAudioIndex = 0
+        setSubtitle(index: subtitleTracks.isEmpty ? -1 : 0)
     }
 
     func loadServer(index: Int) {
@@ -197,7 +225,149 @@ final class NativePlayerCoordinator: ObservableObject {
     }
 
     func setQuality(index: Int) { guard qualities.indices.contains(index) else { return }; currentQualityIndex = index; player.currentItem?.preferredPeakBitRate = qualities[index].bitrate }
-    func setSubtitle(index: Int) { guard subtitleTracks.indices.contains(index) else { return }; currentSubtitleIndex = index }
+    func setSubtitle(index: Int) {
+        subtitleLoadTask?.cancel()
+        subtitleLoadTask = nil
+        subtitleSelectionID = UUID()
+        subtitleCues = []
+        activeSubtitleText = ""
+        guard subtitleTracks.indices.contains(index) else {
+            currentSubtitleIndex = -1
+            return
+        }
+        currentSubtitleIndex = index
+        let selectionID = subtitleSelectionID
+        let track = subtitleTracks[index]
+        subtitleLoadTask = Task { [weak self] in
+            await self?.loadSubtitle(track, selectionID: selectionID)
+        }
+    }
+
+    func showError(_ message: String) {
+        errorMessage = message
+        isBuffering = false
+    }
+
+    private func loadSubtitle(_ track: PlayerSubtitleTrack, selectionID: UUID) async {
+        guard let url = URL(string: track.url) else { return }
+        do {
+            let data: Data
+            if url.isFileURL {
+                data = try Data(contentsOf: url)
+            } else {
+                var request = URLRequest(url: url, timeoutInterval: 20)
+                for (key, value) in track.headers { request.setValue(value, forHTTPHeaderField: key) }
+                request.setValue("*/*", forHTTPHeaderField: "Accept")
+                let (body, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse, 200..<300 ~= http.statusCode else {
+                    throw URLError(.badServerResponse)
+                }
+                data = body
+            }
+            guard !Task.isCancelled, selectionID == subtitleSelectionID else { return }
+            let windows1256 = CFStringConvertEncodingToNSStringEncoding(
+                CFStringConvertIANACharSetNameToEncoding("windows-1256" as CFString)
+            )
+            let source = String(data: data, encoding: .utf8)
+                ?? String(data: data, encoding: .utf16)
+                ?? String(data: data, encoding: String.Encoding(rawValue: windows1256))
+                ?? String(data: data, encoding: .isoLatin1)
+                ?? ""
+            subtitleCues = Self.parseSubtitleCues(source)
+            updateSubtitle(at: currentTime)
+        } catch {
+            guard selectionID == subtitleSelectionID else { return }
+            subtitleCues = []
+            activeSubtitleText = ""
+            print("APiX subtitle load failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func updateSubtitle(at time: Double) {
+        guard time.isFinite else { activeSubtitleText = ""; return }
+        activeSubtitleText = subtitleCues.first(where: { time >= $0.start && time <= $0.end })?.text ?? ""
+    }
+
+    private static func parseSubtitleCues(_ source: String) -> [SubtitleCue] {
+        let normalized = source
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .replacingOccurrences(of: "\u{feff}", with: "")
+        if normalized.localizedCaseInsensitiveContains("[Events]") {
+            return parseASSCues(normalized)
+        }
+
+        let blocks = normalized.components(separatedBy: "\n\n")
+        var cues: [SubtitleCue] = []
+        for block in blocks {
+            let lines = block.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            guard let timeIndex = lines.firstIndex(where: { $0.contains("-->") }) else { continue }
+            let timing = lines[timeIndex].components(separatedBy: "-->")
+            guard timing.count == 2,
+                  let start = parseSubtitleTime(timing[0]),
+                  let end = parseSubtitleTime(timing[1]),
+                  end > start else { continue }
+            let text = lines.dropFirst(timeIndex + 1).joined(separator: "\n")
+                .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&lt;", with: "<")
+                .replacingOccurrences(of: "&gt;", with: ">")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { cues.append(SubtitleCue(start: start, end: end, text: text)) }
+        }
+        return cues.sorted { $0.start < $1.start }
+    }
+
+    private static func parseASSCues(_ source: String) -> [SubtitleCue] {
+        let lines = source.components(separatedBy: "\n")
+        var format = ["Layer", "Start", "End", "Style", "Name", "MarginL", "MarginR", "MarginV", "Effect", "Text"]
+        var cues: [SubtitleCue] = []
+        var inEvents = false
+        for rawLine in lines {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("[") {
+                inEvents = line.caseInsensitiveCompare("[Events]") == .orderedSame
+                continue
+            }
+            guard inEvents else { continue }
+            if line.lowercased().hasPrefix("format:") {
+                format = line.dropFirst("format:".count).split(separator: ",").map {
+                    $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                continue
+            }
+            guard line.lowercased().hasPrefix("dialogue:") else { continue }
+            let payload = String(line.dropFirst("dialogue:".count))
+            let values = payload.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+            guard let startIndex = format.firstIndex(where: { $0.caseInsensitiveCompare("Start") == .orderedSame }),
+                  let endIndex = format.firstIndex(where: { $0.caseInsensitiveCompare("End") == .orderedSame }),
+                  let textIndex = format.firstIndex(where: { $0.caseInsensitiveCompare("Text") == .orderedSame }),
+                  values.count > max(startIndex, max(endIndex, textIndex)),
+                  let start = parseSubtitleTime(values[startIndex]),
+                  let end = parseSubtitleTime(values[endIndex]),
+                  end > start else { continue }
+            var text = values.dropFirst(textIndex).joined(separator: ",")
+            text = text.replacingOccurrences(of: "\\N", with: "\n")
+                .replacingOccurrences(of: "\\n", with: "\n")
+                .replacingOccurrences(of: "\\h", with: " ")
+                .replacingOccurrences(of: "\\{[^}]*\\}", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { cues.append(SubtitleCue(start: start, end: end, text: text)) }
+        }
+        return cues.sorted { $0.start < $1.start }
+    }
+
+    private static func parseSubtitleTime(_ raw: String) -> Double? {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .components(separatedBy: CharacterSet(charactersIn: " \t")).first ?? raw
+        let parts = value.replacingOccurrences(of: ",", with: ".").split(separator: ":")
+        guard parts.count == 2 || parts.count == 3 else { return nil }
+        let hours = parts.count == 3 ? (Double(String(parts[0])) ?? 0) : 0
+        let minutes = Double(String(parts[parts.count - 2])) ?? 0
+        let seconds = Double(String(parts.last ?? "0")) ?? 0
+        return hours * 3600 + minutes * 60 + seconds
+    }
     func setAudio(index: Int) { guard audioSources.indices.contains(index) else { return }; currentAudioIndex = index }
     func cycleDisplayMode() { displayMode.cycle() }
 
@@ -244,7 +414,10 @@ final class NativePlayerCoordinator: ObservableObject {
         }.store(in: &cancellables)
 
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
-            Task { @MainActor in self?.currentTime = time.seconds }
+            Task { @MainActor in
+                self?.currentTime = time.seconds
+                self?.updateSubtitle(at: time.seconds)
+            }
         }
     }
 
@@ -258,7 +431,11 @@ final class NativePlayerCoordinator: ObservableObject {
         player.pause()
         player.replaceCurrentItem(with: nil)
     }
-    func cleanupAll() { cleanupPlaybackOnly() }
+    func cleanupAll() {
+        subtitleLoadTask?.cancel()
+        subtitleLoadTask = nil
+        cleanupPlaybackOnly()
+    }
     deinit { if let o = timeObserver { player.removeTimeObserver(o) } }
 }
 
@@ -273,6 +450,8 @@ struct PlayerVideoLayer: UIViewRepresentable {
 
 struct NativePlayerView: View {
     let channel: Channel
+    var preloadedServers: [PlayerServer] = []
+    var preloadedSubtitles: [PlayerSubtitleTrack] = []
     @Environment(\.dismiss) private var dismiss
     @StateObject private var viewModel = NativePlayerCoordinator()
     @State private var showControls = true
@@ -299,6 +478,24 @@ struct NativePlayerView: View {
             if isResolving {
                 Color.black.opacity(0.6).ignoresSafeArea().zIndex(1)
                 ProgressView().tint(colorRed).scaleEffect(1.6).zIndex(2)
+            }
+            if !viewModel.activeSubtitleText.isEmpty && viewModel.errorMessage == nil {
+                VStack {
+                    Spacer()
+                    Text(viewModel.activeSubtitleText)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 7)
+                        .background(Color.black.opacity(0.68))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .padding(.horizontal, 28)
+                        .padding(.bottom, showControls ? 112 : 34)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+                .zIndex(1.5)
             }
             if let error = viewModel.errorMessage {
                 Color.black.opacity(0.9).ignoresSafeArea().zIndex(1)
@@ -346,6 +543,10 @@ struct NativePlayerView: View {
             }
             if showSubtitleDialog {
                 APiXDialog(title: "الترجمات", isPresented: $showSubtitleDialog) {
+                    APiXDialogRow(title: "إيقاف الترجمة", isSelected: viewModel.currentSubtitleIndex < 0) {
+                        viewModel.setSubtitle(index: -1)
+                        showSubtitleDialog = false
+                    }
                     if viewModel.subtitleTracks.isEmpty {
                         APiXDialogRow(title: "لا توجد ترجمات", isSelected: false) { showSubtitleDialog = false }
                     } else {
@@ -438,7 +639,39 @@ struct NativePlayerView: View {
     }
 
     private func resolveAndPlay() async {
-        let urlString = channel.playbackURL ?? ""
+        if !preloadedServers.isEmpty {
+            viewModel.setup(
+                title: channel.name,
+                url: preloadedServers[0].url,
+                headers: preloadedServers[0].headers,
+                clearKey: preloadedServers[0].clearKey,
+                servers: preloadedServers,
+                subtitles: preloadedSubtitles
+            )
+            return
+        }
+
+        let urlString = channel.playbackURL ?? channel.externalUrl ?? ""
+        if OkRuStreamResolverIOS.isLiveURL(urlString) {
+            isResolving = true
+            if let resolved = await OkRuStreamResolverIOS.resolve(urlString) {
+                let videoID = OkRuStreamResolverIOS.videoID(from: urlString) ?? ""
+                viewModel.setup(
+                    title: channel.name,
+                    url: resolved,
+                    headers: [
+                        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+                        "Referer": "https://ok.ru/video/\(videoID)",
+                        "Origin": "https://ok.ru"
+                    ]
+                )
+            } else {
+                viewModel.showError("تعذر استخراج بث OK.ru. جرّب إعادة فتح القناة.")
+            }
+            isResolving = false
+            return
+        }
+
         if ApixStreamResolverIOS.isApixStream(urlString) {
             isResolving = true
             if let config = await ApixStreamResolverIOS.resolve(urlString) {
@@ -447,7 +680,10 @@ struct NativePlayerView: View {
                     url: config.url,
                     headers: config.headers,
                     clearKey: config.clearKey,
-                    backupUrl: config.backupUrl
+                    backupUrl: config.backupUrl,
+                    subtitles: config.subtitleUrl.map {
+                        [PlayerSubtitleTrack(name: "ترجمة", url: $0, languageCode: "ar", headers: config.headers)]
+                    } ?? []
                 )
             } else {
                 viewModel.setup(channel: channel)
