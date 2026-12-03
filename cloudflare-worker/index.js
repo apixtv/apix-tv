@@ -11,7 +11,7 @@
  *   (keep it as a Cloudflare secret; never put it in the Android app or public panel JSON).
  */
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const MAX_UPSTREAM_BYTES = 4 * 1024 * 1024;
 const DEFAULT_LANGUAGES = ["ar", "en"];
 const MAX_PER_LANGUAGE = 40;
@@ -42,8 +42,12 @@ export default {
     // The Android client may have only a TMDB id (AniList-only anime frequently has no IMDb id).
     // Keep the public query name for compatibility, but accept either a real IMDb id or numeric TMDB id.
     const imdbId = (url.searchParams.get("imdbId") || url.searchParams.get("id") || url.searchParams.get("tmdbId") || "").trim().toLowerCase();
-    if (!/^tt\d{5,12}$/.test(imdbId) && !/^\d{1,10}$/.test(imdbId)) {
-      return json({ ok: false, error: "invalid_content_id", message: "imdbId must be an IMDb id or numeric TMDB id" }, 400);
+    const aniListId = clampInt(url.searchParams.get("aniListId"), 0, 100000000, 0);
+    const aniListEpisode = clampInt(url.searchParams.get("aniListEpisode"), 0, 100000, 0);
+    const hasCatalogId = /^tt\d{5,12}$/.test(imdbId) || /^\d{1,10}$/.test(imdbId);
+    const hasAniListIdentity = aniListId > 0 && aniListEpisode > 0;
+    if (!hasCatalogId && !hasAniListIdentity) {
+      return json({ ok: false, error: "invalid_content_id", message: "A valid IMDb/TMDB id or AniList ID + episode is required" }, 400);
     }
 
     let type = (url.searchParams.get("type") || "movie").trim().toLowerCase();
@@ -53,8 +57,11 @@ export default {
     const season = Number(url.searchParams.get("season") || 0);
     const episode = Number(url.searchParams.get("episode") || 0);
     const absoluteEpisode = Number(url.searchParams.get("absoluteEpisode") || 0);
-    if (type === "series" && (!Number.isInteger(season) || season < 1 || !Number.isInteger(episode) || episode < 1)) {
-      return json({ ok: false, error: "invalid_episode", message: "Series requests require positive season and episode" }, 400);
+    if (type === "series" && (!Number.isInteger(season) || season < 1 || !Number.isInteger(episode) || episode < 1) && !hasAniListIdentity) {
+      return json({ ok: false, error: "invalid_episode", message: "Series requests require positive season and episode, or AniList ID + episode" }, 400);
+    }
+    if (type !== "series" && hasAniListIdentity) {
+      return json({ ok: false, error: "invalid_anilist_identity", message: "AniList identity is supported for series only" }, 400);
     }
     if (type === "series" && absoluteEpisode !== 0 && (!Number.isInteger(absoluteEpisode) || absoluteEpisode < 1 || absoluteEpisode > 100000)) {
       return json({ ok: false, error: "invalid_absolute_episode" }, 400);
@@ -66,7 +73,12 @@ export default {
     if (!languages.length) return json({ ok: false, error: "invalid_languages" }, 400);
     const maxPerLanguage = clampInt(url.searchParams.get("maxPerLanguage"), 1, MAX_PER_LANGUAGE, 20);
 
-    const requestInfo = { imdbId, type, season: type === "series" ? season : null, episode: type === "series" ? episode : null, languages, maxPerLanguage };
+    const requestInfo = {
+      imdbId, aniListId: type === "series" ? aniListId : 0,
+      aniListEpisode: type === "series" ? aniListEpisode : 0,
+      type, season: type === "series" ? season : null,
+      episode: type === "series" ? episode : null, languages, maxPerLanguage,
+    };
 
     // Anime catalogues disagree on numbering. Query the selected S/E first, then (when
     // different) S01E<absoluteEpisode>. The outward response schema stays unchanged.
@@ -77,12 +89,19 @@ export default {
 
     // Providers are independent. One failure must not hide successful results from another.
     const jobs = [];
+    if (type === "series" && hasAniListIdentity && env.WYZIE_API_KEY) {
+      jobs.push({ id: "wyzie-anilist", run: () => fetchWyzieAniList(requestInfo, env.WYZIE_API_KEY) });
+    }
     for (let i = 0; i < lookupVariants.length; i++) {
       const lookup = lookupVariants[i];
       const suffix = i === 0 ? "" : "-absolute-s01e" + lookup.episode;
-      jobs.push({ id: "opensubtitles-v3" + suffix, run: () => fetchOpenSubtitlesV3(lookup) });
-      jobs.push({ id: "vidy" + suffix, run: () => fetchVidy(lookup) });
-      if (env.SUBDL_STREMIO_MANIFEST_URL) {
+      if (/^tt\d{5,12}$/.test(lookup.imdbId)) {
+        jobs.push({ id: "opensubtitles-v3" + suffix, run: () => fetchOpenSubtitlesV3(lookup) });
+      }
+      if (/^(tt\d{5,12}|\d{1,10})$/.test(lookup.imdbId)) {
+        jobs.push({ id: "vidy" + suffix, run: () => fetchVidy(lookup) });
+      }
+      if (env.SUBDL_STREMIO_MANIFEST_URL && /^tt\d{5,12}$/.test(lookup.imdbId)) {
         jobs.push({ id: "subdl-stremio" + suffix, run: () => fetchSubdlAddon(lookup, env.SUBDL_STREMIO_MANIFEST_URL) });
       }
     }
@@ -163,7 +182,23 @@ async function fetchSubdlAddon(req, configuredManifestUrl) {
   return normalizeRows(data, "subdl-stremio", req.languages);
 }
 
+async function fetchWyzieAniList(req, apiKey) {
+  if (!req.aniListId || !req.aniListEpisode || !apiKey) return [];
+  const endpoint = new URL("https://sub.wyzie.io/search");
+  endpoint.searchParams.set("anilist", String(req.aniListId));
+  endpoint.searchParams.set("episode", String(req.aniListEpisode));
+  endpoint.searchParams.set("language", req.languages.join(","));
+  endpoint.searchParams.set("format", "srt,ass,vtt");
+  endpoint.searchParams.set("source", "all");
+  endpoint.searchParams.set("key", apiKey);
+  const data = await fetchJson(endpoint.toString(), {
+    headers: { "Accept": "application/json", "User-Agent": "APiX-SubtitleWorker/1.0" },
+  });
+  return normalizeRows(data, "wyzie", req.languages);
+}
+
 async function fetchVidy(req) {
+  if (!/^(tt\d{5,12}|\d{1,10})$/.test(req.imdbId)) return [];
   const endpoint = new URL("https://subtitles.vidy.st/search");
   endpoint.searchParams.set("id", req.imdbId);
   if (req.type === "series") {

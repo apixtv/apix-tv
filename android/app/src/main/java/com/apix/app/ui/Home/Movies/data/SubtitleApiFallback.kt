@@ -53,6 +53,9 @@ object SubtitleApiFallback {
         val aniListEpisode: Int? = null,
         /** Cross-season absolute numbering used by anime subtitle catalogues. */
         val absoluteEpisode: Int? = null,
+        /** IMDb episode mapping produced from the episode's absolute position in Cinemeta. */
+        val imdbSeason: Int? = null,
+        val imdbEpisode: Int? = null,
     )
 
     data class Remote(
@@ -103,6 +106,10 @@ object SubtitleApiFallback {
                 put("episode", req.episode)
                 req.aniListEpisode?.takeIf { it > 0 }?.let { put("aniListEpisode", it) }
                 req.absoluteEpisode?.takeIf { it > 0 }?.let { put("absoluteEpisode", it) }
+                if (req.isAnime) {
+                    req.imdbSeason?.takeIf { it > 0 }?.let { put("imdbSeason", it) }
+                    req.imdbEpisode?.takeIf { it > 0 }?.let { put("imdbEpisode", it) }
+                }
             }
         }
     }

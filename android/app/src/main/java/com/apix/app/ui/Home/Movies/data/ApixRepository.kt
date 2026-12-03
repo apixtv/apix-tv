@@ -975,50 +975,119 @@ class ApixRepository(private val context: Context) {
             // AniList-only items (no TIMPD id) used to get no internal subtitles at all; their
             // TMDB id is now looked up by title, in the background, for subtitles only.
             val animeEmbedsDone = kotlinx.coroutines.CompletableDeferred<Unit>()
-            if (targetAniListId > 0) launch(Dispatchers.IO) {
-                val subTmdb = tmdbId.takeIf { it > 0 }
-                    ?: runCatching { findAnimeTmdbId(item, engTitle, isMovie) }.getOrDefault(0)
-                // Internal engines and the anime embeds run side by side; the API fallback starts
-                // as soon as both finished without Arabic (or after 15 s), not after 15 s + 12 s.
-                val internalDone = kotlinx.coroutines.CompletableDeferred<Unit>()
-                launch(Dispatchers.IO) { try {
-                if (subTmdb > 0) {
-                    val subs = runCatching {
+            if (isMovie) {
+                // Anime movies retain the exact pre-existing subtitle lookup path.
+                if (targetAniListId > 0) launch(Dispatchers.IO) {
+                    val subTmdb = tmdbId.takeIf { it > 0 }
+                        ?: runCatching { findAnimeTmdbId(item, engTitle, true) }.getOrDefault(0)
+                    val internalDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    launch(Dispatchers.IO) { try {
+                        if (subTmdb > 0) {
+                            val subs = runCatching {
+                                withTimeoutOrNull(15_000L) {
+                                    resolveSubtitles(item.copy(tmdbId = subTmdb), null, null)
+                                }.orEmpty()
+                            }.getOrDefault(emptyList())
+                            subs.forEach(onSub)
+                        }
+                    } finally { internalDone.complete(Unit) } }
+                    withTimeoutOrNull(15_000L) {
+                        while (!arabicDelivered.get() &&
+                            !(internalDone.isCompleted && animeEmbedsDone.isCompleted)) delay(300L)
+                    }
+                    runSubtitleApiFallback(
+                        arabicDelivered = arabicDelivered,
+                        tmdbId = subTmdb,
+                        imdbId = item.imdbId,
+                        isMovie = true,
+                        season = null,
+                        episode = null,
+                        title = engTitle.ifBlank { item.originalTitle.ifBlank { item.title } },
+                        year = tmdbYear,
+                        isAnime = false,
+                        onSub = onSub,
+                    )
+                }
+            } else {
+                // Anime series alone use staged TMDB -> IMDb -> AniList lookup. The playback
+                // resolver below is intentionally untouched and still runs independently.
+                launch(Dispatchers.IO) {
+                    val subTmdb = tmdbId.takeIf { it > 0 }
+                        ?: runCatching { findAnimeTmdbId(item, engTitle, false) }.getOrDefault(0)
+                    var subtitleImdb = item.imdbId.takeIf { SubtitleLookupRules.isImdb(it) }.orEmpty()
+                    if (subtitleImdb.isBlank() && subTmdb > 0) {
+                        val ext = tmdbCall("", "/3/tv/$subTmdb/external_ids")
+                        val candidate = ext?.optString("imdb_id").orEmpty()
+                        if (SubtitleLookupRules.isImdb(candidate)) subtitleImdb = candidate
+                    }
+
+                    val rawSubs = (gateway.refreshConfigIfStale().subtitleEngines
+                        as com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig?)
+                        ?: com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig()
+                    val rawWorker = (rawSubs.worker
+                        as com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig?)
+                        ?: com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig()
+                    val subtitleSettings = com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig(
+                        internalEngine = (rawSubs.internalEngine
+                            as com.apix.app.ui.Home.Movies.engine.SubtitleInternalConfig?)
+                            ?: com.apix.app.ui.Home.Movies.engine.SubtitleInternalConfig(),
+                        worker = com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig(
+                            enabled = rawWorker.enabled,
+                            urls = (rawWorker.urls as List<String>?).orEmpty(),
+                        ),
+                        requiredLanguages = (rawSubs.requiredLanguages as List<String>?)
+                            .orEmpty().ifEmpty { listOf("ar", "en") },
+                        maxPerLanguage = rawSubs.maxPerLanguage.takeIf { it > 0 } ?: 20,
+                    )
+
+                    val staged = runCatching {
+                        com.apix.app.ui.Home.Movies.data.SubtitleProviderEngine.resolveAnimeSeries(
+                            settings = subtitleSettings,
+                            tmdbId = subTmdb,
+                            imdbId = subtitleImdb,
+                            season = targetSeasonNum,
+                            episode = targetEp,
+                            absoluteEpisode = animeAbsolute,
+                            aniListId = targetAniListId,
+                            aniListEpisode = resolvedEp,
+                        )
+                    }.onFailure {
+                        Log.w(TAG, "Anime-series staged subtitle lookup failed: ${it.message}", it)
+                    }.getOrNull()
+
+                    staged?.summary?.subtitles.orEmpty().forEach(onSub)
+
+                    // Give subtitle tracks from the existing anime stream sources a chance
+                    // to arrive before paid APIs. This remains asynchronous and never blocks playback.
+                    if (targetAniListId > 0) {
                         withTimeoutOrNull(15_000L) {
-                            resolveSubtitles(
-                                item.copy(tmdbId = subTmdb),
-                                if (isMovie) null else targetSeasonNum,
-                                if (isMovie) null else targetEp,
-                                absoluteEpisode = if (isMovie) null else animeAbsolute,
-                                aniListId = if (isMovie) 0 else targetAniListId,
-                                aniListEpisode = if (isMovie) null else resolvedEp,
-                            )
-                        }.orEmpty()
-                    }.getOrDefault(emptyList())
-                    subs.forEach(onSub)
+                            while (!arabicDelivered.get() && !animeEmbedsDone.isCompleted) delay(300L)
+                        }
+                    } else {
+                        withTimeoutOrNull(8_000L) {
+                            while (!arabicDelivered.get()) delay(300L)
+                        }
+                    }
+                    runSubtitleApiFallback(
+                        arabicDelivered = arabicDelivered,
+                        tmdbId = subTmdb,
+                        imdbId = subtitleImdb,
+                        isMovie = false,
+                        season = targetSeasonNum,
+                        episode = targetEp,
+                        title = engTitle.ifBlank { item.originalTitle.ifBlank { item.title } },
+                        year = tmdbYear,
+                        isAnime = true,
+                        aniListId = targetAniListId,
+                        aniListEpisode = resolvedEp,
+                        absoluteEpisode = animeAbsolute,
+                        imdbSeason = staged?.imdbSeason,
+                        imdbEpisode = staged?.imdbEpisode,
+                        timeoutMs = 100_000L,
+                        readTimeoutMs = 85_000,
+                        onSub = onSub,
+                    )
                 }
-                } finally { internalDone.complete(Unit) } }
-                // The anime embeds deliver their own Arabic/English tracks; wait for them and the
-                // internal engines before deciding that no Arabic subtitle exists.
-                withTimeoutOrNull(15_000L) {
-                    while (!arabicDelivered.get() &&
-                        !(internalDone.isCompleted && animeEmbedsDone.isCompleted)) delay(300L)
-                }
-                runSubtitleApiFallback(
-                    arabicDelivered = arabicDelivered,
-                    tmdbId = subTmdb,
-                    imdbId = item.imdbId,
-                    isMovie = isMovie,
-                    season = if (isMovie) null else targetSeasonNum,
-                    episode = if (isMovie) null else targetEp,
-                    title = engTitle.ifBlank { item.originalTitle.ifBlank { item.title } },
-                    year = tmdbYear,
-                    isAnime = !isMovie,
-                    aniListId = targetAniListId,
-                    aniListEpisode = if (isMovie) null else resolvedEp,
-                    absoluteEpisode = if (isMovie) null else animeAbsolute,
-                    onSub = onSub,
-                )
             }
 
             if (targetAniListId > 0) {
@@ -1036,16 +1105,21 @@ class ApixRepository(private val context: Context) {
                     animeEmbedsDone.complete(Unit)
                 }
                 return@coroutineScope
+            } else {
+                // No AniList playback entry exists, so there is no embed subtitle source to await.
+                animeEmbedsDone.complete(Unit)
             }
         }
         val tmdb = item.tmdbId.takeIf { it > 0 }
             ?: if (item.isAniList()) 0 else item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
         val movieLike = item.kind == ApixKind.MOVIE || item.isAnimeMovie()
+        val animeSeries = isAnime && !movieLike
         val seenSubtitles = Collections.synchronizedSet(mutableSetOf<String>())
 
-        // 1. Resolve internal & worker subtitles first before launching video playback
+        // Anime-series subtitles were already handled by the staged identity path above.
+        // Keep the existing preload path for every other content type.
         onProgress("جلب الترجمات...")
-        val preloadedSubs = runCatching {
+        val preloadedSubs = if (animeSeries) emptyList() else runCatching {
             withTimeoutOrNull(4000L) {
                 resolveSubtitles(
                     item.copy(tmdbId = tmdb), season, episode,
@@ -1064,7 +1138,7 @@ class ApixRepository(private val context: Context) {
 
         // SubDL/Wyzie only when no Arabic came from the normal engines. VixSrc and CinemaOS
         // also carry subtitles, so give them a short window first. Never blocks the video.
-        if (!arabicDelivered.get()) launch(Dispatchers.IO) {
+        if (!animeSeries && !arabicDelivered.get()) launch(Dispatchers.IO) {
             withTimeoutOrNull(8_000L) {
                 while (!arabicDelivered.get()) delay(400L)
             }
@@ -1253,6 +1327,10 @@ class ApixRepository(private val context: Context) {
         aniListId: Int = 0,
         aniListEpisode: Int? = null,
         absoluteEpisode: Int? = null,
+        imdbSeason: Int? = null,
+        imdbEpisode: Int? = null,
+        timeoutMs: Long = 50_000L,
+        readTimeoutMs: Int = 40_000,
         onSub: (SubtitleData) -> Unit,
     ) {
         if (arabicDelivered.get()) {
@@ -1266,9 +1344,9 @@ class ApixRepository(private val context: Context) {
         }
         Log.i(TAG, "Calling subtitle APIs: anime=$isAnime, aniList=${aniListId > 0}, S${season ?: 0}E${episode ?: 0}, absolute=${absoluteEpisode ?: 0}")
         val subs = runCatching {
-            // The gateway may need ~20 s for anime (AniList + catalogue + absolute numbering),
-            // then each file is downloaded once; 25 s used to cut it off before any reply.
-            withTimeoutOrNull(50_000L) {
+            // Anime series may run several ordered identity stages; the caller selects a longer
+            // timeout only for that path. Each returned subtitle file is downloaded once.
+            withTimeoutOrNull(timeoutMs) {
                 SubtitleApiFallback.fetch(
                     context,
                     SubtitleApiFallback.Request(
@@ -1283,8 +1361,10 @@ class ApixRepository(private val context: Context) {
                         aniListId = aniListId,
                         aniListEpisode = aniListEpisode,
                         absoluteEpisode = absoluteEpisode,
+                        imdbSeason = imdbSeason,
+                        imdbEpisode = imdbEpisode,
                     ),
-                ) { body -> gateway.post(body, readTimeoutMs = 40_000) }
+                ) { body -> gateway.post(body, readTimeoutMs = readTimeoutMs) }
             }.orEmpty()
         }.onFailure { Log.w(TAG, "Subtitle API fallback failed: ${it.javaClass.simpleName}: ${it.message}") }
             .getOrDefault(emptyList())

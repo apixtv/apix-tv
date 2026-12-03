@@ -5,6 +5,7 @@ import com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import okhttp3.HttpUrl
@@ -70,8 +71,10 @@ object SubtitleProviderEngine {
         absoluteEpisode: Int? = null,
         aniListId: Int = 0,
         aniListEpisode: Int? = null,
+        /** Anime-series-only: continue to the next Worker when a response has no Arabic. */
+        continueWorkersUntilArabic: Boolean = false,
     ): List<SubtitleData> = resolveDetailed(
-        settings = settings,
+        settings = animeSettings,
         imdbId = imdbId,
         isMovie = isMovie,
         season = season,
@@ -79,6 +82,7 @@ object SubtitleProviderEngine {
         absoluteEpisode = absoluteEpisode,
         aniListId = aniListId,
         aniListEpisode = aniListEpisode,
+        continueWorkersUntilArabic = continueWorkersUntilArabic,
     ).subtitles
 
     suspend fun resolveDetailed(
@@ -94,6 +98,8 @@ object SubtitleProviderEngine {
         absoluteEpisode: Int? = null,
         aniListId: Int = 0,
         aniListEpisode: Int? = null,
+        /** Anime-series-only: partial Worker results do not stop Worker failover until Arabic arrives. */
+        continueWorkersUntilArabic: Boolean = false,
     ): ResolutionSummary = withContext(Dispatchers.IO) {
         val normalizedImdb = SubtitleLookupRules.contentId(imdbId)
             ?: if (aniListId > 0) "" else throw IllegalArgumentException("Invalid IMDb/TMDB/AniList id")
@@ -252,8 +258,13 @@ object SubtitleProviderEngine {
                             if (workerItems.isNotEmpty() || mappedItems.isNotEmpty()) {
                                 items.addAll(workerItems)
                                 items.addAll(mappedItems)
-                                Log.i(TAG, "$display returned ${workerItems.size} subtitles")
-                                break // Primary worker succeeded
+                                Log.i(TAG, "$display returned ${workerItems.size + mappedItems.size} subtitles")
+                                val arabicFound = items.any {
+                                    normalizeLanguage(it.languageCode.orEmpty()) == "ar"
+                                }
+                                if (!continueWorkersUntilArabic || arabicFound) {
+                                    break // Preserve legacy behavior outside anime series.
+                                }
                             }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -286,6 +297,130 @@ object SubtitleProviderEngine {
             attemptedWorkers = attemptedWorkers,
             complete = complete,
             missingLanguages = missing,
+        )
+    }
+
+    data class AnimeSeriesResolution(
+        val summary: ResolutionSummary,
+        val imdbSeason: Int?,
+        val imdbEpisode: Int?,
+    )
+
+    /**
+     * Anime-series-only staged lookup. It reuses the existing internal providers and Worker
+     * configuration while changing only the identity used by each lookup stage:
+     * TMDB -> IMDb (Cinemeta episode numbering) -> AniList (entry-local episode).
+     */
+    suspend fun resolveAnimeSeries(
+        settings: SubtitleEnginesConfig,
+        tmdbId: Int,
+        imdbId: String,
+        season: Int,
+        episode: Int,
+        absoluteEpisode: Int?,
+        aniListId: Int,
+        aniListEpisode: Int,
+    ): AnimeSeriesResolution = withContext(Dispatchers.IO) {
+        require(season > 0 && episode > 0) { "Anime season and episode must be positive" }
+
+        // Anime-series lookup always requests Arabic even if an older panel config omitted it.
+        val animeSettings = settings.copy(
+            requiredLanguages = (listOf("ar") + settings.requiredLanguages.orEmpty()
+                .mapNotNull(::normalizeLanguage)).distinct(),
+        )
+
+        val validImdb = SubtitleLookupRules.contentId(imdbId)
+            ?.takeIf { SubtitleLookupRules.isImdb(it) }
+            .orEmpty()
+        val mapped = if (validImdb.isNotBlank() && (absoluteEpisode ?: 0) > 0) {
+            runCatching { imdbEpisodeForAbsolute(validImdb, absoluteEpisode!!) }.getOrNull()
+        } else null
+        val imdbS = mapped?.first ?: season
+        val imdbE = mapped?.second ?: episode
+
+        val collected = LinkedHashMap<String, SubtitleData>()
+        val attemptedWorkers = mutableListOf<String>()
+
+        fun merge(result: ResolutionSummary) {
+            result.subtitles.forEach { sub ->
+                val lang = normalizeLanguage(sub.languageCode.orEmpty()) ?: return@forEach
+                if (!isSafeSubtitleUrl(sub.url)) return@forEach
+                collected.putIfAbsent("$lang|${sub.url.trim()}", sub.copy(languageCode = lang))
+            }
+            attemptedWorkers += result.attemptedWorkers
+        }
+        fun hasArabic(): Boolean = collected.values.any {
+            normalizeLanguage(it.languageCode.orEmpty()) == "ar"
+        }
+
+        // Stage 1: TMDB ID + the original TMDB season/episode only.
+        if (tmdbId > 0) {
+            val stage = withTimeoutOrNull(50_000L) { resolveDetailed(
+                settings = animeSettings,
+                imdbId = tmdbId.toString(),
+                isMovie = false,
+                season = season,
+                episode = episode,
+                absoluteEpisode = null,
+                aniListId = 0,
+                aniListEpisode = null,
+                continueWorkersUntilArabic = true,
+            ) }
+            stage?.let(::merge)
+            Log.i(TAG, "Anime subtitle TMDB stage: Arabic=${hasArabic()}, results=${stage?.subtitles?.size ?: 0}")
+        }
+
+        // Stage 2: IMDb ID + its own season/episode numbering.
+        if (!hasArabic() && validImdb.isNotBlank()) {
+            val stage = withTimeoutOrNull(50_000L) { resolveDetailed(
+                settings = animeSettings,
+                imdbId = validImdb,
+                isMovie = false,
+                season = imdbS,
+                episode = imdbE,
+                absoluteEpisode = if (mapped == null) absoluteEpisode else null,
+                aniListId = 0,
+                aniListEpisode = null,
+                continueWorkersUntilArabic = true,
+            ) }
+            stage?.let(::merge)
+            Log.i(TAG, "Anime subtitle IMDb stage S${imdbS}E${imdbE}: Arabic=${hasArabic()}, results=${stage?.subtitles?.size ?: 0}")
+        }
+
+        // Stage 3: AniList ID + the episode local to the selected season entry.
+        if (!hasArabic() && aniListId > 0 && aniListEpisode > 0) {
+            val stage = withTimeoutOrNull(50_000L) { resolveDetailed(
+                settings = animeSettings,
+                imdbId = "",
+                isMovie = false,
+                season = season,
+                episode = episode,
+                absoluteEpisode = null,
+                aniListId = aniListId,
+                aniListEpisode = aniListEpisode,
+                continueWorkersUntilArabic = true,
+            ) }
+            stage?.let(::merge)
+            Log.i(TAG, "Anime subtitle AniList stage id=$aniListId ep=$aniListEpisode: Arabic=${hasArabic()}, results=${stage?.subtitles?.size ?: 0}")
+        }
+
+        val required = animeSettings.requiredLanguages.orEmpty()
+            .mapNotNull(::normalizeLanguage)
+            .distinct()
+            .ifEmpty { listOf("ar", "en") }
+        val ordered = orderAndLabel(
+            collected.values.toList(), required, animeSettings.maxPerLanguage.coerceIn(1, 40)
+        )
+        val found = languagesFound(ordered)
+        AnimeSeriesResolution(
+            summary = ResolutionSummary(
+                subtitles = ordered,
+                attemptedWorkers = attemptedWorkers.distinct(),
+                complete = required.all { it in found },
+                missingLanguages = required.filterNot { it in found },
+            ),
+            imdbSeason = if (validImdb.isNotBlank()) imdbS else null,
+            imdbEpisode = if (validImdb.isNotBlank()) imdbE else null,
         )
     }
 
@@ -380,12 +515,14 @@ object SubtitleProviderEngine {
         val builder = base.newBuilder()
         val existingPath = base.encodedPath.trimEnd('/')
         builder.encodedPath("$existingPath/$WORKER_PATH")
-            .addQueryParameter("imdbId", imdbId)
-            .addQueryParameter("id", imdbId)
-        if (imdbId.startsWith("tt")) {
-            builder.addQueryParameter("imdb", imdbId)
-        } else {
-            builder.addQueryParameter("tmdbId", imdbId)
+        if (imdbId.isNotBlank()) {
+            builder.addQueryParameter("imdbId", imdbId)
+                .addQueryParameter("id", imdbId)
+            if (imdbId.startsWith("tt")) {
+                builder.addQueryParameter("imdb", imdbId)
+            } else {
+                builder.addQueryParameter("tmdbId", imdbId)
+            }
         }
         builder.addQueryParameter("type", if (isMovie) "movie" else "series")
             .addQueryParameter("languages", languages.joinToString(","))

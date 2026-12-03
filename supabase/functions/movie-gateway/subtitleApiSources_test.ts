@@ -3,6 +3,7 @@ import { resolveFallback, searchSubdl, searchWyzie, normalizeApiSources } from "
 const assert = (c: unknown, m: string) => { if (!c) throw new Error(m); };
 const req = {
   tmdbId: 1429, imdbId: "", type: "tv" as const, season: 1, episode: 5,
+  imdbSeason: 0, imdbEpisode: 0,
   title: "", year: "", isAnime: false, aniListId: 0, aniListEpisode: 0, absoluteEpisode: 0,
 };
 
@@ -146,4 +147,96 @@ Deno.test("disabled sources make no request", async () => {
     assert(out.length === 0 && calls === 0, "no calls");
     assert(normalizeApiSources(undefined).wyzie.languages.join() === "ar", "default ar");
   } finally { globalThis.fetch = orig; }
+});
+
+Deno.test("anime paid fallback searches TMDB, mapped IMDb, then AniList until Arabic is found", async () => {
+  const orig = globalThis.fetch;
+  const attempts: string[] = [];
+  globalThis.fetch = (async input => {
+    const url = new URL(String(input));
+    if (url.hostname === "sub.wyzie.io") {
+      if (url.searchParams.has("anilist")) {
+        attempts.push("anilist:" + url.searchParams.get("anilist") + ":" + url.searchParams.get("episode"));
+        return new Response(JSON.stringify([
+          { url: "https://sub.wyzie.io/c/anime-ar", language: "ar", format: "ass" },
+        ]), { status: 200 });
+      }
+      const id = url.searchParams.get("id") || "";
+      attempts.push((/^tt/.test(id) ? "imdb:" : "tmdb:") + id + ":" +
+        url.searchParams.get("season") + ":" + url.searchParams.get("episode"));
+      return new Response(JSON.stringify([
+        { url: "https://sub.wyzie.io/c/" + id + "-en", language: "en", format: "srt" },
+      ]), { status: 200 });
+    }
+    if (url.hostname === "api.subdl.com") {
+      const id = url.searchParams.get("imdb_id") || url.searchParams.get("tmdb_id") || "title";
+      attempts.push("subdl:" + id + ":" + url.searchParams.get("season_number") + ":" + url.searchParams.get("episode_number"));
+      return new Response(JSON.stringify({ status: true, subtitles: [] }), { status: 200 });
+    }
+    throw new Error("Unexpected URL " + url);
+  }) as typeof fetch;
+
+  try {
+    const out = await resolveFallback({
+      wyzie: { enabled: true, keys: ["anime-key"], languages: ["ar", "en"] },
+      subdl: { enabled: true, keys: ["subdl-key"], languages: ["ar", "en"] },
+    }, {
+      ...req,
+      tmdbId: 1429,
+      imdbId: "tt2560140",
+      season: 1,
+      episode: 25,
+      imdbSeason: 2,
+      imdbEpisode: 13,
+      title: "Solo Leveling",
+      year: "2024",
+      isAnime: true,
+      aniListId: 21,
+      aniListEpisode: 13,
+      absoluteEpisode: 25,
+    });
+
+    assert(out.some(item => item.language === "ar"), "AniList Arabic result returned");
+    assert(attempts[0] === "tmdb:1429:1:25", "TMDB stage is first: " + attempts.join(","));
+    assert(attempts.some(value => value === "imdb:tt2560140:2:13"), "IMDb uses Cinemeta-mapped S2E13");
+    assert(attempts.some(value => value === "subdl:tt2560140:2:13"), "SubDL uses mapped IMDb numbering");
+    assert(attempts.some(value => value === "anilist:21:13"), "AniList uses entry-local episode");
+    assert(attempts.indexOf("anilist:21:13") > attempts.findIndex(value => value.startsWith("imdb:")),
+      "AniList stage runs after IMDb");
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+Deno.test("anime paid fallback stops after Arabic is found at the TMDB stage", async () => {
+  const orig = globalThis.fetch;
+  const attempts: string[] = [];
+  globalThis.fetch = (async input => {
+    const url = new URL(String(input));
+    if (url.hostname === "sub.wyzie.io") {
+      attempts.push(url.searchParams.get("id") || "anilist");
+      return new Response(JSON.stringify([
+        { url: "https://sub.wyzie.io/c/tmdb-ar", language: "ar", format: "srt" },
+      ]), { status: 200 });
+    }
+    if (url.hostname === "api.subdl.com") {
+      attempts.push("subdl");
+      return new Response(JSON.stringify({ status: true, subtitles: [] }), { status: 200 });
+    }
+    throw new Error("Unexpected URL " + url);
+  }) as typeof fetch;
+  try {
+    const out = await resolveFallback({
+      wyzie: { enabled: true, keys: ["key"], languages: ["ar"] },
+      subdl: { enabled: true, keys: ["sub"], languages: ["ar"] },
+    }, {
+      ...req, isAnime: true, imdbId: "tt2560140", aniListId: 21,
+      aniListEpisode: 5, title: "Solo Leveling", imdbSeason: 2, imdbEpisode: 13,
+    });
+    assert(out.some(item => item.language === "ar"), "TMDB Arabic returned");
+    assert(attempts.length === 2 && attempts.includes("1429") && attempts.includes("subdl"),
+      "later identities must not be queried: " + attempts.join(","));
+  } finally {
+    globalThis.fetch = orig;
+  }
 });
