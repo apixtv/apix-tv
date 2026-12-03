@@ -1,7 +1,10 @@
 import { resolveFallback, searchSubdl, searchWyzie, normalizeApiSources } from "./subtitleApiSources.ts";
 
 const assert = (c: unknown, m: string) => { if (!c) throw new Error(m); };
-const req = { tmdbId: 1429, imdbId: "", type: "tv" as const, season: 1, episode: 5, title: "", year: "" };
+const req = {
+  tmdbId: 1429, imdbId: "", type: "tv" as const, season: 1, episode: 5,
+  title: "", year: "", isAnime: false, aniListId: 0, aniListEpisode: 0, absoluteEpisode: 0,
+};
 
 Deno.test("wyzie rotates to the next key only on quota and caps two per language", async () => {
   const seen: string[] = [];
@@ -41,6 +44,49 @@ Deno.test("subdl keeps only selected languages and the requested episode", async
     assert(out.length === 2, "two arabic: " + JSON.stringify(out));
     assert(out[0].url === "https://dl.subdl.com/subtitle/2.zip" && out[0].archive, "zip");
     assert(out[1].url === "https://dl.subdl.com/subtitle/4/e5.srt" && !out[1].archive, "unpacked");
+  } finally { globalThis.fetch = orig; }
+});
+
+
+Deno.test("Wyzie searches by the selected AniList entry and its local episode", async () => {
+  const orig = globalThis.fetch;
+  let requested: URL | null = null;
+  globalThis.fetch = (async input => {
+    requested = new URL(String(input));
+    return new Response(JSON.stringify([
+      { url: "https://sub.wyzie.io/c/anime-ar", language: "ar", format: "ass" },
+    ]), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const out = await searchWyzie(
+      { enabled: true, keys: ["anime-key"], languages: ["ar"] },
+      { ...req, isAnime: true, aniListId: 21, aniListEpisode: 5, absoluteEpisode: 56, season: 2, episode: 8 },
+    );
+    assert(out.length === 1 && out[0].episode === 5, "AniList result uses entry-local episode");
+    assert(requested?.searchParams.get("anilist") === "21", "AniList ID sent");
+    assert(requested?.searchParams.get("episode") === "5", "mapped episode sent");
+    assert(!requested?.searchParams.has("id") && !requested?.searchParams.has("season"), "do not mix AniList id with TMDB season");
+  } finally { globalThis.fetch = orig; }
+});
+
+Deno.test("SubDL retries anime with absolute episode numbering", async () => {
+  const orig = globalThis.fetch;
+  const attempts: string[] = [];
+  globalThis.fetch = (async input => {
+    const url = new URL(String(input));
+    attempts.push(url.searchParams.get("season_number") + ":" + url.searchParams.get("episode_number"));
+    const subtitles = url.searchParams.get("episode_number") === "56"
+      ? [{ language: "AR", url: "/subtitle/56.zip", episode: 56 }]
+      : [];
+    return new Response(JSON.stringify({ status: true, subtitles }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const out = await searchSubdl(
+      { enabled: true, keys: ["s-anime"], languages: ["ar"] },
+      { ...req, isAnime: true, aniListId: 21, aniListEpisode: 5, absoluteEpisode: 56, season: 2, episode: 8 },
+    );
+    assert(attempts.join(",") === "2:8,1:56", "relative and absolute lookups were attempted: " + attempts.join(","));
+    assert(out.length === 1 && out[0].episode === 56, "absolute episode returned for archive selection");
   } finally { globalThis.fetch = orig; }
 });
 
