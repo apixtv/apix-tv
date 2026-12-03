@@ -74,7 +74,7 @@ object SubtitleProviderEngine {
         /** Anime-series-only: continue to the next Worker when a response has no Arabic. */
         continueWorkersUntilArabic: Boolean = false,
     ): List<SubtitleData> = resolveDetailed(
-        settings = animeSettings,
+        settings = settings,
         imdbId = imdbId,
         isMovie = isMovie,
         season = season,

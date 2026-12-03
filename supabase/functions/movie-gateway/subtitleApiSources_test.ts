@@ -4,7 +4,8 @@ const assert = (c: unknown, m: string) => { if (!c) throw new Error(m); };
 const req = {
   tmdbId: 1429, imdbId: "", type: "tv" as const, season: 1, episode: 5,
   imdbSeason: 0, imdbEpisode: 0,
-  title: "", year: "", isAnime: false, aniListId: 0, aniListEpisode: 0, absoluteEpisode: 0,
+  title: "", year: "", isAnime: false, animeSeriesPriority: false,
+  aniListId: 0, aniListEpisode: 0, absoluteEpisode: 0,
 };
 
 Deno.test("wyzie rotates to the next key only on quota and caps two per language", async () => {
@@ -191,6 +192,7 @@ Deno.test("anime paid fallback searches TMDB, mapped IMDb, then AniList until Ar
       title: "Solo Leveling",
       year: "2024",
       isAnime: true,
+      animeSeriesPriority: true,
       aniListId: 21,
       aniListEpisode: 13,
       absoluteEpisode: 25,
@@ -230,12 +232,39 @@ Deno.test("anime paid fallback stops after Arabic is found at the TMDB stage", a
       wyzie: { enabled: true, keys: ["key"], languages: ["ar"] },
       subdl: { enabled: true, keys: ["sub"], languages: ["ar"] },
     }, {
-      ...req, isAnime: true, imdbId: "tt2560140", aniListId: 21,
+      ...req, isAnime: true, animeSeriesPriority: true, imdbId: "tt2560140", aniListId: 21,
       aniListEpisode: 5, title: "Solo Leveling", imdbSeason: 2, imdbEpisode: 13,
     });
     assert(out.some(item => item.language === "ar"), "TMDB Arabic returned");
     assert(attempts.length === 2 && attempts.includes("1429") && attempts.includes("subdl"),
       "later identities must not be queried: " + attempts.join(","));
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+
+Deno.test("legacy anime fallback (including iOS) does not opt into Android staged identity order", async () => {
+  const orig = globalThis.fetch;
+  const requested: URL[] = [];
+  globalThis.fetch = (async input => {
+    const url = new URL(String(input));
+    requested.push(url);
+    return new Response(JSON.stringify([
+      { url: "https://sub.wyzie.io/c/legacy-ar", language: "ar", format: "srt" },
+    ]), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const out = await resolveFallback({
+      wyzie: { enabled: true, keys: ["legacy-key"], languages: ["ar"] },
+      subdl: { enabled: false, keys: [], languages: ["ar"] },
+    }, {
+      ...req, isAnime: true, animeSeriesPriority: false,
+      aniListId: 21, aniListEpisode: 5,
+    });
+    assert(out.some(item => item.language === "ar"), "legacy AniList subtitle returned");
+    assert(requested.length === 1, "legacy direct AniList lookup remains one request");
+    assert(requested[0].searchParams.get("anilist") === "21", "legacy request starts with AniList");
+    assert(!requested[0].searchParams.has("id"), "legacy path does not start a TMDB stage");
   } finally {
     globalThis.fetch = orig;
   }

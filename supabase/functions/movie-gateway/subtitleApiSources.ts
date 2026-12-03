@@ -27,6 +27,8 @@ export interface FallbackRequest {
   title: string;
   year: string;
   isAnime: boolean;
+  /** Explicit opt-in from Android; legacy/iOS anime fallback retains its established behavior. */
+  animeSeriesPriority: boolean;
   aniListId: number;
   aniListEpisode: number;
   absoluteEpisode: number;
@@ -92,6 +94,7 @@ export const parseFallbackRequest = (body: any): FallbackRequest | null => {
     imdbSeason: int(body.imdbSeason), imdbEpisode: int(body.imdbEpisode),
     title, year,
     isAnime: body.isAnime === true || int(body.aniListId) > 0,
+    animeSeriesPriority: body.animeSeriesPriority === true,
     aniListId: int(body.aniListId),
     aniListEpisode: int(body.aniListEpisode),
     absoluteEpisode: int(body.absoluteEpisode),
@@ -366,7 +369,7 @@ export async function resolveFallback(rawConfig: any, req: FallbackRequest): Pro
 
   // Only anime TV episodes use identity-priority lookup. Movies and regular series retain
   // the established parallel provider behavior below.
-  if (req.isAnime && req.type === "tv") {
+  if (req.isAnime && req.type === "tv" && req.animeSeriesPriority) {
     const stages: Array<{ name: string; request: FallbackRequest }> = [];
     if (req.tmdbId > 0) {
       stages.push({

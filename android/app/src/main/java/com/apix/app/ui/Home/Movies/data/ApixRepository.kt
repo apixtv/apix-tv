@@ -1005,6 +1005,8 @@ class ApixRepository(private val context: Context) {
                         title = engTitle.ifBlank { item.originalTitle.ifBlank { item.title } },
                         year = tmdbYear,
                         isAnime = false,
+                        // Preserve the legacy AniList identity for anime movies in the paid lookup.
+                        aniListId = targetAniListId,
                         onSub = onSub,
                     )
                 }
@@ -1083,6 +1085,7 @@ class ApixRepository(private val context: Context) {
                         absoluteEpisode = animeAbsolute,
                         imdbSeason = staged?.imdbSeason,
                         imdbEpisode = staged?.imdbEpisode,
+                        animeSeriesPriority = true,
                         timeoutMs = 100_000L,
                         readTimeoutMs = 85_000,
                         onSub = onSub,
@@ -1329,6 +1332,7 @@ class ApixRepository(private val context: Context) {
         absoluteEpisode: Int? = null,
         imdbSeason: Int? = null,
         imdbEpisode: Int? = null,
+        animeSeriesPriority: Boolean = false,
         timeoutMs: Long = 50_000L,
         readTimeoutMs: Int = 40_000,
         onSub: (SubtitleData) -> Unit,
@@ -1363,6 +1367,7 @@ class ApixRepository(private val context: Context) {
                         absoluteEpisode = absoluteEpisode,
                         imdbSeason = imdbSeason,
                         imdbEpisode = imdbEpisode,
+                        animeSeriesPriority = animeSeriesPriority,
                     ),
                 ) { body -> gateway.post(body, readTimeoutMs = readTimeoutMs) }
             }.orEmpty()

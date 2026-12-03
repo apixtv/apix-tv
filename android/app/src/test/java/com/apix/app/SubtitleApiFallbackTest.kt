@@ -76,6 +76,7 @@ class SubtitleApiFallbackTest {
             absoluteEpisode = 56,
             imdbSeason = 2,
             imdbEpisode = 13,
+            animeSeriesPriority = true,
         )
         val body = SubtitleApiFallback.requestJson(anime)!!
         assertTrue(body.getBoolean("isAnime"))
@@ -84,6 +85,7 @@ class SubtitleApiFallbackTest {
         assertEquals(56, body.getInt("absoluteEpisode"))
         assertEquals(2, body.getInt("imdbSeason"))
         assertEquals(13, body.getInt("imdbEpisode"))
+        assertTrue(body.getBoolean("animeSeriesPriority"))
         assertEquals(2, body.getInt("season"))
         assertEquals(8, body.getInt("episode"))
         assertFalse(body.has("api_key"))

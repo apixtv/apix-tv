@@ -53,6 +53,8 @@ object SubtitleApiFallback {
         val aniListEpisode: Int? = null,
         /** Cross-season absolute numbering used by anime subtitle catalogues. */
         val absoluteEpisode: Int? = null,
+        /** Explicit opt-in: staged anime-series lookup is enabled only for Android's new route. */
+        val animeSeriesPriority: Boolean = false,
         /** IMDb episode mapping produced from the episode's absolute position in Cinemeta. */
         val imdbSeason: Int? = null,
         val imdbEpisode: Int? = null,
@@ -100,6 +102,7 @@ object SubtitleApiFallback {
             if (req.title.isNotBlank()) put("title", req.title.take(200))
             if (Regex("^\\d{4}$").matches(req.year)) put("year", req.year)
             if (req.isAnime) put("isAnime", true)
+            if (req.animeSeriesPriority && req.isAnime && !req.isMovie) put("animeSeriesPriority", true)
             if (req.aniListId > 0) put("aniListId", req.aniListId)
             if (!req.isMovie) {
                 put("season", req.season)
