@@ -16,10 +16,11 @@
 
 | الاسم | مطلوب | الوصف |
 |---|---|---|
-| `imdbId` | نعم | IMDb ID مثل `tt0111161` |
+| `imdbId` | نعم | IMDb ID مثل `tt0111161`، أو رقم TMDB عند عدم توفر IMDb |
 | `type` | نعم | `movie` أو `series`؛ الأنمي يرسل `series` |
-| `season` | للحلقات | رقم الموسم |
-| `episode` | للحلقات | رقم الحلقة |
+| `season` | للحلقات | رقم الموسم في TMDB |
+| `episode` | للحلقات | رقم الحلقة داخل الموسم |
+| `absoluteEpisode` | اختياري للأنمي | رقم الحلقة المتسلسل عبر المواسم؛ يسمح للعامل بتجربة `S01E<absoluteEpisode>` أيضاً |
 | `languages` | لا | افتراضي `ar,en` |
 | `maxPerLanguage` | لا | عدد أقصى لكل لغة؛ الافتراضي 20 والحد الأعلى 40 |
 
@@ -29,6 +30,7 @@
 GET https://YOUR-WORKER.workers.dev/v1/subtitles?imdbId=tt0111161&type=movie&languages=ar,en&maxPerLanguage=20
 GET https://YOUR-WORKER.workers.dev/v1/subtitles?imdbId=tt0903747&type=series&season=1&episode=1&languages=ar,en&maxPerLanguage=20
 GET https://YOUR-WORKER.workers.dev/v1/subtitles?imdbId=tt2560140&type=series&season=1&episode=1&languages=ar,en&maxPerLanguage=20
+GET https://YOUR-WORKER.workers.dev/v1/subtitles?imdbId=16498&type=series&season=2&episode=8&absoluteEpisode=56&languages=ar,en
 ```
 
 ## استجابة موحدة إلزامية
