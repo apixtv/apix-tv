@@ -169,7 +169,7 @@ fun SectionScreen(
                 }
             }
 
-            val displayItems = studioPage?.items.orEmpty()
+            val displayItems = studioPage?.items.orEmpty().distinctBy { it.id }
             if (studioPage == null || (studioPage.loading && displayItems.isEmpty())) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = ApixGold)
@@ -276,8 +276,8 @@ fun SectionScreen(
                         }
                     }
                 } else {
-                    collectionParts.forEachIndexed { idx, part ->
-                        item(key = part.id) {
+                    collectionParts.distinctBy { it.id }.forEachIndexed { idx, part ->
+                        item(key = "part:${part.id}:$idx") {
                             Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
                                 CollectionCard(
                                     item = part,
@@ -294,8 +294,8 @@ fun SectionScreen(
             val isCollections = sectionId == ApixSectionCategory.MOVIE_COLLECTIONS.key
             val page = state.browsePages[sectionId]
             val sectionFallback = state.catalog.sectionById(sectionId)?.items.orEmpty()
-            val visibleItems = if (isCollections) sectionFallback
-                else (page?.items?.takeIf { it.isNotEmpty() } ?: sectionFallback)
+            val visibleItems = (if (isCollections) sectionFallback
+                else (page?.items?.takeIf { it.isNotEmpty() } ?: sectionFallback)).distinctBy { it.id }
 
             if (isCollections) {
                 // Collections with wide banner and golden numbered circles
@@ -350,10 +350,11 @@ fun SectionScreen(
                 }
             }
         } else {
-            val rawSections = state.catalog.categorySections(kind).map { section ->
+            val rawSections = state.catalog.categorySections(kind).distinctBy { it.id }.map { section ->
                 val page = state.browsePages[section.id]
-                if (page != null && page.sort == sort) section.copy(items = page.items) else section
-            }
+                (if (page != null && page.sort == sort) section.copy(items = page.items) else section)
+                    .let { sec -> sec.copy(items = sec.items.distinctBy { it.id }) }
+            }.filter { it.items.isNotEmpty() }
             val sections = if (kind == ApixKind.MOVIE) {
                 val preferredOrder = listOf(
                     ApixSectionCategory.MOVIES_FOREIGN.key,
@@ -388,8 +389,15 @@ fun SectionScreen(
                 rawSections
             }
 
-            val moreFocusers = remember(sections.map { it.id }) {
-                sections.associate { it.id to FocusRequester() }
+            // Cross-rail D-pad focus links are only needed on TV. On phones they pointed at
+            // requesters of rails that the lazy list had already disposed, which crashed the
+            // anime tab when scrolling to its last rails.
+            val uiModeType = androidx.compose.ui.platform.LocalConfiguration.current.uiMode and
+                android.content.res.Configuration.UI_MODE_TYPE_MASK
+            val isTvUi = uiModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+            val sectionIds = sections.map { it.id }
+            val moreFocusers = remember(sectionIds, isTvUi) {
+                if (isTvUi) sectionIds.associateWith { FocusRequester() } else emptyMap()
             }
             LazyColumn(
                 state = listState,
@@ -401,8 +409,8 @@ fun SectionScreen(
                         Spacer(Modifier.height(6.dp))
                     }
                     item(key = "rail:${section.id}") {
-                        val moreFocus = moreFocusers.getValue(section.id)
-                        val nextMoreFocus = sections.getOrNull(index + 1)?.let { moreFocusers.getValue(it.id) }
+                        val moreFocus = moreFocusers[section.id]
+                        val nextMoreFocus = sections.getOrNull(index + 1)?.let { moreFocusers[it.id] }
                         Column(Modifier.fillMaxWidth()) {
                             SectionHeader(section.title, onMore = { onOpenSection(section.id) }, moreFocusRequester = moreFocus)
                             Spacer(Modifier.height(8.dp))
@@ -410,12 +418,12 @@ fun SectionScreen(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                             ) {
-                                items(section.items.take(10), key = { it.id }) { item ->
+                                items(section.items.take(10).distinctBy { it.id }, key = { "${section.id}:${it.id}" }) { item ->
                                     PosterCard(
                                         item = item,
-                                        modifier = Modifier.focusProperties {
-                                            if (nextMoreFocus != null) down = nextMoreFocus
-                                        },
+                                        modifier = if (nextMoreFocus != null) Modifier.focusProperties {
+                                            down = nextMoreFocus
+                                        } else Modifier,
                                         onClick = { onRegisterItem(item); onOpenItem(item.id) },
                                     )
                                 }

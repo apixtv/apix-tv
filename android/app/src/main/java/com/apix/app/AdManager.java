@@ -169,46 +169,51 @@ public final class AdManager {
     }
 
     /** @param isSub true when the opened item is a sub-channel wired to the player. */
+    private static volatile long lastVipRefreshAt = 0L;
+
     public static void maybeRunUnlockGate(Activity activity, String channelId, boolean isSub, GateCallback callback) {
-        new com.apix.app.vip.VipChecker(activity, Net.base(), Net.anon()).check((active, expiresAt) ->
-            activity.runOnUiThread(() -> maybeRunUnlockGateResolved(activity, channelId, isSub, active, callback)));
+        // Opening a channel must be instant: decide from the encrypted local VIP cache and the
+        // ad settings already stored on the device, and refresh the VIP verdict in the
+        // background (at most once a minute) so the next tap uses the newest server answer.
+        com.apix.app.vip.VipChecker checker = new com.apix.app.vip.VipChecker(activity, Net.base(), Net.anon());
+        boolean localVip = checker.isActiveLocally() || isVip(activity);
+        long now = System.currentTimeMillis();
+        if (now - lastVipRefreshAt > 60_000L) {
+            lastVipRefreshAt = now;
+            try { checker.check((active, expiresAt) -> { }); } catch (Throwable ignored) { }
+        }
+        maybeRunUnlockGateResolved(activity, channelId, isSub, localVip, callback);
     }
 
     private static void maybeRunUnlockGateResolved(Activity activity, String channelId, boolean isSub,
                                                     boolean vip, GateCallback callback) {
+        // No network here: the ad settings are synced to SharedPreferences at app start.
+        Runnable decide = () -> {
+            SharedPreferences sp = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
 
-        new Thread(() -> {
-            JSONObject freshConfig = null;
-            try { freshConfig = SupabaseDataManager.fetchAdConfig(); } catch (Throwable ignored) {}
-            final JSONObject fConfig = freshConfig;
+            // The CPM WebView ad respects independent scope toggles
+            // (app_open / external / internal / side) AND is fully
+            // bypassed for VIP-activated devices — enforced inside maybeShowWebAd.
+            final GateCallback webThenDone = () -> {
+                if (isSub) maybeShowWebAd(activity, sp, "side", callback);
+                else       maybeShowWebAd(activity, sp, "internal", callback);
+            };
 
-            activity.runOnUiThread(() -> {
-                SharedPreferences sp = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            if (vip) { webThenDone.onAllowed(); return; }
 
-                // The CPM WebView ad now respects independent scope toggles
-                // (app_open / external / internal / side) AND is fully
-                // bypassed for VIP-activated devices — enforced inside
-                // maybeShowWebAd. Callers pass the scope of the current event.
-                final GateCallback webThenDone = () -> {
-                    if (isSub) maybeShowWebAd(activity, sp, "side", callback);
-                    else       maybeShowWebAd(activity, sp, "internal", callback);
-                };
+            String trigger = sp.getString(KEY_LOCAL_TRIGGER, "app_open");
+            boolean localOnChannel = "on_channel".equalsIgnoreCase(trigger)
+                || "both".equalsIgnoreCase(trigger);
+            boolean localFires = localOnChannel && isLocalAdAllowedForChannel(sp, channelId);
 
-                if (vip) { webThenDone.onAllowed(); return; }
-
-                String trigger = sp.getString(KEY_LOCAL_TRIGGER, "app_open");
-                boolean localOnChannel = "on_channel".equalsIgnoreCase(trigger)
-                    || "both".equalsIgnoreCase(trigger);
-                boolean localFires = localOnChannel && isLocalAdAllowedForChannel(sp, channelId);
-
-                // AdMob stripped: route exclusively through local custom ads then Web Ads
-                if (localFires) {
-                    showSequentialAds(activity, webThenDone::onAllowed);
-                } else {
-                    webThenDone.onAllowed();
-                }
-            });
-        }).start();
+            if (localFires) {
+                showSequentialAds(activity, webThenDone::onAllowed);
+            } else {
+                webThenDone.onAllowed();
+            }
+        };
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) decide.run();
+        else activity.runOnUiThread(decide);
     }
 
 

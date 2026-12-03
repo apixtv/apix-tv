@@ -20,6 +20,7 @@ interface MoviesConfig {
   timpdEnabled: boolean;
   vidyEnabled: boolean;
   vixsrcEnabled: boolean;
+  cinemaOsEnabled: boolean;
   animeSource1Enabled: boolean;
   animeSource2Enabled: boolean;
   playerType: 'kt' | 'engine2';
@@ -34,6 +35,7 @@ const EMPTY: MoviesConfig = {
   timpdEnabled: true,
   vidyEnabled: true,
   vixsrcEnabled: true,
+  cinemaOsEnabled: true,
   animeSource1Enabled: true,
   animeSource2Enabled: true,
   playerType: 'kt',
@@ -67,6 +69,7 @@ export default function MoviesManager() {
           timpdEnabled: value.timpdEnabled !== false,
           vidyEnabled: value.vidyEnabled !== false,
           vixsrcEnabled: value.vixsrcEnabled !== false,
+          cinemaOsEnabled: value.cinemaOsEnabled !== false,
           animeSource1Enabled: value.animeSource1Enabled !== false,
           animeSource2Enabled: value.animeSource2Enabled !== false,
           playerType: value.playerType === 'engine2' ? 'engine2' : 'kt',
@@ -153,9 +156,9 @@ export default function MoviesManager() {
 
       <section className="space-y-4 border-b border-border pb-5">
         <h2 className="text-xl font-bold text-foreground">محرك الأفلام</h2>
-        {(['enabled', 'timpdEnabled', 'vidyEnabled', 'vixsrcEnabled'] as const).map((key, i) => (
+        {(['enabled', 'timpdEnabled', 'vidyEnabled', 'vixsrcEnabled', 'cinemaOsEnabled'] as const).map((key, i) => (
           <div key={key} className="flex items-center justify-between gap-4">
-            <Label htmlFor={key}>{['قسم الأفلام', 'TIMPD', 'السيرفر الرئيسي (Vidy)', 'السيرفر الثاني (VixSrc)'][i]}</Label>
+            <Label htmlFor={key}>{['قسم الأفلام', 'TIMPD', 'السيرفر الرئيسي (Vidy)', 'السيرفر الثاني (VixSrc)', 'سيرفر CinemaOS'][i]}</Label>
             <Switch
               id={key}
               checked={config[key]}

@@ -61,6 +61,7 @@ Deno.serve(async req => {
           timpdEnabled: config.timpdEnabled !== false,
           vidyEnabled: config.vidyEnabled !== false,
           vixsrcEnabled: config.vixsrcEnabled !== false,
+          cinemaOsEnabled: config.cinemaOsEnabled !== false,
           animeSource1Enabled: config.animeSource1Enabled !== false,
           animeSource2Enabled: config.animeSource2Enabled !== false,
           playerType: config.playerType || config.player_type || "engine1",

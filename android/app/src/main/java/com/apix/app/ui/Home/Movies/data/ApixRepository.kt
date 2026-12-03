@@ -227,6 +227,8 @@ class ApixRepository(private val context: Context) {
                 if (freshSeries.isNotEmpty()) add(ApixSection("new_series", "مسلسلات جديدة ومواسم حديثة", ApixKind.SERIES, freshSeries))
             }
             val mergedSections = preserveKnownSeasons(fetched + discoverySections + animeSections, catalog.sections)
+                .distinctBy { it.id }
+                .map { sec -> sec.copy(items = sec.items.distinctBy { it.id }) }
             val featuredPool = (freshMovies + freshSeries).take(16)
             recordTmdbRefresh(System.currentTimeMillis(), discovery)
             catalog = catalog.copy(
@@ -557,9 +559,9 @@ class ApixRepository(private val context: Context) {
                 }
                 section.copy(
                     title = officialNames[section.id] ?: section.title,
-                    items = filteredItems,
+                    items = filteredItems.distinctBy { it.id },
                 )
-            }.filter { it.items.isNotEmpty() },
+            }.filter { it.items.isNotEmpty() }.distinctBy { it.id },
             upcoming = upcoming,
             featuredIds = featuredIds,
         )
@@ -719,7 +721,6 @@ class ApixRepository(private val context: Context) {
         val categories = listOf(
             ApixSectionCategory.MOVIES_FOREIGN, ApixSectionCategory.MOVIES_ANIMATION, ApixSectionCategory.MOVIES_KOREAN, ApixSectionCategory.MOVIES_ARABIC,
             ApixSectionCategory.SERIES_ARABIC, ApixSectionCategory.SERIES_FOREIGN, ApixSectionCategory.SERIES_KOREAN,
-            ApixSectionCategory.ANIME_FOREIGN,
         )
         categories.forEach { category ->
             val items = fetchTmdbSection(token, category, page)
@@ -733,7 +734,6 @@ class ApixRepository(private val context: Context) {
         listOf(
             ApixSectionCategory.UPCOMING_MOVIES to ApixKind.MOVIE,
             ApixSectionCategory.UPCOMING_SERIES to ApixKind.SERIES,
-            ApixSectionCategory.UPCOMING_ANIME to ApixKind.ANIME,
         ).forEach { (category, kind) ->
             val items = runCatching { fetchTmdbSection(token, category, 1) }.getOrDefault(emptyList())
             if (items.isNotEmpty()) add(ApixSection(category.key, category.title, kind, items))
@@ -880,16 +880,34 @@ class ApixRepository(private val context: Context) {
                 ?: item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0
 
             val altTitles = mutableListOf<String>()
+            val tmdbSeasons = mutableListOf<com.apix.app.ui.Home.Movies.data.anime.AnimeEpisodeMapper.TmdbSeason>()
+            var tmdbOverview = ""
+            var tmdbRating = 0.0
+            var tmdbYear = item.year
             if (tmdbId > 0) {
                 val path = if (isMovie) "/3/movie/$tmdbId" else "/3/tv/$tmdbId"
-                val tmdbMeta = tmdbCall(tmdbToken(), path, language = "en-US")
+                val altPathAsync = if (isMovie) "/3/movie/$tmdbId/alternative_titles" else "/3/tv/$tmdbId/alternative_titles"
+                // Both TMDB reads run in parallel to keep the time before the first frame short.
+                val altJob = async(Dispatchers.IO) { tmdbCall(tmdbToken(), altPathAsync) }
+                val tmdbMeta = withContext(Dispatchers.IO) { tmdbCall(tmdbToken(), path, language = "en-US") }
                 if (tmdbMeta != null) {
                     engTitle = tmdbMeta.optString("name").ifBlank { tmdbMeta.optString("title") }
                     val orig = tmdbMeta.optString("original_name").ifBlank { tmdbMeta.optString("original_title") }
                     if (orig.isNotBlank()) nativeTitle = orig
+                    tmdbOverview = tmdbMeta.optString("overview")
+                    tmdbRating = tmdbMeta.optDouble("vote_average", 0.0).takeIf { !it.isNaN() } ?: 0.0
+                    tmdbMeta.optString("first_air_date").ifBlank { tmdbMeta.optString("release_date") }
+                        .take(4).takeIf { it.length == 4 }?.let { tmdbYear = it }
+                    tmdbMeta.optJSONArray("seasons")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            val so = arr.optJSONObject(i) ?: continue
+                            tmdbSeasons += com.apix.app.ui.Home.Movies.data.anime.AnimeEpisodeMapper.TmdbSeason(
+                                so.optInt("season_number"), so.optInt("episode_count"),
+                            )
+                        }
+                    }
                 }
-                val altPath = if (isMovie) "/3/movie/$tmdbId/alternative_titles" else "/3/tv/$tmdbId/alternative_titles"
-                val altMeta = tmdbCall(tmdbToken(), altPath)
+                val altMeta = altJob.await()
                 if (altMeta != null) {
                     val titlesArr = altMeta.optJSONArray("titles") ?: altMeta.optJSONArray("results")
                     if (titlesArr != null) {
@@ -907,18 +925,39 @@ class ApixRepository(private val context: Context) {
                 englishTitle = engTitle,
                 nativeTitle = nativeTitle,
                 alternativeTitles = altTitles,
-                year = item.year,
+                year = tmdbYear,
                 seasonNumber = targetSeasonNum,
                 episodeNumber = targetEp,
                 isMovie = isMovie,
-                tmdbToken = tmdbToken()
+                tmdbToken = tmdbToken(),
+                tmdbSeasons = tmdbSeasons,
+                overview = tmdbOverview,
+                rating = tmdbRating,
             )
 
             val targetAniListId = match?.aniListId ?: item.aniListId.takeIf { it > 0 } ?: 0
             val resolvedEp = match?.episodeNumber ?: targetEp
 
+            // Internal subtitle engine for anime too (TMDB/IMDb ids, never the AniList id),
+            // running next to the anime engines so the video is not delayed by it.
+            val animeAbsolute = com.apix.app.ui.Home.Movies.data.anime.AnimeEpisodeMapper
+                .absoluteEpisode(tmdbSeasons, targetSeasonNum, targetEp)
+            if (tmdbId > 0 && targetAniListId > 0) launch(Dispatchers.IO) {
+                val subs = runCatching {
+                    withTimeoutOrNull(9_000L) {
+                        resolveSubtitles(
+                            item.copy(tmdbId = tmdbId),
+                            if (isMovie) null else targetSeasonNum,
+                            if (isMovie) null else targetEp,
+                            absoluteEpisode = if (isMovie) null else animeAbsolute,
+                        )
+                    }.orEmpty()
+                }.getOrDefault(emptyList())
+                subs.forEach(onSub)
+            }
+
             if (targetAniListId > 0) {
-                val cfg = gateway.config()
+                val cfg = gateway.refreshConfigIfStale()
                 com.apix.app.ui.Home.Movies.data.anime.AnimePlaybackManager.resolveAnimeStreams(
                     context = context,
                     aniListId = targetAniListId,
@@ -977,7 +1016,7 @@ class ApixRepository(private val context: Context) {
         val vidySucceeded = java.util.concurrent.atomic.AtomicBoolean(false)
         val vixsrcSucceeded = java.util.concurrent.atomic.AtomicBoolean(false)
 
-        if (config.enabled && (tmdb > 0 || item.aniListId > 0)) launch {
+        if (config.enabled && config.vidyEnabled && (tmdb > 0 || item.aniListId > 0)) launch {
             try {
                 VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, {
                     vidySucceeded.set(true)
@@ -986,7 +1025,7 @@ class ApixRepository(private val context: Context) {
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "Vidy resolution failed", e) }
         }
-        if (config.vixsrcEnabled && tmdb > 0) launch {
+        if (config.enabled && config.vixsrcEnabled && tmdb > 0) launch {
             try {
                 VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
                     season, episode, { link ->
@@ -1007,8 +1046,8 @@ class ApixRepository(private val context: Context) {
             catch (e: Exception) { Log.w(TAG, "VixSrc resolution failed", e) }
         }
         val isMovie = item.kind == ApixKind.MOVIE && season == null && episode == null
-        val isEpisode = season != null && episode != null
-        if ((isMovie || isEpisode) && tmdb > 0) launch {
+        val isEpisode = item.kind != ApixKind.MOVIE && season != null && episode != null
+        if (config.enabled && config.cinemaOsEnabled && (isMovie || isEpisode) && tmdb > 0) launch {
             try {
                 CinemaOsWebViewExtractor.resolve(
                     context = cinemaOsActivity ?: context,
@@ -1044,13 +1083,13 @@ class ApixRepository(private val context: Context) {
         // Retry in background if one primary server didn't succeed in initial pass
         launch(Dispatchers.IO) {
             delay(3500L)
-            if (!vidySucceeded.get() && config.enabled && (tmdb > 0 || item.aniListId > 0)) {
+            if (!vidySucceeded.get() && config.enabled && config.vidyEnabled && (tmdb > 0 || item.aniListId > 0)) {
                 try {
                     Log.i(TAG, "Retrying Vidy in background...")
                     VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, emit, onProgress)
                 } catch (_: Exception) {}
             }
-            if (!vixsrcSucceeded.get() && config.vixsrcEnabled && tmdb > 0) {
+            if (!vixsrcSucceeded.get() && config.enabled && config.vixsrcEnabled && tmdb > 0) {
                 try {
                     Log.i(TAG, "Retrying VixSrc in background...")
                     VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
@@ -1097,12 +1136,18 @@ class ApixRepository(private val context: Context) {
         UniversalExtractor(context).resolve(config.providers, item, season, episode, emit, onProgress)
     }
 
-    suspend fun resolveSubtitles(item: ApixItem, season: Int? = null, episode: Int? = null): List<SubtitleData> {
+    suspend fun resolveSubtitles(
+        item: ApixItem,
+        season: Int? = null,
+        episode: Int? = null,
+        absoluteEpisode: Int? = null,
+    ): List<SubtitleData> {
+        val isMovieItem = item.kind == ApixKind.MOVIE || item.isAnimeMovie()
         val tmdb = item.tmdbId.takeIf { it > 0 }
             ?: (item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0)
         var imdb = item.imdbId.takeIf { SubtitleLookupRules.isImdb(it) }.orEmpty()
         if (imdb.isBlank() && tmdb > 0) {
-            val extPath = if (item.kind == ApixKind.MOVIE) "/3/movie/$tmdb/external_ids" else "/3/tv/$tmdb/external_ids"
+            val extPath = if (isMovieItem) "/3/movie/$tmdb/external_ids" else "/3/tv/$tmdb/external_ids"
             val extJson = tmdbCall("", extPath)
             val fetched = extJson?.optString("imdb_id").orEmpty()
             if (SubtitleLookupRules.isImdb(fetched)) {
@@ -1131,9 +1176,10 @@ class ApixRepository(private val context: Context) {
             SubtitleProviderEngine.resolve(
                 settings = subtitleSettings,
                 imdbId = contentId,
-                isMovie = item.kind == ApixKind.MOVIE,
-                season = if (item.kind == ApixKind.MOVIE) null else (season ?: 1),
-                episode = if (item.kind == ApixKind.MOVIE) null else (episode ?: 1),
+                isMovie = isMovieItem,
+                season = if (isMovieItem) null else (season ?: 1),
+                episode = if (isMovieItem) null else (episode ?: 1),
+                absoluteEpisode = if (isMovieItem) null else absoluteEpisode,
             )
         }.getOrElse { Log.w(TAG, "subtitle engine failed: ${it.message}"); emptyList() }
     }

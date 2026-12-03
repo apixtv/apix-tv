@@ -12,6 +12,7 @@ import android.webkit.WebViewClient
 import com.apix.app.ui.Home.Movies.data.ExtractorLinkType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -56,76 +57,72 @@ object AnimeEmbedResolver {
         val foundAudios = ConcurrentHashMap<String, AnimeAudio>()
         val playClicked = AtomicBoolean(false)
 
-        // ── Fast HTTP Extraction Path ─────────────────────────────────────
+        // ── Fast HTTP Extraction Path: every server, probed and classified ──
+        val sniffed = ConcurrentHashMap<String, AnimeStreamClassifier.Candidate>()
         withContext(Dispatchers.IO) {
             try {
                 val conn = (URL(embedUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 4000
+                    connectTimeout = 5000
+                    readTimeout = 5000
                     setRequestProperty("User-Agent", USER_AGENT)
                     setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                 }
                 if (conn.responseCode in 200..299) {
                     val html = conn.inputStream.bufferedReader().use { it.readText() }
                     val cfgMatch = Regex("<script type=\"application/json\" id=\"config\">(.*?)</script>").find(html)
-                    if (cfgMatch != null) {
-                        val session = JSONObject(cfgMatch.groupValues[1]).optString("session")
-                        if (session.isNotBlank()) {
-                            for (serverNum in listOf("1", "2")) {
-                                try {
-                                    val sConn = (URL("$BASE_ORIGIN/internal/source?session=$session&server=$serverNum").openConnection() as HttpURLConnection).apply {
-                                        connectTimeout = 4000
-                                        readTimeout = 4000
-                                        setRequestProperty("User-Agent", USER_AGENT)
-                                        setRequestProperty("Referer", embedUrl)
-                                        setRequestProperty("Accept", "application/json")
-                                    }
-                                    if (sConn.responseCode in 200..299) {
-                                        val sourceJson = JSONObject(sConn.inputStream.bufferedReader().use { it.readText() })
-                                        val rawSource = sourceJson.optString("source")
-                                        if (rawSource.isNotBlank()) {
-                                            val streamUrl = resolveAbsoluteUrl(BASE_ORIGIN, rawSource)
-                                            val streamName = if (serverNum == "1") SOURCE_NAME else "$SOURCE_NAME - سيرفر $serverNum"
-                                            val streamId = if (serverNum == "1") SOURCE_ID else "${SOURCE_ID}_s$serverNum"
-                                            val stream = AnimeStream(
-                                                sourceId = streamId,
-                                                sourceName = streamName,
-                                                url = streamUrl,
-                                                quality = 0,
-                                                format = ExtractorLinkType.M3U8,
-                                                headers = mapOf("Referer" to embedUrl, "User-Agent" to USER_AGENT),
-                                                referer = embedUrl
-                                            )
-                                            if (foundStreams.putIfAbsent(streamUrl, stream) == null) {
-                                                Log.d(TAG, "AnimeEmbed fast HTTP stream found: $streamUrl")
-                                                onStreamFound?.invoke(stream)
-                                            }
+                    val session = cfgMatch?.let { JSONObject(it.groupValues[1]).optString("session") }.orEmpty()
+                    if (session.isNotBlank()) {
+                        val serverCount = Regex(""">\s*Server\s+(\d+)\s*<""").findAll(html)
+                            .mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull()?.coerceIn(2, 6) ?: 3
+                        kotlinx.coroutines.coroutineScope {
+                            (1..serverCount).map { serverNum ->
+                                async(Dispatchers.IO) {
+                                    try {
+                                        val sConn = (URL("$BASE_ORIGIN/internal/source?session=$session&server=$serverNum").openConnection() as HttpURLConnection).apply {
+                                            connectTimeout = 5000
+                                            readTimeout = 5000
+                                            setRequestProperty("User-Agent", USER_AGENT)
+                                            setRequestProperty("Referer", embedUrl)
+                                            setRequestProperty("Accept", "application/json")
                                         }
-                                        val tracks = sourceJson.optJSONArray("tracks")
-                                        if (tracks != null) {
-                                            for (i in 0 until tracks.length()) {
-                                                val t = tracks.optJSONObject(i) ?: continue
-                                                val file = t.optString("file")
-                                                if (file.isBlank() || isThumbnailOrStoryboard(file)) continue
-                                                val subUrl = resolveAbsoluteUrl(BASE_ORIGIN, file)
-                                                val label = t.optString("label", "Arabic").ifBlank { "Arabic" }
-                                                val lang = detectSubtitleLanguage(label, file)
-                                                val sub = AnimeSubtitle(
-                                                    label = label,
-                                                    url = subUrl,
-                                                    language = lang,
+                                        if (sConn.responseCode in 200..299) {
+                                            val sourceJson = JSONObject(sConn.inputStream.bufferedReader().use { it.readText() })
+                                            val rawSource = sourceJson.optString("source")
+                                            if (rawSource.isNotBlank()) {
+                                                val streamUrl = resolveAbsoluteUrl(BASE_ORIGIN, rawSource)
+                                                sniffed.putIfAbsent(streamUrl, AnimeStreamClassifier.Candidate(
+                                                    url = streamUrl,
                                                     headers = mapOf("Referer" to embedUrl, "User-Agent" to USER_AGENT),
-                                                    mimeType = "text/vtt",
-                                                    source = SOURCE_NAME
-                                                )
-                                                if (foundSubs.putIfAbsent(subUrl, sub) == null) {
-                                                    onSubFound?.invoke(sub)
+                                                    referer = embedUrl,
+                                                    tag = "server$serverNum",
+                                                ))
+                                            }
+                                            val tracks = sourceJson.optJSONArray("tracks")
+                                            if (tracks != null) {
+                                                for (i in 0 until tracks.length()) {
+                                                    val t = tracks.optJSONObject(i) ?: continue
+                                                    val file = t.optString("file")
+                                                    if (file.isBlank() || isThumbnailOrStoryboard(file) || t.optString("kind").equals("thumbnails", true)) continue
+                                                    val subUrl = resolveAbsoluteUrl(BASE_ORIGIN, file)
+                                                    val label = t.optString("label", "Arabic").ifBlank { "Arabic" }
+                                                    val lang = detectSubtitleLanguage(label, "")
+                                                    val sub = AnimeSubtitle(
+                                                        label = label,
+                                                        url = subUrl,
+                                                        language = lang,
+                                                        headers = mapOf("Referer" to embedUrl, "User-Agent" to USER_AGENT),
+                                                        mimeType = "text/vtt",
+                                                        source = SOURCE_NAME
+                                                    )
+                                                    if (foundSubs.putIfAbsent(subUrl, sub) == null) {
+                                                        onSubFound?.invoke(sub)
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                } catch (ignored: Throwable) {}
-                            }
+                                    } catch (ignored: Throwable) {}
+                                }
+                            }.forEach { it.await() }
                         }
                     }
                 }
@@ -134,12 +131,16 @@ object AnimeEmbedResolver {
             }
         }
 
-        if (foundStreams.isNotEmpty()) {
-            return@withContext AnimeResolveResult(
-                streams = foundStreams.values.toList(),
-                subtitles = foundSubs.values.toList(),
-                audios = foundAudios.values.toList()
-            )
+        if (sniffed.isNotEmpty()) {
+            val streams = withContext(Dispatchers.IO) { probeAndClassify(sniffed.values.toList()) }
+            streams.forEach { st -> if (foundStreams.putIfAbsent(st.url, st) == null) onStreamFound?.invoke(st) }
+            if (foundStreams.isNotEmpty()) {
+                return@withContext AnimeResolveResult(
+                    streams = foundStreams.values.toList(),
+                    subtitles = foundSubs.values.toList(),
+                    audios = foundAudios.values.toList()
+                )
+            }
         }
 
         var webView: WebView? = null
@@ -163,19 +164,12 @@ object AnimeEmbedResolver {
                         val rawSource = obj.optString("source")
                         if (rawSource.isNotBlank()) {
                             val streamUrl = resolveAbsoluteUrl(BASE_ORIGIN, rawSource)
-                            val stream = AnimeStream(
-                                sourceId = SOURCE_ID,
-                                sourceName = SOURCE_NAME,
+                            sniffed.putIfAbsent(streamUrl, AnimeStreamClassifier.Candidate(
                                 url = streamUrl,
-                                quality = 0,
-                                format = ExtractorLinkType.M3U8,
                                 headers = mapOf("Referer" to embedUrl, "User-Agent" to USER_AGENT),
-                                referer = embedUrl
-                            )
-                            if (foundStreams.putIfAbsent(streamUrl, stream) == null) {
-                                Log.d(TAG, "AnimeEmbed stream received via bridge: $streamUrl")
-                                onStreamFound?.invoke(stream)
-                            }
+                                referer = embedUrl,
+                                tag = "bridge",
+                            ))
                         }
 
                         val tracks = obj.optJSONArray("tracks")
@@ -313,24 +307,11 @@ object AnimeEmbedResolver {
                     // Check for HLS media endpoint /media/{token} or playlist
                     val isHlsStream = (lower.contains("/media/") || lower.contains(".m3u8") || lower.contains("playlist.txt") || lower.contains("master.txt")) && !lower.contains(".ts") && !isThumbnailOrStoryboard(urlStr)
                     if (isHlsStream) {
-                        val quality = parseQuality(urlStr)
-                        val isMulti = quality == 0 || lower.contains("master") || lower.contains("playlist")
-                        val effQuality = if (isMulti) 0 else quality
-                        val sName = if (effQuality == 0) "$SOURCE_NAME (متعدد الدقة)" else "$SOURCE_NAME - سيرفر إضافي ${effQuality}p"
-                        val sId = if (effQuality == 0) SOURCE_ID else "${SOURCE_ID}_extra_${effQuality}"
-                        val stream = AnimeStream(
-                            sourceId = sId,
-                            sourceName = sName,
-                            url = urlStr,
-                            quality = effQuality,
-                            format = ExtractorLinkType.M3U8,
-                            headers = headers,
-                            referer = referer
-                        )
-                        if (foundStreams.putIfAbsent(urlStr, stream) == null) {
-                            Log.d(TAG, "AnimeEmbed /media/ stream detected: $sName -> $urlStr")
-                            onStreamFound?.invoke(stream)
-                        }
+                        // A /media/ child rendition requested by hls.js is filtered later by the classifier.
+                        sniffed.putIfAbsent(urlStr, AnimeStreamClassifier.Candidate(
+                            url = urlStr, headers = headers, referer = referer, tag = "webview",
+                            hintHeight = parseQuality(urlStr),
+                        ))
                     }
 
                     // Check for subtitle requests
@@ -362,7 +343,7 @@ object AnimeEmbedResolver {
                 while (waitElapsed < timeoutMs) {
                     delay(300L)
                     waitElapsed += 300L
-                    if (foundStreams.isNotEmpty() && waitElapsed >= 3_000L) {
+                    if (sniffed.isNotEmpty() && waitElapsed >= 3_000L) {
                         delay(1_000L)
                         break
                     }
@@ -379,12 +360,25 @@ object AnimeEmbedResolver {
             } catch (ignored: Throwable) {}
         }
 
+        if (foundStreams.isEmpty() && sniffed.isNotEmpty()) {
+            val streams = withContext(Dispatchers.IO) { probeAndClassify(sniffed.values.toList()) }
+            streams.forEach { st -> if (foundStreams.putIfAbsent(st.url, st) == null) onStreamFound?.invoke(st) }
+        }
+
         AnimeResolveResult(
             streams = foundStreams.values.toList(),
             subtitles = foundSubs.values.toList(),
             audios = foundAudios.values.toList()
         )
     }
+
+    private suspend fun probeAndClassify(candidates: List<AnimeStreamClassifier.Candidate>): List<AnimeStream> =
+        kotlinx.coroutines.coroutineScope {
+            val probed = candidates.distinctBy { it.url }.take(16).map { c ->
+                async(Dispatchers.IO) { AnimeStreamClassifier.probe(c) }
+            }.map { it.await() }
+            AnimeStreamClassifier.classify(2, SOURCE_ID, probed)
+        }
 
     private fun parseQuality(url: String): Int {
         val regex = Regex("""(?i)\b(\d{3,4})p\b""")

@@ -94,10 +94,14 @@ fun DetailScreen(
                             onPlay = { if (!item.isUnreleased()) onPlay(item) },
                             onFav = { onFavorite(item.id) },
                             lockedUntil = if (item.isUnreleased())
-                                "${if (item.kind == ApixKind.MOVIE) "الفيلم" else "المسلسل"} سينزل بتاريخ ${ReleaseDates.display(item.releaseDate)}" else null,
+                                "${if (item.kind == ApixKind.MOVIE || item.isAnimeMovie()) "الفيلم" else "المسلسل"} سينزل بتاريخ ${ReleaseDates.display(item.releaseDate)}" else null,
                         )
-                        if (item.isUnreleased() && item.tmdbId > 0) {
-                            val enabled = (if (item.kind == ApixKind.MOVIE) "movie:" else "tv:") + item.tmdbId in state.followedReleases
+                        // Anime films never get notification buttons: notifications are for series only.
+                        val animeFilm = item.isAnimeMovie() || (item.kind == ApixKind.MOVIE && (item.isTimdpAnime() || item.isAnime()))
+                        if (animeFilm) {
+                            // no release / series notification for anime films
+                        } else if (item.isUnreleased() && item.tmdbId > 0) {
+                            val enabled = (if (item.kind == ApixKind.MOVIE || item.isAnimeMovie()) "movie:" else "tv:") + item.tmdbId in state.followedReleases
                             Spacer(Modifier.height(12.dp))
                             ApixActionButton(
                                 text = if (enabled) "إيقاف تنبيه النزول" else "نبّهني عند النزول",
@@ -106,7 +110,7 @@ fun DetailScreen(
                                 highlighted = enabled,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                        } else if (item.kind != ApixKind.MOVIE && item.tmdbId > 0) {
+                        } else if (item.kind != ApixKind.MOVIE && !item.isAnimeMovie() && item.tmdbId > 0) {
                             val enabled = item.tmdbId in state.followedSeries
                             Spacer(Modifier.height(12.dp))
                             ApixActionButton(

@@ -123,6 +123,8 @@ object AniListService {
           startDate { year month day }
           title { romaji english native }
           synonyms
+          averageScore
+          description(asHtml: false)
           relations {
             edges {
               relationType
@@ -134,6 +136,33 @@ object AniListService {
                 startDate { year month day }
                 title { romaji english native }
               }
+            }
+          }
+        }
+      }
+    }
+    """
+
+    private const val MEDIA_RELATIONS_QUERY = """
+    query (${'$'}id: Int) {
+      Media(id: ${'$'}id, type: ANIME) {
+        id
+        format
+        status
+        episodes
+        startDate { year month day }
+        title { romaji english native }
+        relations {
+          edges {
+            relationType
+            node {
+              id
+              format
+              type
+              status
+              episodes
+              startDate { year month day }
+              title { romaji english native }
             }
           }
         }
@@ -665,8 +694,8 @@ object AniListService {
     )
 
     /**
-     * Dynamically matches a TMDB anime item to its corresponding AniList ID on-demand at playback time.
-     * No caching or database persistence is performed.
+     * Dynamically matches a TMDB anime item to its AniList entry and episode at playback time.
+     * Every AniList request here is live: no cache, no database, nothing persisted.
      */
     suspend fun matchTmdbToAniList(
         searchTitle: String,
@@ -678,108 +707,53 @@ object AniListService {
         episodeNumber: Int = 1,
         isMovie: Boolean = false,
         tmdbToken: String = "",
+        tmdbSeasons: List<AnimeEpisodeMapper.TmdbSeason> = emptyList(),
+        overview: String = "",
+        rating: Double = 0.0,
     ): AniListMatch? {
-        val candidates = (listOf(englishTitle, searchTitle, nativeTitle) + alternativeTitles)
+        val titles = (listOf(englishTitle, searchTitle, nativeTitle) + alternativeTitles)
             .map { it.trim() }
             .filter { it.isNotBlank() && it.length >= 2 }
-            .distinct()
+            .distinctBy { AnimeEpisodeMapper.normalizeTitle(it) }
+        if (titles.isEmpty()) return null
 
-        if (candidates.isEmpty()) return null
+        val hints = AnimeEpisodeMapper.TmdbHints(
+            titles = titles,
+            year = year.take(4).toIntOrNull() ?: 0,
+            overview = overview,
+            rating = rating,
+            isMovie = isMovie,
+        )
 
-        for (queryStr in candidates) {
-            val queryWithSeason = if (!isMovie && seasonNumber > 1) "$queryStr Season $seasonNumber" else queryStr
-            val vars = mapOf("search" to queryWithSeason, "type" to "ANIME")
-            val result = executeQuery(SEARCH_MATCH_QUERY, vars, "match_${queryWithSeason.hashCode()}")
-            val mediaArray = result?.optJSONObject("Page")?.optJSONArray("media")
-            if (mediaArray != null && mediaArray.length() > 0) {
-                if (isMovie) {
-                    for (i in 0 until mediaArray.length()) {
-                        val m = mediaArray.optJSONObject(i) ?: continue
-                        val fmt = m.optString("format")
-                        if (fmt == "MOVIE" || fmt.isBlank()) {
-                            return AniListMatch(
-                                aniListId = m.optInt("id"),
-                                episodeNumber = 1,
-                                matchedTitle = m.optJSONObject("title")?.optString("romaji").orEmpty()
-                            )
-                        }
-                    }
-                    val first = mediaArray.optJSONObject(0)
-                    if (first != null) {
-                        return AniListMatch(
-                            aniListId = first.optInt("id"),
-                            episodeNumber = 1,
-                            matchedTitle = first.optJSONObject("title")?.optString("romaji").orEmpty()
-                        )
-                    }
-                } else {
-                    if (seasonNumber > 1) {
-                        for (i in 0 until mediaArray.length()) {
-                            val m = mediaArray.optJSONObject(i) ?: continue
-                            val romaji = m.optJSONObject("title")?.optString("romaji", "").orEmpty()
-                            val eng = m.optJSONObject("title")?.optString("english", "").orEmpty()
-                            val romanSeason = when (seasonNumber) { 2 -> "II"; 3 -> "III"; 4 -> "IV"; 5 -> "V"; else -> "" }
-                            val seasonRegex = Regex("(?i)\\b(?:season\\s*${seasonNumber}|${seasonNumber}(?:nd|rd|th|st)\\s*season|part\\s*${seasonNumber}|cour\\s*${seasonNumber}${if (romanSeason.isNotEmpty()) "|\\b$romanSeason\\b" else ""})\\b")
-                            if (seasonRegex.containsMatchIn(romaji) || seasonRegex.containsMatchIn(eng)) {
-                                return AniListMatch(
-                                    aniListId = m.optInt("id"),
-                                    episodeNumber = episodeNumber,
-                                    matchedTitle = romaji.ifBlank { eng }
-                                )
-                            }
-                        }
-                    }
-
-                    val baseVars = mapOf("search" to queryStr, "type" to "ANIME")
-                    val baseResult = executeQuery(SEARCH_MATCH_QUERY, baseVars, "match_base_${queryStr.hashCode()}")
-                    val baseMedia = baseResult?.optJSONObject("Page")?.optJSONArray("media")?.optJSONObject(0)
-                        ?: mediaArray.optJSONObject(0)
-
-                    if (baseMedia != null) {
-                        if (seasonNumber <= 1) {
-                            return AniListMatch(
-                                aniListId = baseMedia.optInt("id"),
-                                episodeNumber = episodeNumber,
-                                matchedTitle = baseMedia.optJSONObject("title")?.optString("romaji").orEmpty()
-                            )
-                        }
-
-                        val relations = baseMedia.optJSONObject("relations")?.optJSONArray("edges")
-                        val sequels = mutableListOf<JSONObject>()
-                        if (relations != null) {
-                            for (r in 0 until relations.length()) {
-                                val edge = relations.optJSONObject(r) ?: continue
-                                if (edge.optString("relationType") == "SEQUEL") {
-                                    edge.optJSONObject("node")?.let { sequels.add(it) }
-                                }
-                            }
-                        }
-                        sequels.sortWith(compareBy<JSONObject> {
-                            it.optJSONObject("startDate")?.optInt("year", 0) ?: 0
-                        }.thenBy {
-                            it.optJSONObject("startDate")?.optInt("month", 0) ?: 0
-                        })
-
-                        val sequelIndex = seasonNumber - 2
-                        if (sequelIndex in sequels.indices) {
-                            val seq = sequels[sequelIndex]
-                            return AniListMatch(
-                                aniListId = seq.optInt("id"),
-                                episodeNumber = episodeNumber,
-                                matchedTitle = seq.optJSONObject("title")?.optString("romaji").orEmpty()
-                            )
-                        }
-
-                        return AniListMatch(
-                            aniListId = baseMedia.optInt("id"),
-                            episodeNumber = episodeNumber,
-                            matchedTitle = baseMedia.optJSONObject("title")?.optString("romaji").orEmpty()
-                        )
-                    }
-                }
-            }
+        // Live search with the strongest few titles (English, original, then alternatives).
+        val pool = LinkedHashMap<Int, JSONObject>()
+        for (q in titles.take(4)) {
+            val result = executeQuery(SEARCH_MATCH_QUERY, mapOf("search" to q, "type" to "ANIME"), cacheKey = null)
+            val arr = result?.optJSONObject("Page")?.optJSONArray("media") ?: continue
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { m -> pool.putIfAbsent(m.optInt("id"), m) }
+            // A confident English/original match ends the search early.
+            val top = AnimeEpisodeMapper.best(pool.values, hints)
+            if (top != null && AnimeEpisodeMapper.score(top, hints) >= 2.6) break
         }
-        return null
+        val best = AnimeEpisodeMapper.best(pool.values, hints) ?: return null
+        val bestTitle = best.optJSONObject("title")?.optString("romaji").orEmpty()
+
+        if (isMovie) {
+            return AniListMatch(best.optInt("id"), 1, bestTitle)
+        }
+
+        val absolute = AnimeEpisodeMapper.absoluteEpisode(tmdbSeasons, seasonNumber, episodeNumber)
+        val fetch: suspend (Int) -> JSONObject? = { id ->
+            executeQuery(MEDIA_RELATIONS_QUERY, mapOf("id" to id), cacheKey = null)?.optJSONObject("Media")
+        }
+        val mapped = runCatching { AnimeEpisodeMapper.mapAbsolute(best, absolute, fetch = fetch) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+        if (mapped != null) {
+            Log.d(TAG, "AniList map: TMDB S${seasonNumber}E$episodeNumber (abs $absolute) -> ${mapped.first} ep ${mapped.second}")
+            return AniListMatch(mapped.first, mapped.second, bestTitle)
+        }
+        return AniListMatch(best.optInt("id"), episodeNumber, bestTitle)
     }
 
 }

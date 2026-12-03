@@ -127,7 +127,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     originalCategories = cats
                     _uiState.update { it.copy(isLoading = false, error = null) }
                     applyLiveSource()
-                    preloadImages(cats.flatMap { c -> c.channels?.values?.map { it.imageUrl } ?: emptyList() })
+                    categoryLogoUrls = cats.flatMap { c -> c.channels?.values?.map { it.imageUrl } ?: emptyList() }
+                    preloadImages(categoryLogoUrls ?: emptyList())
+                    syncLogos()
                 }
             }
 
@@ -135,7 +137,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             launch {
                 SupabaseRepository.observeSideMenus().collect { menus ->
                     _sideMenus.value = menus
-                    preloadImages(menus.values.flatMap { m -> m.channels?.values?.map { it.imageUrl } ?: emptyList() })
+                    menuLogoUrls = menus.values.flatMap { m -> m.channels?.values?.map { it.imageUrl } ?: emptyList() }
+                    preloadImages(menuLogoUrls ?: emptyList())
+                    syncLogos()
                 }
             }
 
@@ -193,6 +197,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Warm Coil disk cache with all channel images so they render instantly & offline. */
+    @Volatile private var categoryLogoUrls: List<String>? = null
+    @Volatile private var menuLogoUrls: List<String>? = null
+
+    /** Stores channel logos privately; only runs once both lists are known so pruning is safe. */
+    private fun syncLogos() {
+        val cats = categoryLogoUrls ?: return
+        val menus = menuLogoUrls ?: return
+        val ctx = getApplication<Application>().applicationContext
+        viewModelScope.launch {
+            runCatching { com.apix.app.util.ChannelLogoStore.sync(ctx, cats + menus) }
+        }
+    }
+
     private fun preloadImages(urls: List<String>) {
         val ctx = getApplication<Application>().applicationContext
         urls.filter { it.isNotEmpty() }.distinct().forEach { url ->

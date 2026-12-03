@@ -668,13 +668,13 @@ fun AppNavigation(
         targetState = currentScreen,
         transitionSpec = {
             val enter = androidx.compose.animation.fadeIn(
-                androidx.compose.animation.core.tween(220)
+                androidx.compose.animation.core.tween(140)
             ) + androidx.compose.animation.slideInHorizontally(
-                animationSpec = androidx.compose.animation.core.tween(220),
-                initialOffsetX = { it / 12 }
+                animationSpec = androidx.compose.animation.core.tween(160),
+                initialOffsetX = { it / 16 }
             )
             val exit = androidx.compose.animation.fadeOut(
-                androidx.compose.animation.core.tween(120)
+                androidx.compose.animation.core.tween(80)
             )
             enter togetherWith exit
         },
@@ -698,38 +698,13 @@ fun AppNavigation(
                 )
             }
             is Screen.SubChannels -> {
-                var showLoading by remember { mutableStateOf(!isNavigatingBack) }
-
-                LaunchedEffect(showLoading) {
-                    if (showLoading) {
-                        delay(1300L) 
-                        showLoading = false
-                    }
-                }
-
-                androidx.compose.animation.Crossfade(targetState = showLoading, label = "subLoad") { loading ->
-                    if (loading) {
-                        androidx.compose.foundation.layout.Box(
-                            modifier = androidx.compose.ui.Modifier
-                                .fillMaxSize()
-                                .background(androidx.compose.ui.graphics.Color.Black),
-                            contentAlignment = androidx.compose.ui.Alignment.Center
-                        ) {
-                            androidx.compose.material3.CircularProgressIndicator(
-                                color = com.apix.app.ui.theme.Gold,
-                                strokeWidth = 4.dp,
-                                modifier = androidx.compose.ui.Modifier.size(56.dp)
-                            )
-                        }
-                    } else {
-                        SubChannelScreen(
-                            menuName = screen.menuName,
-                            channels = screen.channels,
-                            onChannelClick = { packageList = screen.channels; packageCurrentId = it.id; handleChannelClick(it, true) },
-                            onBack = { goBack() }
-                        )
-                    }
-                }
+                // Open the package instantly — no artificial loading delay.
+                SubChannelScreen(
+                    menuName = screen.menuName,
+                    channels = screen.channels,
+                    onChannelClick = { packageList = screen.channels; packageCurrentId = it.id; handleChannelClick(it, true) },
+                    onBack = { goBack() }
+                )
             }
             is Screen.Search -> {
                 SearchScreen(

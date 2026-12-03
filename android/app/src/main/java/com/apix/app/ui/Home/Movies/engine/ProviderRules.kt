@@ -9,6 +9,8 @@ data class MoviesConfig(
     @SerializedName("timpdEnabled") val timpdEnabled: Boolean = true,
     @SerializedName("vidyEnabled") val vidyEnabled: Boolean = true,
     @SerializedName("vixsrcEnabled") val vixsrcEnabled: Boolean = true,
+    /** CinemaOS WebView engine (movies + series). Missing in older panel JSON => enabled. */
+    @SerializedName("cinemaOsEnabled") val cinemaOsEnabled: Boolean = true,
     @SerializedName("animeSource1Enabled") val animeSource1Enabled: Boolean = true,
     @SerializedName("animeSource2Enabled") val animeSource2Enabled: Boolean = true,
     @SerializedName("playerType") val playerType: String = "kt",

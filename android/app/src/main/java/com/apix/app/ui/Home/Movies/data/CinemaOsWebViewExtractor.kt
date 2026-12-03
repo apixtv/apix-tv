@@ -58,11 +58,13 @@ object CinemaOsWebViewExtractor {
 
     // Passive capture: allow CinemaOS to finish its automatic server scan, then require
     // a quiet window for both scrape responses and media/subtitle resources.
-    private const val MIN_SCAN_MS = 20_000L
-    private const val SCAN_QUIET_MS = 12_000L
+    private const val MIN_SCAN_MS = 12_000L
+    private const val SCAN_QUIET_MS = 8_000L
     private const val MANIFEST_QUIET_MS = 6_000L
-    private const val FALLBACK_SCAN_MS = 45_000L
-    private const val MAX_SCAN_MS = 180_000L
+    private const val FALLBACK_SCAN_MS = 30_000L
+    private const val MAX_SCAN_MS = 120_000L
+    /** A manifest is offered live once it has been seen this long without failing. */
+    private const val LIVE_EMIT_AFTER_MS = 1_500L
     private const val POLL_MS = 500L
     private val HTTP_URL_PATTERN = Regex("""https?://[^\s"'<>]+""", RegexOption.IGNORE_CASE)
 
@@ -297,6 +299,35 @@ object CinemaOsWebViewExtractor {
             )
         }
         val state = CaptureState(playerUrl, emitLiveSubtitle)
+        // Servers are offered to the player as soon as each manifest is seen (not only after the
+        // whole scan), so CinemaOS shows up in the server list while the page keeps scanning.
+        val emittedMedia = ConcurrentHashMap.newKeySet<String>()
+        val serverCounter = AtomicInteger(0)
+        fun emitMedia(candidate: MediaCandidate, userAgent: String) {
+            if (!emittedMedia.add(canonicalManifestKey(candidate.url))) return
+            val serverIndex = serverCounter.incrementAndGet()
+            val headers = when (candidate.kind) {
+                MediaKind.HLS -> hlsPlaybackHeaders(candidate.headers, playerUrl, userAgent)
+                MediaKind.DASH -> emptyMap()
+            }
+            val linkType = when (candidate.kind) {
+                MediaKind.HLS -> ExtractorLinkType.M3U8
+                MediaKind.DASH -> ExtractorLinkType.DASH
+            }
+            onLink(
+                newExtractorLink(
+                    source = "مصدر سيرفري $serverIndex",
+                    name = "Auto",
+                    url = candidate.url,
+                    type = linkType,
+                ) {
+                    sourceId = "cinemaos_server_$serverIndex"
+                    quality = candidateMaxQuality(candidate)
+                    referer = headers["Referer"].orEmpty()
+                    this.headers = headers
+                }
+            )
+        }
 
         onProgress("CinemaOS: فتح المشغّل...")
 
@@ -346,6 +377,10 @@ object CinemaOsWebViewExtractor {
                         evaluateSnapshot(webView)?.let(state::addPerformanceSnapshot)
 
                         val now = SystemClock.elapsedRealtime()
+                        state.media.values
+                            .filter { !state.failedUrls.contains(it.url) && now - it.firstSeenAt >= LIVE_EMIT_AFTER_MS }
+                            .sortedBy { it.firstSeenAt }
+                            .forEach { emitMedia(it, state.defaultUserAgent.get()) }
                         val elapsed = now - scanStart
                         val lastScan = state.lastScanRequestAt.get()
                         val lastManifest = state.lastManifestAt.get()
@@ -417,38 +452,7 @@ object CinemaOsWebViewExtractor {
             return
         }
 
-        mediaCandidates.forEachIndexed { index, candidate ->
-            val serverIndex = index + 1
-            val serverName = "مصدر سيرفري $serverIndex"
-            // CinemaOS HLS endpoints require the CinemaOS Referer and Origin.
-            // The direct MPD endpoint is public to the player and must be passed without headers.
-            val headers = when (candidate.kind) {
-                MediaKind.HLS -> hlsPlaybackHeaders(
-                    candidate.headers,
-                    playerUrl,
-                    captured.defaultUserAgent.get(),
-                )
-                MediaKind.DASH -> emptyMap()
-            }
-            val linkType = when (candidate.kind) {
-                MediaKind.HLS -> ExtractorLinkType.M3U8
-                MediaKind.DASH -> ExtractorLinkType.DASH
-            }
-
-            onLink(
-                newExtractorLink(
-                    source = serverName,
-                    name = "Auto",
-                    url = candidate.url,
-                    type = linkType,
-                ) {
-                    sourceId = "cinemaos_server_$serverIndex"
-                    quality = candidateMaxQuality(candidate)
-                    referer = headers["Referer"].orEmpty()
-                    this.headers = headers
-                }
-            )
-        }
+        mediaCandidates.forEach { candidate -> emitMedia(candidate, captured.defaultUserAgent.get()) }
 
         subtitleCandidates.forEach { candidate ->
             if (captured.emittedSubtitles.add(candidate.url)) {

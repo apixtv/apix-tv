@@ -35,6 +35,7 @@ class ApixApplication : Application(), ImageLoaderFactory {
         // Bind the smart debug-toast dispatcher BEFORE any guard runs.
         try { com.apix.app.security.TostInfo.init(applicationContext) } catch (_: Throwable) {}
         coil.Coil.setImageLoader(newImageLoader())
+        try { com.apix.app.util.ChannelLogoStore.init(applicationContext) } catch (_: Throwable) {}
         try { RealtimeNotificationManager.start(applicationContext) } catch (_: Throwable) {}
         // Instant, network-free enforcement of a previously cached ban.
         checkCachedBanEarly()
@@ -59,11 +60,14 @@ class ApixApplication : Application(), ImageLoaderFactory {
     private fun registerRuntimeGuard() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
+                com.apix.app.util.DisplayRefresh.apply(activity)
                 try { RealtimeNotificationManager.ensureConnected(applicationContext) } catch (_: Throwable) {}
                 com.apix.app.security.InterceptionGuard.refresh(applicationContext)
                 runRuntimeGuard(activity)
             }
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                com.apix.app.util.DisplayRefresh.apply(activity)
+            }
             override fun onActivityStarted(activity: Activity) {}
             override fun onActivityPaused(activity: Activity) {}
             override fun onActivityStopped(activity: Activity) {}

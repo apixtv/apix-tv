@@ -71,8 +71,12 @@ fun ChannelCard(
     ) {
         // Channel image
         if (channel.imageUrl.isNotEmpty()) {
+            val logoContext = androidx.compose.ui.platform.LocalContext.current
+            val logoModel = androidx.compose.runtime.remember(channel.imageUrl) {
+                com.apix.app.util.ChannelLogoStore.model(logoContext, channel.imageUrl)
+            }
             AsyncImage(
-                model = channel.imageUrl,
+                model = logoModel,
                 contentDescription = channel.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

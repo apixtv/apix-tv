@@ -111,7 +111,8 @@ data class ApixItem(
 ) {
     fun isAniList(): Boolean = contentProvider.equals("ANILIST", ignoreCase = true) || (aniListId > 0 && tmdbId == 0)
     fun isAnimeMovie(): Boolean =
-        kind == ApixKind.ANIME && (subtitle.trim().contains("فيلم") || tags.contains("movie") || id.contains("anime_movie") || id.startsWith("movie_"))
+        kind == ApixKind.ANIME && (subtitle.trim().contains("فيلم") || tags.any { it.equals("movie", ignoreCase = true) } ||
+            id.contains("anime_movie") || id.startsWith("movie_") || id.startsWith("anime_movies_") || id.contains(":movie:"))
     fun isAnime(): Boolean =
         kind == ApixKind.ANIME || isTimdpAnime() || isAniList() || aniListId > 0
     fun isTimdpAnime(): Boolean =

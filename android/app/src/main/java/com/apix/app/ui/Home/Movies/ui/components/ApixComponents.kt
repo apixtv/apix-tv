@@ -99,17 +99,19 @@ fun ApixActionButton(
 @Composable
 fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () -> Unit, modifier: Modifier = Modifier, lockedUntil: String? = null) {
     val shape = RoundedCornerShape(24.dp)
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val heroBorder by animateColorAsState(if (focused) ApixGold else Color.Transparent, label = "hero_border")
     val posterImg = item.posterUrl.ifBlank { item.backdropUrl }
     val backdropImg = item.backdropUrl.ifBlank { item.posterUrl }
 
+    // The card height is driven ONLY by its text/poster content. Background art uses
+    // matchParentSize(), so a tall season/backdrop image can never stretch the card.
     Box(
         modifier = modifier
             .fillMaxWidth()
+            // Fixed height: neither the backdrop art nor longer titles/overviews may change
+            // the card's size (Blade Runner 2099 / LOTR used to differ from Queen of Tears).
+            .height(250.dp)
             .clip(shape)
-            .border(if (focused) 2.5.dp else 1.dp, if (focused) heroBorder else Color.White.copy(alpha = 0.15f), shape)
+            .border(1.dp, Color.White.copy(alpha = 0.15f), shape)
             .background(Brush.verticalGradient(listOf(Color(0xFF221E18), Color(0xFF0D0D0D))))
     ) {
         if (backdropImg.isNotBlank()) {
@@ -117,11 +119,11 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
                 model = backdropImg,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.matchParentSize(),
             )
         }
         Box(
-            modifier = Modifier.fillMaxSize().background(
+            modifier = Modifier.matchParentSize().background(
                 Brush.verticalGradient(
                     listOf(
                         Color.Black.copy(alpha = 0.45f),
@@ -133,7 +135,7 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
         )
         Row(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -141,17 +143,17 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
             if (posterImg.isNotBlank()) {
                 Box(
                     modifier = Modifier
-                        .width(115.dp)
-                        .aspectRatio(2f / 3f)
+                        .width(112.dp)
+                        .height(168.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .border(1.5.dp, if (focused) ApixGold else Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
                         .background(Color(0xFF1A1A1A))
                 ) {
                     AsyncImage(
                         model = posterImg,
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.matchParentSize(),
                     )
                 }
             }
@@ -164,7 +166,9 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
                     item.subtitle.ifBlank { "الأبرز الآن" },
                     color = ApixGold,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -190,7 +194,7 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Lock, null, tint = ApixGold, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(lockedUntil, color = ApixGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(lockedUntil, color = ApixGold, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -198,27 +202,47 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (lockedUntil != null) {
-                        ApixActionButton(
-                            text = "المشاهدة مقفلة",
-                            icon = Icons.Default.Lock,
-                            onClick = {},
-                        )
-                    } else {
-                        ApixActionButton(
-                            text = "شاهد الآن",
-                            icon = Icons.Default.PlayArrow,
-                            onClick = onPlay,
-                        )
-                    }
                     ApixActionButton(
-                        text = if (favorite) "في المفضلة" else "المفضلة",
+                        text = if (lockedUntil != null) "مقفلة" else "شاهد الآن",
+                        icon = if (lockedUntil != null) Icons.Default.Lock else Icons.Default.PlayArrow,
+                        onClick = if (lockedUntil != null) ({}) else onPlay,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    HeroIconButton(
                         icon = if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        onClick = onFav,
+                        contentDescription = if (favorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
                         highlighted = favorite,
+                        onClick = onFav,
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HeroIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val active = focused || pressed
+    val bg by animateColorAsState(if (active) ApixGold else Color.Transparent, label = "hero_icon_bg")
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier
+            .size(44.dp)
+            .border(if (active) 3.dp else 1.dp, if (active || highlighted) ApixGold else Color(0xFF4A4A4A), RoundedCornerShape(20.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .focusable(interactionSource = interaction),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription, tint = if (active) Color.Black else ApixGold, modifier = Modifier.size(20.dp))
         }
     }
 }

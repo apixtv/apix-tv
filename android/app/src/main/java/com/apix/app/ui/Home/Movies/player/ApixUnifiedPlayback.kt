@@ -66,6 +66,9 @@ object ApixUnifiedPlayback {
     private fun serverKey(link: ExtractorLink): String {
         val sId = link.sourceId?.trim().orEmpty().lowercase(Locale.ROOT)
         if (sId.startsWith("anime_")) {
+            // Classified anime servers carry their own unique id (main / _multi_N / _qH_N).
+            if (sId != "anime_aniembed" && sId != "anime_animeembed") return sId
+            if (link.source.startsWith("مصدر رئيسي")) return sId
             val isMulti = link.quality == 0 || link.source.contains("متعدد الدقة") || link.name.contains("Auto", ignoreCase = true)
             if (!isMulti) {
                 val qTag = if (link.quality > 0) "${link.quality}p" else link.name.trim()
@@ -133,18 +136,27 @@ object ApixUnifiedPlayback {
 
         val linkComparator = compareBy<ExtractorLink> { link ->
             val src = link.source
-            val isS1Multi = link.sourceId == "anime_aniembed" && (link.quality == 0 || src.contains("متعدد الدقة"))
-            val isS2Multi = link.sourceId == "anime_animeembed" && (link.quality == 0 || src.contains("متعدد الدقة"))
+            val sid = link.sourceId.orEmpty()
+            val isS1Main = sid == "anime_aniembed"
+            val isS2Main = sid == "anime_animeembed"
             when {
-                isS1Multi -> 0
-                isS2Multi -> 1
-                link.sourceId?.startsWith("anime_") == true -> 2
-                src == "سيرفر الرئيسي" || src == "سيرفر الأساسي" -> 3
-                src == "سيرفر الأساسي 2" -> 4
-                else -> if (extractCinemaServerNumber(link) != null) 5 else 6
+                isS1Main -> 0
+                isS2Main -> 1
+                sid.startsWith("anime_aniembed_multi") -> 2
+                sid.startsWith("anime_animeembed_multi") -> 3
+                sid.startsWith("anime_aniembed") -> 4
+                sid.startsWith("anime_animeembed") -> 5
+                sid.startsWith("anime_") -> 6
+                src == "سيرفر الرئيسي" || src == "سيرفر الأساسي" -> 7
+                src == "سيرفر الأساسي 2" -> 8
+                else -> if (extractCinemaServerNumber(link) != null) 9 else 10
             }
         }.thenBy { link ->
             extractCinemaServerNumber(link) ?: Int.MAX_VALUE
+        }.thenBy { link ->
+            // Keep the classifier's own order: سيرفر متعدد 2 before 3, then the single-quality servers.
+            val sid = link.sourceId.orEmpty()
+            if (sid.startsWith("anime_")) sid.substringAfterLast('_').toIntOrNull() ?: 0 else 0
         }.thenByDescending { link ->
             ApixLinkPolicy.score(link)
         }
@@ -165,7 +177,10 @@ object ApixUnifiedPlayback {
                 // Preserve names supplied by identified sources (CinemaOS / Movie Engine 3).
                 // Anime resolvers already provide the required public labels for their stable source IDs.
                 // Normalize only unidentified legacy links.
-                val display = if (link.sourceId?.startsWith("anime_") == true) {
+                val display = if (link.sourceId?.startsWith("anime_") == true && link.source.trim().startsWith("مصدر رئيسي")) {
+                    // Classified by AnimeStreamClassifier: "مصدر رئيسي 1 (متعدد الدقة)", "... سيرفر متعدد 2", "... سيرفر دقة 1080".
+                    link.source.trim()
+                } else if (link.sourceId?.startsWith("anime_") == true) {
                     val sId = link.sourceId!!.lowercase(Locale.ROOT)
                     val baseName = if (sId.contains("aniembed")) "مصدر رئيسي 1" else "مصدر رئيسي 2"
                     val isMulti = link.quality == 0 || link.source.contains("متعدد الدقة") || link.name.contains("Auto", ignoreCase = true)

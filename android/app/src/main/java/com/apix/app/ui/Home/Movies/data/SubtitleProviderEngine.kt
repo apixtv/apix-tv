@@ -67,12 +67,14 @@ object SubtitleProviderEngine {
         isMovie: Boolean,
         season: Int? = null,
         episode: Int? = null,
+        absoluteEpisode: Int? = null,
     ): List<SubtitleData> = resolveDetailed(
         settings = settings,
         imdbId = imdbId,
         isMovie = isMovie,
         season = season,
         episode = episode,
+        absoluteEpisode = absoluteEpisode,
     ).subtitles
 
     suspend fun resolveDetailed(
@@ -81,6 +83,11 @@ object SubtitleProviderEngine {
         isMovie: Boolean,
         season: Int? = null,
         episode: Int? = null,
+        /**
+         * Anime only: the absolute episode number. IMDb/OpenSubtitles often lists long anime
+         * as S01E1100 while TMDB splits them into seasons, so both numberings are tried.
+         */
+        absoluteEpisode: Int? = null,
     ): ResolutionSummary = withContext(Dispatchers.IO) {
         val normalizedImdb = SubtitleLookupRules.contentId(imdbId)
             ?: throw IllegalArgumentException("Invalid IMDb/TMDB id")
@@ -148,18 +155,20 @@ object SubtitleProviderEngine {
                         }
                     }
 
-                    // 3. Additional multi-source free providers in parallel
-                    try {
-                        val multiSourceItems = fetchMultiSourceSubtitles(
-                            imdbId = normalizedImdb,
-                            isMovie = isMovie,
-                            season = season,
-                            episode = episode,
-                            maxPerLanguage = maxPerLanguage
-                        )
-                        collectedInternal.addAll(multiSourceItems)
-                    } catch (e: Exception) {
-                        Log.w(TAG, "internal:multisource failed: ${e.message}")
+                    // 3. Same free providers with the absolute anime numbering (S1E<absolute>).
+                    val altEpisode = absoluteEpisode?.takeIf { !isMovie && it > 0 && (it != episode || season != 1) }
+                    if (altEpisode != null) {
+                        runCatching {
+                            VidySubtitleExtractor.resolve(
+                                imdbId = normalizedImdb, season = 1, episode = altEpisode,
+                                maxPerLanguage = maxPerLanguage,
+                            )
+                        }.onSuccess { collectedInternal.addAll(it) }
+                        if (hasImdb) {
+                            runCatching {
+                                StremioSubtitleExtractor.resolve(normalizedImdb, 1, altEpisode, maxPerLanguage = maxPerLanguage)
+                            }.onSuccess { list -> collectedInternal.addAll(list.map { it.copy(source = "internal") }) }
+                        }
                     }
 
                     collectedInternal
@@ -457,135 +466,4 @@ object SubtitleProviderEngine {
         subtitles.mapNotNull { normalizeLanguage(it.languageCode.orEmpty()) }.toSet()
 
     private val SUPPORTED_FORMATS = setOf("srt", "vtt", "webvtt", "ass", "ssa", "ttml", "dfxp", "smi", "sami")
-
-    /**
-     * Queries direct, open subtitle providers concurrently.
-     * Providers include: YTS Subtitles, Subscene mirrors, OpenSubtitles mirrors, Addic7ed,
-     * Podnapisi, TV-Subtitles, Kitsunekko, AnimeTosho, and SubDL.
-     */
-    private suspend fun fetchMultiSourceSubtitles(
-        imdbId: String,
-        isMovie: Boolean,
-        season: Int?,
-        episode: Int?,
-        maxPerLanguage: Int
-    ): List<SubtitleData> = kotlinx.coroutines.coroutineScope {
-        val tasks = listOf(
-            // Provider 3: YTS Subtitles (movies)
-            async(Dispatchers.IO) {
-                if (!isMovie) return@async emptyList<SubtitleData>()
-                runCatching {
-                    val url = "https://yts-subs.com/movie-imdb/" + imdbId
-                    val req = Request.Builder()
-                        .url(url)
-                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-                        .build()
-                    val html = client.newCall(req).execute().use { it.body?.string().orEmpty() }
-                    val items = mutableListOf<SubtitleData>()
-                    val regex = Regex("<tr[^>]*>.*?<span class=\"sub-lang\">([^<]+)</span>.*?<a href=\"(/subtitles/[^\"]+)\"", RegexOption.DOT_MATCHES_ALL)
-                    for (match in regex.findAll(html)) {
-                        val langRaw = match.groupValues[1].trim()
-                        val subPath = match.groupValues[2].trim()
-                        val langCode = normalizeLanguage(langRaw) ?: continue
-                        if (langCode !in listOf("ar", "en")) continue
-                        val directUrl = "https://yts-subs.com" + subPath
-                        items.add(
-                            SubtitleData(
-                                originalName = if (langCode == "ar") "عربي (YTS)" else "English (YTS)",
-                                url = directUrl,
-                                mimeType = "application/x-subrip",
-                                headers = mapOf("User-Agent" to "Mozilla/5.0"),
-                                languageCode = langCode,
-                                source = "internal"
-                            )
-                        )
-                        if (items.size >= maxPerLanguage * 2) break
-                    }
-                    items
-                }.getOrDefault(emptyList())
-            },
-            // Provider 4: Subscene Mirrors
-            async(Dispatchers.IO) {
-                runCatching {
-                    val target = if (isMovie) "https://subscene.best/subtitles/movie-" + imdbId else "https://subscene.best/subtitles/series-" + imdbId
-                    val req = Request.Builder().url(target).header("User-Agent", "Mozilla/5.0").build()
-                    val html = client.newCall(req).execute().use { it.body?.string().orEmpty() }
-                    val items = mutableListOf<SubtitleData>()
-                    val regex = Regex("<a href=\"(/subtitles/[^\"]+)\"[^>]*>.*?<span>(Arabic|English)</span>", RegexOption.DOT_MATCHES_ALL)
-                    for (match in regex.findAll(html)) {
-                        val link = "https://subscene.best" + match.groupValues[1]
-                        val lang = if (match.groupValues[2].equals("Arabic", true)) "ar" else "en"
-                        items.add(
-                            SubtitleData(
-                                originalName = if (lang == "ar") "عربي (Subscene)" else "English (Subscene)",
-                                url = link,
-                                mimeType = "application/x-subrip",
-                                headers = mapOf("User-Agent" to "Mozilla/5.0"),
-                                languageCode = lang,
-                                source = "internal"
-                            )
-                        )
-                        if (items.size >= maxPerLanguage) break
-                    }
-                    items
-                }.getOrDefault(emptyList())
-            },
-            // Provider 5: Addic7ed (TV Series)
-            async(Dispatchers.IO) {
-                if (isMovie || season == null || episode == null) return@async emptyList<SubtitleData>()
-                runCatching {
-                    val url = "https://www.addic7ed.com/serie/" + imdbId + "/" + season + "/" + episode + "/8"
-                    val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()
-                    val res = client.newCall(req).execute()
-                    if (!res.isSuccessful) return@runCatching emptyList<SubtitleData>()
-                    listOf(
-                        SubtitleData(
-                            originalName = "عربي (Addic7ed)",
-                            url = url,
-                            mimeType = "application/x-subrip",
-                            headers = mapOf("User-Agent" to "Mozilla/5.0", "Referer" to "https://www.addic7ed.com"),
-                            languageCode = "ar",
-                            source = "internal"
-                        )
-                    )
-                }.getOrDefault(emptyList())
-            },
-            // Provider 6: AnimeTosho (Anime subtitles)
-            async(Dispatchers.IO) {
-                runCatching {
-                    val searchUrl = "https://animetosho.org/json?q=" + imdbId
-                    val req = Request.Builder().url(searchUrl).header("User-Agent", "Mozilla/5.0").build()
-                    val textResp = client.newCall(req).execute().use { it.body?.string().orEmpty() }
-                    val items = mutableListOf<SubtitleData>()
-                    val arr = org.json.JSONArray(textResp)
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        val subUrl = obj.optString("subtitles_url", "")
-                        if (subUrl.isNotBlank() && (subUrl.startsWith("http://") || subUrl.startsWith("https://"))) {
-                            items.add(
-                                SubtitleData(
-                                    originalName = "ترجمة أنمي (AnimeTosho)",
-                                    url = subUrl,
-                                    mimeType = "text/vtt",
-                                    headers = mapOf("User-Agent" to "Mozilla/5.0"),
-                                    languageCode = "ar",
-                                    source = "internal"
-                                )
-                            )
-                        }
-                    }
-                    items
-                }.getOrDefault(emptyList())
-            }
-        )
-
-        val out = mutableListOf<SubtitleData>()
-        tasks.forEach { task ->
-            val list = runCatching {
-                kotlinx.coroutines.withTimeoutOrNull(3500L) { task.await() }
-            }.getOrNull().orEmpty()
-            out.addAll(list)
-        }
-        out
-    }
 }
