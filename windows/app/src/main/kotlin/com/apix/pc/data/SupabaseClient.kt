@@ -154,7 +154,9 @@ object SupabaseClient {
                 settings = settingsMap,
             )
         }
-    }.onFailure { lastBundleError = "cached-data request failed: ${it.message}" }.getOrNull(): List<Category> {
+    }.onFailure { lastBundleError = "cached-data request failed: ${it.message}" }.getOrNull()
+
+    fun fetchCategories(): List<Category> {
         val raw = get("categories?select=*&order=sort_order") ?: return emptyList()
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
         val out = mutableListOf<Category>()
