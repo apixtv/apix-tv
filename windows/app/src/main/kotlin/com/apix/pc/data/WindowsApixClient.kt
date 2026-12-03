@@ -170,13 +170,13 @@ class WindowsApixClient {
                     .header("Accept", "application/json")
                     .header("Content-Type", "application/json; charset=utf-8")
                     .header("X-APiX-Engine", "3").build()
-                val response = runCatching {
+                val response = try {
                     http.newCall(request).execute().use { r ->
                         val raw = r.body?.string().orEmpty()
                         val root = runCatching { JSONObject(PayloadCipher.decryptIfNeeded(raw)) }.getOrNull()
                         Triple(r.code, r.isSuccessful, root)
                     }
-                }.getOrElse {
+                } catch (_: Exception) {
                     if (attempt < 2) continue
                     moveNext = true
                     break
@@ -493,7 +493,7 @@ class WindowsApixClient {
     private fun normalizeSubtitleWorker(raw: String): String? = runCatching {
         val uri = URI(raw.trim().trimEnd('/'))
         if (uri.scheme != "https" || uri.host.isNullOrBlank() || uri.userInfo != null) return null
-        val full = uri.toString().trimEnd("/")
+        val full = uri.toString().trimEnd('/')
         if (uri.path.orEmpty().trimEnd('/').endsWith("/v1/subtitles")) full else "$full/v1/subtitles"
     }.getOrNull()
 }
