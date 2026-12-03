@@ -50,9 +50,9 @@ Deno.test("subdl keeps only selected languages and the requested episode", async
 
 Deno.test("Wyzie searches by the selected AniList entry and its local episode", async () => {
   const orig = globalThis.fetch;
-  let requested: URL | null = null;
+  const requested: URL[] = [];
   globalThis.fetch = (async input => {
-    requested = new URL(String(input));
+    requested.push(new URL(String(input)));
     return new Response(JSON.stringify([
       { url: "https://sub.wyzie.io/c/anime-ar", language: "ar", format: "ass" },
     ]), { status: 200 });
@@ -63,9 +63,11 @@ Deno.test("Wyzie searches by the selected AniList entry and its local episode", 
       { ...req, isAnime: true, aniListId: 21, aniListEpisode: 5, absoluteEpisode: 56, season: 2, episode: 8 },
     );
     assert(out.length === 1 && out[0].episode === 5, "AniList result uses entry-local episode");
-    assert(requested?.searchParams.get("anilist") === "21", "AniList ID sent");
-    assert(requested?.searchParams.get("episode") === "5", "mapped episode sent");
-    assert(!requested?.searchParams.has("id") && !requested?.searchParams.has("season"), "do not mix AniList id with TMDB season");
+    assert(requested.length === 1, "one AniList search is enough when it succeeds");
+    const query = requested[0]!;
+    assert(query.searchParams.get("anilist") === "21", "AniList ID sent");
+    assert(query.searchParams.get("episode") === "5", "mapped episode sent");
+    assert(!query.searchParams.has("id") && !query.searchParams.has("season"), "do not mix AniList id with TMDB season");
   } finally { globalThis.fetch = orig; }
 });
 
