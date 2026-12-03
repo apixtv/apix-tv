@@ -23,6 +23,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apix.pc.data.StreamConfig
+import com.apix.pc.data.WindowsApixClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.apix.pc.ui.AppViewModel
 import com.apix.pc.ui.components.ApixLogo
 import com.apix.pc.ui.theme.Gold
@@ -47,8 +51,8 @@ fun GateScreen(
     var userAgent by remember { mutableStateOf("") }
     var referer by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-
-    val expected = vm.bypassCode.value
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         Column(
@@ -62,7 +66,7 @@ fun GateScreen(
                 color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold
             )
             Text(
-                vm.gateSubtitle.value.ifBlank { "أدخل كود الدخول أو رابط بث للتشغيل المباشر" },
+                vm.gateSubtitle.value.ifBlank { "أدخل كود VIP المخصص لهذا الجهاز" },
                 color = Color.White.copy(alpha = 0.7f),
                 fontSize = 13.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 4.dp, bottom = 24.dp)
@@ -70,23 +74,33 @@ fun GateScreen(
 
             // ─── Bypass code ─────────────────────────────────────────────
             GateField(
-                value = code, onValueChange = { code = it.filter { c -> c.isDigit() }.take(8) },
+                value = code, onValueChange = { code = it.filter { ch -> ch.isLetterOrDigit() || ch in "-_." }.take(80) },
                 placeholder = "كود الدخول (مثال 2026)",
-                isPassword = true, keyboardType = KeyboardType.NumberPassword,
+                isPassword = true, keyboardType = KeyboardType.Text,
             )
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = {
-                    if (expected.isNotBlank() && code.trim() == expected.trim()) onUnlock()
-                    else error = "كود غير صحيح"
+                    busy = true
+                    error = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { WindowsApixClient().verifyVip(code.trim()) }
+                        }
+                        result.onSuccess { onUnlock() }
+                            .onFailure { error = it.message ?: "تعذّر التحقق من كود VIP" }
+                        busy = false
+                    }
                 },
+                enabled = !busy && code.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
-                Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                if (busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.Black, strokeWidth = 2.dp)
+                else Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("فتح التطبيق", fontWeight = FontWeight.Bold)
+                Text(if (busy) "جارٍ التحقق..." else "التحقق وفتح APiX TV", fontWeight = FontWeight.Bold)
             }
 
             HorizontalDivider(

@@ -71,9 +71,12 @@ fun JcefPlayer(stream: StreamConfig, bridge: ShakaBridge, modifier: Modifier = M
             ?: error("shaka_player.html missing from resources")
         val ck = if (!stream.drmKeyId.isNullOrBlank() && !stream.drmKey.isNullOrBlank())
             "${stream.drmKeyId}:${stream.drmKey}" else ""
+        val sub = stream.subtitleUrl?.takeIf { it.isNotBlank() }
         val q = "?url=${URLEncoder.encode(stream.url, "UTF-8")}" +
                 if (ck.isNotEmpty()) "&ck=${URLEncoder.encode(ck, "UTF-8")}" else ""
-        html.toString() + q
+        val withSubtitle = if (sub != null) q + "&sub=${URLEncoder.encode(sub, "UTF-8")}" else q
+        val language = stream.subtitleLanguage?.takeIf { it.isNotBlank() } ?: "ar"
+        html.toString() + withSubtitle + if (sub != null) "&subLang=${URLEncoder.encode(language, "UTF-8")}" else ""
     }
     val browser: CefBrowser = remember(pageUrl) { client.createBrowser(pageUrl, false, false) }
 

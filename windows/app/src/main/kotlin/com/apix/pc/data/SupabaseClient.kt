@@ -55,6 +55,9 @@ object SupabaseClient {
     )
 
     @Volatile private var bundleEtag: String? = null
+    @Volatile private var hasParsedBundleInProcess: Boolean = false
+    @Volatile var lastBundleError: String? = null
+        private set
 
     /**
      * Fetches the aggregated bundle from the `cached-data` Edge Function with
@@ -67,18 +70,29 @@ object SupabaseClient {
             .header("apikey", anonKey)
             .header("Authorization", "Bearer $anonKey")
             .header("Accept", "application/json")
-        bundleEtag?.let { builder.header("If-None-Match", it) }
+        if (hasParsedBundleInProcess) bundleEtag?.let { builder.header("If-None-Match", it) }
         http.newCall(builder.build()).execute().use { r ->
-            r.header("ETag")?.let { bundleEtag = it }
             if (r.code == 304) {
-                return@use BundleResult(true, emptyList(), emptyList(), emptyList(), emptyList(), emptyMap())
+                if (hasParsedBundleInProcess) {
+                    lastBundleError = null
+                    return@use BundleResult(true, emptyList(), emptyList(), emptyList(), emptyList(), emptyMap())
+                }
+                bundleEtag = null
+                lastBundleError = "cached-data returned 304 before this process loaded a valid bundle"
+                return@runCatching null
             }
             if (!r.isSuccessful) return@runCatching null
             val envelope = r.body?.string() ?: return@runCatching null
             // cached-data is AES-256-GCM encrypted ({iv,data}). Decrypt first.
             val raw = runCatching { PayloadCipher.decryptIfNeeded(envelope) }
-                .getOrElse { return@runCatching null }
-            val obj = JSONObject(raw)
+                .getOrElse {
+                    lastBundleError = "cached-data decrypt failed: ${it.javaClass.simpleName}"
+                    return@runCatching null
+                }
+            val obj = runCatching { JSONObject(raw) }.getOrElse {
+                lastBundleError = "cached-data JSON invalid: ${it.javaClass.simpleName}"
+                return@runCatching null
+            }
             val cats = obj.optJSONArray("categories") ?: JSONArray()
             val chans = obj.optJSONArray("channels") ?: JSONArray()
             val menus = obj.optJSONArray("side_menus") ?: JSONArray()
@@ -128,6 +142,9 @@ object SupabaseClient {
                 val k = o.optString("key")
                 if (k.isNotBlank()) settingsMap[k] = o
             }
+            bundleEtag = r.header("ETag")
+            hasParsedBundleInProcess = true
+            lastBundleError = null
             BundleResult(
                 notModified = false,
                 categories = categoriesList.filter { !it.hidden },
@@ -137,9 +154,7 @@ object SupabaseClient {
                 settings = settingsMap,
             )
         }
-    }.getOrNull()
-
-    fun fetchCategories(): List<Category> {
+    }.onFailure { lastBundleError = "cached-data request failed: ${it.message}" }.getOrNull(): List<Category> {
         val raw = get("categories?select=*&order=sort_order") ?: return emptyList()
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
         val out = mutableListOf<Category>()

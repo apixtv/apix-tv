@@ -53,6 +53,8 @@
         const p = new URLSearchParams(window.location.search);
         const url = p.get('url');
         const ck = p.get('ck');
+        const subtitleUrl = p.get('sub');
+        const subtitleLanguage = p.get('subLang') || 'ar';
 
         shaka.polyfill.installAll();
         player = new shaka.Player(video);
@@ -80,6 +82,30 @@
 
         try {
             await player.load(url);
+
+            if (subtitleUrl) {
+                try {
+                    const lower = subtitleUrl.toLowerCase().split('?')[0];
+                    const mime = lower.endsWith('.vtt') ? 'text/vtt' :
+                        lower.endsWith('.ass') || lower.endsWith('.ssa') ? 'text/x-ssa' :
+                        'application/x-subrip';
+                    await player.addTextTrackAsync(
+                        subtitleUrl, subtitleLanguage, 'subtitles', mime, undefined,
+                        subtitleLanguage.toLowerCase().startsWith('ar') ? 'العربية' : 'English'
+                    );
+                    const tracks = player.getTextTracks();
+                    const preferred = tracks.find(t =>
+                        (t.language || '').toLowerCase().startsWith(subtitleLanguage.toLowerCase())
+                    ) || tracks[0];
+                    if (preferred) {
+                        player.selectTextTrack(preferred);
+                        player.setTextTrackVisibility(true);
+                    }
+                } catch (subtitleError) {
+                    if (window.AndroidHybrid) window.AndroidHybrid.error('تعذر تحميل ملف الترجمة؛ يستمر تشغيل الفيديو');
+                }
+            }
+
             video.muted = false;
             video.play();
             // إخفاء الغطاء الأسود بمجرد بدء عرض إطار حقيقي
