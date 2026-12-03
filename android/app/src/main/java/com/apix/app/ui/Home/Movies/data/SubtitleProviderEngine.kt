@@ -123,6 +123,15 @@ object SubtitleProviderEngine {
             Log.i(TAG, "$provider returned ${newItems.size}; accepted=${collected.size}; languages=${languagesFound(collected.values)}")
         }
 
+        // Anime: IMDb numbering of this episode when it differs from TMDB's (null otherwise).
+        val imdbMapped: Pair<Int, Int>? = if (!isMovie && hasImdb && (absoluteEpisode ?: 0) > 0) {
+            runCatching { imdbEpisodeForAbsolute(normalizedImdb, absoluteEpisode!!) }.getOrNull()
+                ?.takeIf { it != (season to episode) && it != (1 to absoluteEpisode) }
+        } else null
+        if (imdbMapped != null) {
+            Log.i(TAG, "IMDb numbering for S${season}E${episode} (absolute=$absoluteEpisode) is S${imdbMapped.first}E${imdbMapped.second}")
+        }
+
         // Fetch Engine 1 (Internal Vidy) and Engine 2 (Cloudflare Worker) concurrently in parallel
         coroutineScope {
             val internalDeferred = if (settings.internalEngine.enabled && normalizedImdb.isNotBlank()) {
@@ -161,7 +170,22 @@ object SubtitleProviderEngine {
                         }
                     }
 
-                    // 3. Same free providers with the absolute anime numbering (S1E<absolute>).
+                    // 3. IMDb's own numbering. TMDB often merges anime seasons (Solo Leveling S1E25)
+                    // while IMDb/OpenSubtitles/Vidy split them (S2E13); map the absolute index.
+                    if (imdbMapped != null) {
+                        val (ms, me) = imdbMapped
+                        runCatching {
+                            VidySubtitleExtractor.resolve(
+                                imdbId = normalizedImdb, season = ms, episode = me,
+                                maxPerLanguage = maxPerLanguage,
+                            )
+                        }.onSuccess { collectedInternal.addAll(it) }
+                        runCatching {
+                            StremioSubtitleExtractor.resolve(normalizedImdb, ms, me, maxPerLanguage = maxPerLanguage)
+                        }.onSuccess { list -> collectedInternal.addAll(list.map { it.copy(source = "internal") }) }
+                    }
+
+                    // 4. Same free providers with the absolute anime numbering (S1E<absolute>).
                     val altEpisode = absoluteEpisode?.takeIf { !isMovie && it > 0 && (it != episode || season != 1) }
                     if (altEpisode != null) {
                         runCatching {
@@ -209,8 +233,25 @@ object SubtitleProviderEngine {
                                 languages = required,
                                 maxPerLanguage = maxPerLanguage,
                             )
-                            if (workerItems.isNotEmpty()) {
+                            val mappedItems = if (imdbMapped != null && workerItems.none { it.languageCode.orEmpty().lowercase(Locale.ROOT).startsWith("ar") }) {
+                                runCatching {
+                                    fetchWorker(
+                                        rootUrl = rootUrl,
+                                        imdbId = normalizedImdb,
+                                        isMovie = false,
+                                        season = imdbMapped.first,
+                                        episode = imdbMapped.second,
+                                        absoluteEpisode = null,
+                                        aniListId = 0,
+                                        aniListEpisode = null,
+                                        languages = required,
+                                        maxPerLanguage = maxPerLanguage,
+                                    )
+                                }.getOrDefault(emptyList())
+                            } else emptyList()
+                            if (workerItems.isNotEmpty() || mappedItems.isNotEmpty()) {
                                 items.addAll(workerItems)
+                                items.addAll(mappedItems)
                                 Log.i(TAG, "$display returned ${workerItems.size} subtitles")
                                 break // Primary worker succeeded
                             }
@@ -246,6 +287,37 @@ object SubtitleProviderEngine {
             complete = complete,
             missingLanguages = missing,
         )
+    }
+
+    private val imdbNumberingCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<Int, Int>>>()
+
+    /**
+     * Maps an absolute episode index (1-based, specials excluded) to IMDb's season/episode,
+     * read from Stremio's public Cinemeta catalogue (IMDb numbering). Cached per title.
+     */
+    internal fun imdbEpisodeForAbsolute(imdbId: String, absolute: Int): Pair<Int, Int>? {
+        if (!SubtitleLookupRules.isImdb(imdbId) || absolute <= 0) return null
+        val episodes = imdbNumberingCache[imdbId] ?: run {
+            val request = Request.Builder()
+                .url("https://v3-cinemeta.strem.io/meta/series/$imdbId.json")
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            val text = client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                response.body?.string()
+            } ?: return null
+            val videos = JSONObject(text).optJSONObject("meta")?.optJSONArray("videos") ?: return null
+            val set = java.util.TreeSet<Pair<Int, Int>>(compareBy<Pair<Int, Int>>({ it.first }, { it.second }))
+            for (i in 0 until videos.length()) {
+                val v = videos.optJSONObject(i) ?: continue
+                val s = v.optInt("season", 0)
+                val e = v.optInt("episode", 0)
+                if (s > 0 && e > 0) set.add(s to e)
+            }
+            set.toList().also { if (it.isNotEmpty()) imdbNumberingCache[imdbId] = it }
+        }
+        return episodes.getOrNull(absolute - 1)
     }
 
     private fun fetchWorker(
