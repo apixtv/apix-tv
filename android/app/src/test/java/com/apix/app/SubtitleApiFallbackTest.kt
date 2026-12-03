@@ -61,6 +61,28 @@ class SubtitleApiFallbackTest {
         assertNull(SubtitleApiFallback.requestJson(SubtitleApiFallback.Request(0, null, true, null, null, "", "")))
     }
 
+    @Test fun animeRequestCarriesAniListAndAbsoluteEpisodeNumbers() {
+        val anime = SubtitleApiFallback.Request(
+            tmdbId = 1429,
+            imdbId = "tt2560140",
+            isMovie = false,
+            season = 2,
+            episode = 8,
+            title = "Example Anime",
+            year = "2024",
+            aniListId = 21,
+            aniListEpisode = 5,
+            absoluteEpisode = 56,
+        )
+        val body = SubtitleApiFallback.requestJson(anime)!!
+        assertEquals(21, body.getInt("aniListId"))
+        assertEquals(5, body.getInt("aniListEpisode"))
+        assertEquals(56, body.getInt("absoluteEpisode"))
+        assertEquals(2, body.getInt("season"))
+        assertEquals(8, body.getInt("episode"))
+        assertFalse(body.has("api_key"))
+    }
+
     @Test fun windows1256ArabicIsDecoded() {
         val text = "1\n00:00:01,000 --> 00:00:02,000\nمرحبا بك\n"
         val raw = text.toByteArray(Charset.forName("windows-1256"))
