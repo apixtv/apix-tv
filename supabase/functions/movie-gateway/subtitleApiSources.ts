@@ -131,10 +131,22 @@ const safeJson = async (r: Response) => {
 const capPerLanguage = (items: FallbackSubtitle[], languages: string[]) => {
   const out: FallbackSubtitle[] = [];
   for (const lang of languages) {
-    out.push(...items.filter(i => i.language === lang).slice(0, MAX_PER_LANGUAGE));
+    const seen = new Set<string>();
+    for (const item of items.filter(i => i.language === lang)) {
+      if (seen.has(item.url)) continue;
+      seen.add(item.url);
+      out.push(item);
+      if (out.filter(i => i.language === lang).length >= MAX_PER_LANGUAGE) break;
+    }
   }
   return out;
 };
+
+const hasEveryRequestedLanguage = (items: FallbackSubtitle[], languages: string[]) =>
+  languages.every(language => items.some(item => item.language === language));
+
+const mergeSubtitleResults = (cfg: ApiSourceConfig, ...lists: FallbackSubtitle[][]) =>
+  capPerLanguage(lists.flat(), cfg.languages);
 
 // ------------------------------------------------------------------ Wyzie
 
@@ -204,22 +216,30 @@ async function searchWyzieIdentity(
 export async function searchWyzie(cfg: ApiSourceConfig, req: FallbackRequest): Promise<FallbackSubtitle[]> {
   if (!cfg.enabled || !cfg.keys.length || !cfg.languages.length) return [];
 
+  const results: FallbackSubtitle[][] = [];
+
   // Wyzie supports AniList ids directly. For sequels, the selected season's AniList id and
   // its local episode number are more accurate than the root series' TMDB SxxExx numbering.
   if (req.aniListId > 0) {
-    const byAniList = await searchWyzieIdentity(cfg, req, "anilist", req.season, req.aniListEpisode || req.episode);
-    if (byAniList.length) return byAniList;
+    results.push(await searchWyzieIdentity(cfg, req, "anilist", req.season, req.aniListEpisode || req.episode));
+    const merged = mergeSubtitleResults(cfg, ...results);
+    if (hasEveryRequestedLanguage(merged, cfg.languages)) return merged;
   }
 
-  // Keep normal IMDb/TMDB lookup as a fallback for mapped catalogues and non-AniList anime.
-  const byCatalog = await searchWyzieIdentity(cfg, req, "catalog", req.season, req.episode);
-  if (byCatalog.length || !req.isAnime || req.type !== "tv") return byCatalog;
+  // Keep IMDb/TMDB lookup as a fallback. Do not stop merely because one requested language
+  // was found; another language (especially Arabic) may exist only under the other numbering.
+  if (req.imdbId || req.tmdbId > 0) {
+    results.push(await searchWyzieIdentity(cfg, req, "catalog", req.season, req.episode));
+  }
+  let merged = mergeSubtitleResults(cfg, ...results);
+  if (hasEveryRequestedLanguage(merged, cfg.languages) || !req.isAnime || req.type !== "tv") return merged;
 
   // Some subtitle records number a long-running anime from episode 1 across every season.
   if (req.absoluteEpisode > 0 && (req.season !== 1 || req.absoluteEpisode !== req.episode)) {
-    return searchWyzieIdentity(cfg, req, "catalog", 1, req.absoluteEpisode);
+    results.push(await searchWyzieIdentity(cfg, req, "catalog", 1, req.absoluteEpisode));
+    merged = mergeSubtitleResults(cfg, ...results);
   }
-  return byCatalog;
+  return merged;
 }
 
 // ------------------------------------------------------------------ SubDL
@@ -315,11 +335,14 @@ export async function searchSubdl(cfg: ApiSourceConfig, req: FallbackRequest): P
   if (!cfg.enabled || !cfg.keys.length || !cfg.languages.length) return [];
 
   const standard = await searchSubdlEpisode(cfg, req, req.season, req.episode);
-  if (standard.length || req.type !== "tv" || !req.isAnime || req.absoluteEpisode <= 0) return standard;
+  if (req.type !== "tv" || !req.isAnime || req.absoluteEpisode <= 0 ||
+      req.season === 1 && req.absoluteEpisode === req.episode ||
+      hasEveryRequestedLanguage(standard, cfg.languages)) return standard;
 
   // When catalogues store a long-running anime as one continuous sequence, retry as S01E<absolute>.
-  if (req.season === 1 && req.absoluteEpisode === req.episode) return standard;
-  return searchSubdlEpisode(cfg, req, 1, req.absoluteEpisode);
+  // Merge by language: an SxxExx result in English must not suppress an available Arabic S01E<abs>.
+  const absolute = await searchSubdlEpisode(cfg, req, 1, req.absoluteEpisode);
+  return mergeSubtitleResults(cfg, standard, absolute);
 }
 
 export async function resolveFallback(rawConfig: any, req: FallbackRequest): Promise<FallbackSubtitle[]> {
