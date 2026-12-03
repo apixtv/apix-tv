@@ -203,14 +203,30 @@ const SystemSettingsManager: React.FC = () => {
         `تم تحديد ${uniqueUrls.length} صورة فريدة للتحميل والرفع...`,
       ]);
 
-      // Step 1: Download each image & upload to Supabase storage
-      const urlMap: Record<string, string> = {};
+      // Rows grouped by image URL, so each uploaded image is saved to the database
+      // immediately (one bulk update per table). Progress survives if the page is
+      // closed or the phone puts the browser in the background mid-run.
+      const chIdsByUrl = new Map<string, string[]>();
+      const subIdsByUrl = new Map<string, string[]>();
+      for (const c of extCh as any[]) {
+        const k = c.image_url!.trim();
+        chIdsByUrl.set(k, [...(chIdsByUrl.get(k) ?? []), c.id]);
+      }
+      for (const sRow of extSubs as any[]) {
+        const k = sRow.image_url!.trim();
+        subIdsByUrl.set(k, [...(subIdsByUrl.get(k) ?? []), sRow.id]);
+      }
+
+      // Keep the screen awake while migrating (ignored where unsupported).
+      let wakeLock: any = null;
+      try { wakeLock = await (navigator as any).wakeLock?.request('screen'); } catch { /* ignore */ }
+
       let uploadedCount = 0;
+      let updatedCh = 0;
+      let updatedSub = 0;
+      let done = 0;
 
-      for (let i = 0; i < uniqueUrls.length; i++) {
-        const rawUrl = uniqueUrls[i];
-        setMigrateProgress({ current: i + 1, total: uniqueUrls.length, stage: `تحميل ورفع صورة ${i + 1}/${uniqueUrls.length}` });
-
+      const migrateOne = async (rawUrl: string) => {
         try {
           const resp = await fetch(rawUrl);
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -225,9 +241,8 @@ const SystemSettingsManager: React.FC = () => {
             if (urlExt && ['png', 'jpg', 'jpeg', 'webp', 'svg'].includes(urlExt)) ext = urlExt;
           }
 
-          // Generate stable clean filename
-          const cleanPart = rawUrl.split('?')[0].split('/').pop()?.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_') || 'img';
-          const fileName = `${cleanPart}_${Date.now().toString(36)}.${ext}`;
+          const cleanPart = (rawUrl.split('?')[0].split('/').pop()?.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_') || 'img').slice(0, 40) || 'img';
+          const fileName = `${cleanPart}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}.${ext}`;
           const storagePath = `channel-icons/${fileName}`;
 
           const { error: upErr } = await supabase.storage
@@ -237,7 +252,6 @@ const SystemSettingsManager: React.FC = () => {
               cacheControl: '31536000',
               contentType: blob.type || `image/${ext}`,
             });
-
           if (upErr) throw upErr;
 
           let targetUrl = '';
@@ -247,53 +261,44 @@ const SystemSettingsManager: React.FC = () => {
             const { data: pub } = supabase.storage.from('app-builds').getPublicUrl(storagePath);
             targetUrl = pub.publicUrl;
           }
-
-          urlMap[rawUrl] = targetUrl;
           uploadedCount++;
+
+          const chIds = chIdsByUrl.get(rawUrl) ?? [];
+          const subIds = subIdsByUrl.get(rawUrl) ?? [];
+          if (chIds.length) {
+            await adminDb.update('channels', { id: { in: chIds } }, { image_url: targetUrl }, true);
+            updatedCh += chIds.length;
+          }
+          if (subIds.length) {
+            await adminDb.update('sub_channels', { id: { in: subIds } }, { image_url: targetUrl }, true);
+            updatedSub += subIds.length;
+          }
+
           setMigrateLogs((prev) => [
             ...prev.slice(-40),
-            `[${i + 1}/${uniqueUrls.length}] تم رفع: ${fileName} -> ${targetUrl.substring(0, 45)}...`,
+            `✓ ${fileName} (${chIds.length} رئيسية، ${subIds.length} فرعية)`,
           ]);
         } catch (err: any) {
           setMigrateLogs((prev) => [
             ...prev.slice(-40),
-            `❌ فشل تحميل/رفع الصورة (${rawUrl}): ${err?.message || 'خطأ'}`,
+            `❌ فشل ترحيل الصورة (${rawUrl.substring(0, 60)}): ${err?.message || 'خطأ'}`,
           ]);
+        } finally {
+          done++;
+          setMigrateProgress({ current: done, total: uniqueUrls.length, stage: `ترحيل صورة ${done}/${uniqueUrls.length}` });
         }
-      }
+      };
 
-      setMigrateLogs((prev) => [
-        ...prev,
-        `اكتمل رفع ${uploadedCount} صورة. جاري تحديث روابط القنوات في قاعدة البيانات...`,
-      ]);
-
-      // Step 2: Update channels
-      let updatedCh = 0;
-      for (const ch of extCh) {
-        const oldUrl = ch.image_url?.trim();
-        if (oldUrl && urlMap[oldUrl]) {
-          try {
-            await adminDb.update('channels', { id: ch.id }, { image_url: urlMap[oldUrl] }, true);
-            updatedCh++;
-          } catch (e: any) {
-            console.error('Error updating channel', ch.id, e);
-          }
+      // Small worker pool: 4 images at a time.
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < uniqueUrls.length) {
+          const url = uniqueUrls[cursor++];
+          await migrateOne(url);
         }
-      }
-
-      // Step 3: Update sub_channels
-      let updatedSub = 0;
-      for (const sub of extSubs) {
-        const oldUrl = sub.image_url?.trim();
-        if (oldUrl && urlMap[oldUrl]) {
-          try {
-            await adminDb.update('sub_channels', { id: sub.id }, { image_url: urlMap[oldUrl] }, true);
-            updatedSub++;
-          } catch (e: any) {
-            console.error('Error updating sub_channel', sub.id, e);
-          }
-        }
-      }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, uniqueUrls.length) }, worker));
+      try { await wakeLock?.release?.(); } catch { /* ignore */ }
 
       setMigrateLogs((prev) => [
         ...prev,
