@@ -68,6 +68,8 @@ object SubtitleProviderEngine {
         season: Int? = null,
         episode: Int? = null,
         absoluteEpisode: Int? = null,
+        aniListId: Int = 0,
+        aniListEpisode: Int? = null,
     ): List<SubtitleData> = resolveDetailed(
         settings = settings,
         imdbId = imdbId,
@@ -75,6 +77,8 @@ object SubtitleProviderEngine {
         season = season,
         episode = episode,
         absoluteEpisode = absoluteEpisode,
+        aniListId = aniListId,
+        aniListEpisode = aniListEpisode,
     ).subtitles
 
     suspend fun resolveDetailed(
@@ -88,6 +92,8 @@ object SubtitleProviderEngine {
          * as S01E1100 while TMDB splits them into seasons, so both numberings are tried.
          */
         absoluteEpisode: Int? = null,
+        aniListId: Int = 0,
+        aniListEpisode: Int? = null,
     ): ResolutionSummary = withContext(Dispatchers.IO) {
         val normalizedImdb = SubtitleLookupRules.contentId(imdbId)
             ?: throw IllegalArgumentException("Invalid IMDb/TMDB id")
@@ -198,6 +204,8 @@ object SubtitleProviderEngine {
                                 season = season,
                                 episode = episode,
                                 absoluteEpisode = absoluteEpisode,
+                                aniListId = aniListId,
+                                aniListEpisode = aniListEpisode,
                                 languages = required,
                                 maxPerLanguage = maxPerLanguage,
                             )
@@ -247,10 +255,12 @@ object SubtitleProviderEngine {
         season: Int?,
         episode: Int?,
         absoluteEpisode: Int?,
+        aniListId: Int,
+        aniListEpisode: Int?,
         languages: List<String>,
         maxPerLanguage: Int,
     ): List<SubtitleData> {
-        val endpoint = buildEndpoint(rootUrl, imdbId, isMovie, season, episode, absoluteEpisode, languages, maxPerLanguage)
+        val endpoint = buildEndpoint(rootUrl, imdbId, isMovie, season, episode, absoluteEpisode, aniListId, aniListEpisode, languages, maxPerLanguage)
         val request = Request.Builder()
             .url(endpoint)
             .header("Accept", "application/json")
@@ -285,6 +295,8 @@ object SubtitleProviderEngine {
         season: Int?,
         episode: Int?,
         absoluteEpisode: Int?,
+        aniListId: Int,
+        aniListEpisode: Int?,
         languages: List<String>,
         maxPerLanguage: Int,
     ): HttpUrl {
@@ -311,6 +323,10 @@ object SubtitleProviderEngine {
                 .addQueryParameter("episode", episode.toString())
             absoluteEpisode?.takeIf { it > 0 }?.let {
                 builder.addQueryParameter("absoluteEpisode", it.toString())
+            }
+            if (aniListId > 0) builder.addQueryParameter("aniListId", aniListId.toString())
+            aniListEpisode?.takeIf { it > 0 }?.let {
+                builder.addQueryParameter("aniListEpisode", it.toString())
             }
         }
         return builder.build()
