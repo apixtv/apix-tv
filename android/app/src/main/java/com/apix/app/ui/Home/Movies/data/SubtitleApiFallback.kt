@@ -141,13 +141,24 @@ object SubtitleApiFallback {
         post: (JSONObject) -> JSONObject,
     ): List<SubtitleData> = withContext(Dispatchers.IO) {
         val body = requestJson(req) ?: return@withContext emptyList()
-        val remote = runCatching { parseResponse(post(body)) }
-            .onFailure { Log.w(TAG, "Fallback lookup failed: ${it.javaClass.simpleName}") }
-            .getOrDefault(emptyList())
+        val reply = runCatching { post(body) }
+            .onFailure { Log.w(TAG, "Fallback gateway request failed: ${it.javaClass.simpleName}: ${it.message}") }
+            .getOrNull()
+        val rawCount = reply?.optJSONArray("subtitles")?.length() ?: 0
+        val remote = parseResponse(reply)
+        Log.i(TAG, "Lookup reply: anime=${req.isAnime}, aniList=${req.aniListId > 0}, S${req.season ?: 0}E${req.episode ?: 0}, absolute=${req.absoluteEpisode ?: 0}, rows=$rawCount, accepted=${remote.size}")
         if (remote.isEmpty()) return@withContext emptyList()
-        coroutineScope {
-            remote.map { r -> async { runCatching { materialize(context, r) }.getOrNull() } }.awaitAll()
+        val materialized = coroutineScope {
+            remote.map { r ->
+                async {
+                    runCatching { materialize(context, r) }
+                        .onFailure { Log.w(TAG, "${r.provider} subtitle file processing failed: ${it.javaClass.simpleName}") }
+                        .getOrNull()
+                }
+            }.awaitAll()
         }.filterNotNull()
+        Log.i(TAG, "Lookup materialized ${materialized.size}/${remote.size} subtitle files")
+        materialized
     }
 
     /** Downloads one subtitle, unpacks it if needed and returns a local UTF-8 track. */
@@ -159,13 +170,19 @@ object SubtitleApiFallback {
         }
         val bytes = download(r.url) ?: return null
         val (name, raw) = if (isZip(bytes)) {
-            pickArchiveEntry(bytes, r.episode) ?: return null
+            pickArchiveEntry(bytes, r.episode) ?: run {
+                Log.w(TAG, "${r.provider} archive has no matching episode file (episode=${r.episode ?: 0})")
+                return null
+            }
         } else {
             ("subtitle.${r.format.ifBlank { "srt" }}" to bytes)
         }
         val ext = extensionOf(name, raw)
         val text = decode(raw)
-        if (text.isBlank()) return null
+        if (text.isBlank()) {
+            Log.w(TAG, "${r.provider} subtitle file decoded to empty text")
+            return null
+        }
         val file = File(dir, "$id.$ext")
         file.writeText(text, Charsets.UTF_8)
         trimCache(dir)
@@ -188,7 +205,10 @@ object SubtitleApiFallback {
     private fun download(url: String): ByteArray? {
         val request = HttpRequest.Builder().url(url).header("Accept", "*/*").build()
         client.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) return null
+            if (!resp.isSuccessful) {
+                Log.w(TAG, "Subtitle file download returned HTTP ${resp.code}")
+                return null
+            }
             val body = resp.body ?: return null
             if (body.contentLength() > MAX_BYTES) return null
             val bytes = body.byteStream().use { it.readNBytesCompat(MAX_BYTES) }
