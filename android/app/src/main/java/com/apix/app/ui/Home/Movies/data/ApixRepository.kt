@@ -1330,7 +1330,7 @@ class ApixRepository(private val context: Context) {
             }
         }
         val contentId = imdb.ifBlank { tmdb.takeIf { it > 0 }?.toString().orEmpty() }
-        if (contentId.isBlank()) return emptyList()
+        if (contentId.isBlank() && aniListId <= 0) return emptyList()
         // Gson may leave nested objects null for partial/old panel JSON; normalize safely.
         val rawSubs = (gateway.refreshConfigIfStale().subtitleEngines as com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig?)
             ?: com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig()
@@ -1346,7 +1346,7 @@ class ApixRepository(private val context: Context) {
             requiredLanguages = (rawSubs.requiredLanguages as List<String>?).orEmpty().ifEmpty { listOf("ar", "en") },
             maxPerLanguage = rawSubs.maxPerLanguage.takeIf { it > 0 } ?: 20,
         )
-        Log.i(TAG, "Resolving subtitles: imdb=$imdb, season=$season, episode=$episode, internal=${subtitleSettings.internalEngine.enabled}, worker=${subtitleSettings.worker.enabled}, workers=${subtitleSettings.worker.urls.size}")
+        Log.i(TAG, "Resolving subtitles: imdb=$imdb, tmdb=$tmdb, aniList=$aniListId, aniListEpisode=$aniListEpisode, season=$season, episode=$episode, absolute=$absoluteEpisode, internal=${subtitleSettings.internalEngine.enabled}, worker=${subtitleSettings.worker.enabled}, workers=${subtitleSettings.worker.urls.size}")
         return runCatching {
             SubtitleProviderEngine.resolve(
                 settings = subtitleSettings,
