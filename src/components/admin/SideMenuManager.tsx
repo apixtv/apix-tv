@@ -361,9 +361,9 @@ const SideMenuManager: React.FC = () => {
 
       {/* Sub-Channel Dialog */}
       <Dialog open={isChannelDialogOpen} onOpenChange={setIsChannelDialogOpen}>
-        <DialogContent className="bg-card border-border max-w-3xl max-h-[90vh]">
+        <DialogContent className="bg-card border-border w-[95vw] sm:max-w-3xl max-h-[90vh] overflow-hidden p-4 sm:p-6">
           <DialogHeader><DialogTitle>{editingChannel.channel ? 'تعديل قناة فرعية' : 'إضافة قناة فرعية'}</DialogTitle></DialogHeader>
-          <ScrollArea className="max-h-[70vh] pr-4">
+          <ScrollArea className="max-h-[70vh] pr-4 min-w-0 w-full [&_[data-radix-scroll-area-viewport]>div]:!block [&_[data-radix-scroll-area-viewport]>div]:!min-w-0">
             <div className="space-y-6 py-4">
               <div className="space-y-4 p-4 rounded-lg border border-border bg-muted/30">
                 <h3 className="font-semibold text-foreground">المعلومات الأساسية</h3>
