@@ -96,7 +96,7 @@ object SubtitleProviderEngine {
         aniListEpisode: Int? = null,
     ): ResolutionSummary = withContext(Dispatchers.IO) {
         val normalizedImdb = SubtitleLookupRules.contentId(imdbId)
-            ?: throw IllegalArgumentException("Invalid IMDb/TMDB id")
+            ?: if (aniListId > 0) "" else throw IllegalArgumentException("Invalid IMDb/TMDB/AniList id")
         val hasImdb = SubtitleLookupRules.isImdb(normalizedImdb)
         if (!isMovie) {
             require((season ?: 0) > 0 && (episode ?: 0) > 0) {
@@ -125,7 +125,7 @@ object SubtitleProviderEngine {
 
         // Fetch Engine 1 (Internal Vidy) and Engine 2 (Cloudflare Worker) concurrently in parallel
         coroutineScope {
-            val internalDeferred = if (settings.internalEngine.enabled) {
+            val internalDeferred = if (settings.internalEngine.enabled && normalizedImdb.isNotBlank()) {
                 async(Dispatchers.IO) {
                     val collectedInternal = mutableListOf<SubtitleData>()
 
@@ -180,11 +180,11 @@ object SubtitleProviderEngine {
                     collectedInternal
                 }
             } else {
-                Log.i(TAG, "internal subtitle engine disabled")
+                Log.i(TAG, if (settings.internalEngine.enabled) "internal id-based subtitle engines skipped: no IMDb/TMDB id" else "internal subtitle engine disabled")
                 null
             }
 
-            val workerDeferred = if (settings.worker.enabled && normalizedImdb.isNotBlank()) {
+            val workerDeferred = if (settings.worker.enabled && (normalizedImdb.isNotBlank() || aniListId > 0)) {
                 async(Dispatchers.IO) {
                     val urls = settings.worker.urls
                         .orEmpty()
