@@ -70,11 +70,13 @@ class SubtitleApiFallbackTest {
             episode = 8,
             title = "Example Anime",
             year = "2024",
+            isAnime = true,
             aniListId = 21,
             aniListEpisode = 5,
             absoluteEpisode = 56,
         )
         val body = SubtitleApiFallback.requestJson(anime)!!
+        assertTrue(body.getBoolean("isAnime"))
         assertEquals(21, body.getInt("aniListId"))
         assertEquals(5, body.getInt("aniListEpisode"))
         assertEquals(56, body.getInt("absoluteEpisode"))
