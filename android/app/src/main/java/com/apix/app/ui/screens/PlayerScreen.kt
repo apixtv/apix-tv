@@ -2383,7 +2383,10 @@ private fun buildMediaSourceWithDrm(
         .setLanguage(subtitleTrack?.language?.takeIf { it.isNotBlank() } ?: "ar")
         .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
         .build()
-    val subtitleDataSource = buildDataSourceFactory(config, subtitleTrack?.headers.orEmpty())
+    // DefaultDataSource adds file:// (shifted or unpacked subtitles) while HTTP(S) stays on OkHttp.
+    val subtitleDataSource = androidx.media3.datasource.DefaultDataSource.Factory(
+        context, buildDataSourceFactory(config, subtitleTrack?.headers.orEmpty())
+    )
     val subtitleSource = androidx.media3.exoplayer.source.SingleSampleMediaSource.Factory(subtitleDataSource)
         .createMediaSource(subtitleConfiguration, C.TIME_UNSET)
 

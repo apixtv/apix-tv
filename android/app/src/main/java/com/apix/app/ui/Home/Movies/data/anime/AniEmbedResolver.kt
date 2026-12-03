@@ -137,12 +137,8 @@ object AniEmbedResolver {
 
                     // Check for subtitle tracks (VTT / SRT)
                     if ((lower.contains(".vtt") || lower.contains(".srt")) && !isThumbnailOrStoryboard(urlStr)) {
-                        val lang = detectSubtitleLanguage(urlStr)
-                        val label = when (lang) {
-                            "ar" -> "عربي"
-                            "en" -> "English"
-                            else -> lang.uppercase(Locale.ROOT)
-                        }
+                        val lang = AnimeSubtitleLanguage.detect(null, null, urlStr)
+                        val label = AnimeSubtitleLanguage.label(lang, null)
                         val sub = AnimeSubtitle(
                             label = label,
                             url = urlStr,
@@ -152,7 +148,7 @@ object AniEmbedResolver {
                             source = SOURCE_NAME
                         )
                         if (foundSubs.putIfAbsent(urlStr, sub) == null) {
-                            Log.d(TAG, "AniEmbed subtitle found: $label -> $urlStr")
+                            Log.d(TAG, "AniEmbed subtitle found: $label ($lang)")
                             onSubFound?.invoke(sub)
                         }
                     }
@@ -266,10 +262,12 @@ object AniEmbedResolver {
                                 val u = t.optString("url").ifBlank { t.optString("file") }
                                 val kind = t.optString("kind")
                                 if (!u.startsWith("http") || kind.equals("thumbnails", true) || u.contains("thumb", true) || u.contains("sprite", true)) continue
-                                val lang = apiTrackLanguage(t.optString("lang"), t.optString("label"))
+                                val lang = AnimeSubtitleLanguage.detect(
+                                    t.optString("lang").ifBlank { t.optString("srclang") }, t.optString("label"), u,
+                                )
                                 if (lang == "other") continue
                                 add(AnimeSubtitle(
-                                    label = if (lang == "ar") "عربي" else "English",
+                                    label = AnimeSubtitleLanguage.label(lang, t.optString("label")),
                                     url = u, language = lang, headers = hdr,
                                     mimeType = if (u.contains(".srt", true)) "application/x-subrip" else "text/vtt",
                                     source = SOURCE_NAME,
@@ -285,14 +283,6 @@ object AniEmbedResolver {
         results.flatMap { it.first } to results.flatMap { it.second }.distinctBy { it.url }
     }
 
-    private fun apiTrackLanguage(lang: String, label: String): String {
-        val v = "$lang $label".lowercase(Locale.ROOT)
-        return when {
-            v.contains("arab") || v.trim() == "ar" || v.startsWith("ar ") || v.contains("عرب") -> "ar"
-            v.contains("engl") || v.trim() == "en" || v.startsWith("en ") -> "en"
-            else -> "other"
-        }
-    }
 
     private fun parseQuality(url: String): Int {
         val regex = Regex("""(?i)\b(\d{3,4})p\b""")
@@ -300,12 +290,4 @@ object AniEmbedResolver {
         return match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
     }
 
-    private fun detectSubtitleLanguage(url: String): String {
-        val lower = url.lowercase(Locale.ROOT)
-        return when {
-            lower.contains("ara") || lower.contains("arabic") || lower.contains("/ar") || lower.contains("_ar") -> "ar"
-            lower.contains("eng") || lower.contains("english") || lower.contains("/en") || lower.contains("_en") -> "en"
-            else -> "other"
-        }
-    }
 }

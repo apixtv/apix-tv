@@ -18,6 +18,12 @@ data class MoviesConfig(
     @SerializedName("providers") val providers: List<ProviderRule> = emptyList(),
     /** Independent subtitle engines controlled by the same remote config. */
     @SerializedName("subtitleEngines") val subtitleEngines: SubtitleEnginesConfig = SubtitleEnginesConfig(),
+    /**
+     * SubDL / Wyzie API fallback. Public part only (switches + languages): the API keys stay
+     * in the panel config on the server and the gateway calls the providers itself.
+     * Nullable because Gson leaves fields missing from an older cached config as null.
+     */
+    @SerializedName("subtitleApiSources") val subtitleApiSources: SubtitleApiSourcesConfig? = null,
     /** Independent movie engine 3. The admin panel supplies ordered Worker base URLs. */
     @SerializedName("movieEngine3") val movieEngine3: MovieEngine3Config = MovieEngine3Config(),
 ) {
@@ -390,4 +396,23 @@ object RuleTransforms {
         if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host.isNullOrBlank() || uri.userInfo != null) null
         else uri.toASCIIString()
     }.getOrNull()
+}
+
+
+/** Public SubDL/Wyzie fallback switches delivered by movie-gateway (no keys). */
+data class SubtitleApiSourcesConfig(
+    @SerializedName("wyzie") val wyzie: SubtitleApiSourceConfig? = null,
+    @SerializedName("subdl") val subdl: SubtitleApiSourceConfig? = null,
+) {
+    /** True when at least one source is enabled with keys and a requested language. */
+    fun anyEnabled(): Boolean = listOfNotNull(wyzie, subdl).any { it.usable() }
+}
+
+data class SubtitleApiSourceConfig(
+    @SerializedName("enabled") val enabled: Boolean = false,
+    /** Whether the panel holds at least one key (the key itself never reaches the app). */
+    @SerializedName("hasKeys") val hasKeys: Boolean = false,
+    @SerializedName("languages") val languages: List<String>? = null,
+) {
+    fun usable(): Boolean = enabled && hasKeys && !languages.isNullOrEmpty()
 }

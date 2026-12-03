@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
@@ -86,8 +87,9 @@ fun ApixActionButton(
             .focusable(interactionSource = interaction),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
         ) {
             Icon(icon, null, tint = if (active) Color.Black else ApixGold, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
@@ -159,46 +161,59 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
             }
 
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(
-                    item.subtitle.ifBlank { "الأبرز الآن" },
-                    color = ApixGold,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    item.title,
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (item.overview.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
+                // Text block takes ONLY the space left after the action row is measured.
+                // On phones with a large system font a long title + overview used to eat the
+                // whole fixed-height card and squash the "شاهد الآن" button to a thin pill.
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).clipToBounds(),
+                    verticalArrangement = Arrangement.Center,
+                ) {
                     Text(
-                        item.overview,
-                        color = Color(0xFFD6D6D6),
-                        fontSize = 12.sp,
+                        item.subtitle.ifBlank { "الأبرز الآن" },
+                        color = ApixGold,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    val longTitle = item.title.length > 22
+                    Text(
+                        item.title,
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        lineHeight = 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-                if (lockedUntil != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Lock, null, tint = ApixGold, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(lockedUntil, color = ApixGold, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (item.overview.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            item.overview,
+                            color = Color(0xFFD6D6D6),
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            // Long (two-line) titles leave room for one overview line only.
+                            maxLines = if (longTitle || lockedUntil != null) 1 else 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (lockedUntil != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Lock, null, tint = ApixGold, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(lockedUntil, color = ApixGold, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(
+                    modifier = Modifier.height(44.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -206,7 +221,7 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
                         text = if (lockedUntil != null) "مقفلة" else "شاهد الآن",
                         icon = if (lockedUntil != null) Icons.Default.Lock else Icons.Default.PlayArrow,
                         onClick = if (lockedUntil != null) ({}) else onPlay,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f, fill = false).fillMaxHeight(),
                     )
                     HeroIconButton(
                         icon = if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,

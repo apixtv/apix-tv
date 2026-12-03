@@ -104,8 +104,10 @@ object AnimeEmbedResolver {
                                                     val file = t.optString("file")
                                                     if (file.isBlank() || isThumbnailOrStoryboard(file) || t.optString("kind").equals("thumbnails", true)) continue
                                                     val subUrl = resolveAbsoluteUrl(BASE_ORIGIN, file)
-                                                    val label = t.optString("label", "Arabic").ifBlank { "Arabic" }
-                                                    val lang = detectSubtitleLanguage(label, "")
+                                                    val rawLabel = t.optString("label")
+                                                    val lang = AnimeSubtitleLanguage.detect(t.optString("srclang").ifBlank { t.optString("lang") }, rawLabel, file)
+                                                    if (lang == "other") continue
+                                                    val label = AnimeSubtitleLanguage.label(lang, rawLabel)
                                                     val sub = AnimeSubtitle(
                                                         label = label,
                                                         url = subUrl,
@@ -179,8 +181,10 @@ object AnimeEmbedResolver {
                                 val file = t.optString("file")
                                 if (file.isBlank() || isThumbnailOrStoryboard(file)) continue
                                 val subUrl = resolveAbsoluteUrl(BASE_ORIGIN, file)
-                                val label = t.optString("label", "Arabic").ifBlank { "Arabic" }
-                                val lang = detectSubtitleLanguage(label, file)
+                                val rawLabel = t.optString("label")
+                                val lang = AnimeSubtitleLanguage.detect(t.optString("srclang").ifBlank { t.optString("lang") }, rawLabel, file)
+                                if (lang == "other") continue
+                                val label = AnimeSubtitleLanguage.label(lang, rawLabel)
                                 val sub = AnimeSubtitle(
                                     label = label,
                                     url = subUrl,
@@ -190,7 +194,7 @@ object AnimeEmbedResolver {
                                     source = SOURCE_NAME
                                 )
                                 if (foundSubs.putIfAbsent(subUrl, sub) == null) {
-                                    Log.d(TAG, "AnimeEmbed track received: $label -> $subUrl")
+                                    Log.d(TAG, "AnimeEmbed track received: $label ($lang)")
                                     onSubFound?.invoke(sub)
                                 }
                             }
@@ -316,8 +320,8 @@ object AnimeEmbedResolver {
 
                     // Check for subtitle requests
                     if ((lower.contains(".vtt") || lower.contains(".srt")) && !isThumbnailOrStoryboard(urlStr)) {
-                        val lang = detectSubtitleLanguage(urlStr, urlStr)
-                        val label = if (lang == "ar") "عربي" else "English"
+                        val lang = AnimeSubtitleLanguage.detect(null, null, urlStr)
+                        val label = AnimeSubtitleLanguage.label(lang, null)
                         val sub = AnimeSubtitle(
                             label = label,
                             url = urlStr,
@@ -327,7 +331,7 @@ object AnimeEmbedResolver {
                             source = SOURCE_NAME
                         )
                         if (foundSubs.putIfAbsent(urlStr, sub) == null) {
-                            Log.d(TAG, "AnimeEmbed intercepted subtitle: $label -> $urlStr")
+                            Log.d(TAG, "AnimeEmbed intercepted subtitle: $label ($lang)")
                             onSubFound?.invoke(sub)
                         }
                     }
@@ -396,12 +400,4 @@ object AnimeEmbedResolver {
         return lower.contains("thumb") || lower.contains("storyboard") || lower.contains("sprite")
     }
 
-    private fun detectSubtitleLanguage(label: String, url: String): String {
-        val combined = (label + " " + url).lowercase(Locale.ROOT)
-        return when {
-            combined.contains("ara") || combined.contains("arabic") || combined.contains("عرب") -> "ar"
-            combined.contains("eng") || combined.contains("english") -> "en"
-            else -> "other"
-        }
-    }
 }

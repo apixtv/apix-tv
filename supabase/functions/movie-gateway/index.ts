@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { normalizeMovieEngine3 } from "./movieEngine3.ts";
+import { parseFallbackRequest, publicApiSources, resolveFallback } from "./subtitleApiSources.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -68,6 +69,7 @@ Deno.serve(async req => {
           timpdKeys: [],
           providers: config.providers || [],
           subtitleEngines: safeSubtitleEngines(config.subtitleEngines),
+          subtitleApiSources: publicApiSources(config.subtitleApiSources),
           movieEngine3: normalizeMovieEngine3(config.movieEngine3)
         }
       });
@@ -101,6 +103,24 @@ Deno.serve(async req => {
         if (response.ok) return reply({ metadata: await response.json() });
       }
       return reply({ error: "metadata_unavailable" }, 503);
+    }
+
+    // 2b. SubDL / Wyzie subtitle fallback. The app calls it only after its own engines found
+    // no Arabic subtitle. Keys stay here; the reply carries subtitle URLs only.
+    if (body.action === "subtitle_fallback") {
+      if (!(req.headers.get("x-device-id") || "").trim()) return reply({ error: "device_required" }, 400);
+      const fallbackReq = parseFallbackRequest(body);
+      if (!fallbackReq) return reply({ error: "invalid_request" }, 400);
+      const { data: configRow, error: configError } = await db
+        .from("system_settings")
+        .select("value")
+        .eq("key", "movies_config")
+        .maybeSingle();
+      if (configError) throw configError;
+      const config = configRow?.value || {};
+      if (config.enabled === false) return reply({ error: "disabled" }, 403);
+      const subtitles = await resolveFallback(config.subtitleApiSources, fallbackReq);
+      return reply({ subtitles });
     }
 
     // 3. Authenticated VIP endpoints (account, favorites, add, remove)

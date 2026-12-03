@@ -193,6 +193,9 @@ public class PlayerEngine {
                 if (t.headers != null && !t.headers.isEmpty()) {
                     subFactory = baseDataSourceFactory(t.headers, null);
                 }
+                // Local sidecar files (subtitles unpacked from an archive) need the file:// scheme;
+                // DefaultDataSource keeps HTTP(S) on the same OkHttp factory.
+                subFactory = new androidx.media3.datasource.DefaultDataSource.Factory(context, subFactory);
                 MediaItem.SubtitleConfiguration cfg =
                         new MediaItem.SubtitleConfiguration.Builder(Uri.parse(t.url))
                                 .setMimeType(subtitleMime(t))

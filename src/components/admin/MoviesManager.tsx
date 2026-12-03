@@ -14,6 +14,12 @@ import SubtitleEnginesSection from './SubtitleEnginesSection';
 import MovieEngine3Section from './MovieEngine3Section';
 import { DEFAULT_MOVIE_ENGINE_3, normalizeMovieEngine3, type MovieEngine3Config } from '@/lib/movieEngine3';
 import { DEFAULT_SUBTITLE_ENGINES, normalizeSubtitleEngines, type SubtitleEnginesConfig } from '@/lib/subtitleEngines';
+import SubtitleApiSourceCard from './SubtitleApiSourceCard';
+import {
+  DEFAULT_SUBTITLE_API_SOURCES,
+  normalizeSubtitleApiSources,
+  type SubtitleApiSourcesConfig
+} from '@/lib/subtitleApiSources';
 
 interface MoviesConfig {
   enabled: boolean;
@@ -27,6 +33,7 @@ interface MoviesConfig {
   timpdKeys: string[];
   providers: MovieProvider[];
   subtitleEngines: SubtitleEnginesConfig;
+  subtitleApiSources: SubtitleApiSourcesConfig;
   movieEngine3: MovieEngine3Config;
 }
 
@@ -42,6 +49,7 @@ const EMPTY: MoviesConfig = {
   timpdKeys: [''],
   providers: [],
   subtitleEngines: DEFAULT_SUBTITLE_ENGINES,
+  subtitleApiSources: DEFAULT_SUBTITLE_API_SOURCES,
   movieEngine3: DEFAULT_MOVIE_ENGINE_3
 };
 
@@ -76,6 +84,7 @@ export default function MoviesManager() {
           timpdKeys: value.timpdKeys?.length ? value.timpdKeys : [''],
           providers,
           subtitleEngines: normalizeSubtitleEngines((value as Record<string, unknown>).subtitleEngines),
+          subtitleApiSources: normalizeSubtitleApiSources((value as Record<string, unknown>).subtitleApiSources),
           movieEngine3: normalizeMovieEngine3(value.movieEngine3)
         });
         setText(JSON.stringify(providers, null, 2));
@@ -110,6 +119,7 @@ export default function MoviesManager() {
             ...config,
             providers,
             subtitleEngines: normalizeSubtitleEngines(config.subtitleEngines),
+            subtitleApiSources: normalizeSubtitleApiSources(config.subtitleApiSources, true),
             movieEngine3: normalizeMovieEngine3(config.movieEngine3),
             timpdKeys: config.timpdKeys.map(k => k.trim()).filter(Boolean)
           },
@@ -265,6 +275,22 @@ export default function MoviesManager() {
           </div>
         ))}
       </section>
+
+      <SubtitleApiSourceCard
+        id="wyzie"
+        title="مصدر ترجمات Wyzie"
+        description="مصدر احتياطي للترجمات عبر API (أفلام، مسلسلات، أنمي)."
+        value={config.subtitleApiSources.wyzie}
+        onChange={wyzie => setConfig(c => ({ ...c, subtitleApiSources: { ...c.subtitleApiSources, wyzie } }))}
+      />
+
+      <SubtitleApiSourceCard
+        id="subdl"
+        title="مصدر ترجمات SubDL"
+        description="مصدر احتياطي ثانٍ للترجمات عبر API (أفلام، مسلسلات، أنمي)."
+        value={config.subtitleApiSources.subdl}
+        onChange={subdl => setConfig(c => ({ ...c, subtitleApiSources: { ...c.subtitleApiSources, subdl } }))}
+      />
 
       <section className="space-y-4">
         <h3 className="font-bold">سيرفرات المحرك العالمي — Providers JSON</h3>
