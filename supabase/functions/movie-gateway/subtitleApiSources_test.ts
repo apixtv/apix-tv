@@ -71,6 +71,27 @@ Deno.test("Wyzie searches by the selected AniList entry and its local episode", 
   } finally { globalThis.fetch = orig; }
 });
 
+Deno.test("Wyzie merges AniList and catalogue results when a language is still missing", async () => {
+  const orig = globalThis.fetch;
+  const attempted: URL[] = [];
+  globalThis.fetch = (async input => {
+    const url = new URL(String(input));
+    attempted.push(url);
+    const language = url.searchParams.has("anilist") ? "en" : "ar";
+    return new Response(JSON.stringify([
+      { url: `https://sub.wyzie.io/c/${language}`, language, format: "srt" },
+    ]), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const out = await searchWyzie(
+      { enabled: true, keys: ["merge-key"], languages: ["ar", "en"] },
+      { ...req, isAnime: true, aniListId: 21, aniListEpisode: 5, absoluteEpisode: 56, season: 2, episode: 8 },
+    );
+    assert(attempted.length === 2, "AniList and catalogue lookups both run if languages are missing");
+    assert(out.some(s => s.language === "ar") && out.some(s => s.language === "en"), "merge requested languages");
+  } finally { globalThis.fetch = orig; }
+});
+
 Deno.test("SubDL retries anime with absolute episode numbering", async () => {
   const orig = globalThis.fetch;
   const attempts: string[] = [];
@@ -89,6 +110,29 @@ Deno.test("SubDL retries anime with absolute episode numbering", async () => {
     );
     assert(attempts.join(",") === "2:8,1:56", "relative and absolute lookups were attempted: " + attempts.join(","));
     assert(out.length === 1 && out[0].episode === 56, "absolute episode returned for archive selection");
+  } finally { globalThis.fetch = orig; }
+});
+
+Deno.test("SubDL absolute lookup fills a language missing from regular season lookup", async () => {
+  const orig = globalThis.fetch;
+  const attempts: string[] = [];
+  globalThis.fetch = (async input => {
+    const url = new URL(String(input));
+    const episode = url.searchParams.get("episode_number") || "";
+    attempts.push(episode);
+    const language = episode === "56" ? "AR" : "EN";
+    return new Response(JSON.stringify({
+      status: true,
+      subtitles: [{ language, url: `/subtitle/${episode}.zip`, episode: Number(episode) }],
+    }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const out = await searchSubdl(
+      { enabled: true, keys: ["s-merge"], languages: ["ar", "en"] },
+      { ...req, isAnime: true, aniListId: 21, aniListEpisode: 5, absoluteEpisode: 56, season: 2, episode: 8 },
+    );
+    assert(attempts.join(",") === "8,56", "both episode numberings attempted");
+    assert(out.some(s => s.language === "ar") && out.some(s => s.language === "en"), "merge Arabic and English results");
   } finally { globalThis.fetch = orig; }
 });
 
