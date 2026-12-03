@@ -986,6 +986,8 @@ class ApixRepository(private val context: Context) {
                                 if (isMovie) null else targetSeasonNum,
                                 if (isMovie) null else targetEp,
                                 absoluteEpisode = if (isMovie) null else animeAbsolute,
+                                aniListId = if (isMovie) 0 else targetAniListId,
+                                aniListEpisode = if (isMovie) null else resolvedEp,
                             )
                         }.orEmpty()
                     }.getOrDefault(emptyList())
@@ -1040,6 +1042,8 @@ class ApixRepository(private val context: Context) {
                 resolveSubtitles(
                     item.copy(tmdbId = tmdb), season, episode,
                     absoluteEpisode = if (isAnime && !movieLike) subtitleAbsoluteEpisode else null,
+                    aniListId = if (isAnime && !movieLike) subtitleAniListId else 0,
+                    aniListEpisode = if (isAnime && !movieLike) subtitleAniListEpisode else null,
                 )
             }.orEmpty()
         }.getOrDefault(emptyList())
@@ -1310,6 +1314,8 @@ class ApixRepository(private val context: Context) {
         season: Int? = null,
         episode: Int? = null,
         absoluteEpisode: Int? = null,
+        aniListId: Int = 0,
+        aniListEpisode: Int? = null,
     ): List<SubtitleData> {
         val isMovieItem = item.kind == ApixKind.MOVIE || item.isAnimeMovie()
         val tmdb = item.tmdbId.takeIf { it > 0 }
@@ -1349,6 +1355,8 @@ class ApixRepository(private val context: Context) {
                 season = if (isMovieItem) null else (season ?: 1),
                 episode = if (isMovieItem) null else (episode ?: 1),
                 absoluteEpisode = if (isMovieItem) null else absoluteEpisode,
+                aniListId = if (isMovieItem) 0 else aniListId,
+                aniListEpisode = if (isMovieItem) null else aniListEpisode,
             )
         }.getOrElse { Log.w(TAG, "subtitle engine failed: ${it.message}"); emptyList() }
     }
