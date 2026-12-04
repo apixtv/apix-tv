@@ -81,10 +81,13 @@ fun ApixActionButton(
     Surface(
         color = bg,
         shape = RoundedCornerShape(20.dp),
-        modifier = modifier.scale(scale)
-            .border(if (active) 3.dp else 1.dp, borderColor, RoundedCornerShape(20.dp))
+        // Scale AFTER focusable: the focus/bring-into-view bounds stay unscaled, so the
+        // scrolling row does not chase the growing card (the TV "shake").
+        modifier = modifier
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .focusable(interactionSource = interaction),
+            .focusable(interactionSource = interaction)
+            .scale(scale)
+            .border(if (active) 3.dp else 1.dp, borderColor, RoundedCornerShape(20.dp)),
     ) {
         Row(
             modifier = Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 8.dp),
@@ -304,11 +307,11 @@ fun StudioCard(studio: ApixStudio, onClick: () -> Unit, modifier: Modifier = Mod
 
     Surface(
         modifier = modifier
-            .scale(scale)
             .size(width = 180.dp, height = 110.dp)
-            .border(if (focused) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(20.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .focusable(interactionSource = interaction),
+            .focusable(interactionSource = interaction)
+            .scale(scale)
+            .border(if (focused) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(20.dp)),
         color = Color(0xFF1E1E1E),
         shape = RoundedCornerShape(20.dp)
     ) {
@@ -369,12 +372,12 @@ fun CollectionCard(
         modifier = modifier
             .width(280.dp)
             .height(160.dp)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .focusable(interactionSource = interaction)
             .scale(scale)
             .clip(RoundedCornerShape(18.dp))
             .border(if (focused) 2.5.dp else 1.dp, border, RoundedCornerShape(18.dp))
             .background(Color(0xFF1E1E1E))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .focusable(interactionSource = interaction)
     ) {
         val bannerImg = item.backdropUrl.ifBlank { item.posterUrl }
         if (bannerImg.isNotBlank()) {
@@ -420,7 +423,7 @@ fun PosterCard(item: ApixItem, focused: Boolean = false, onClick: () -> Unit, mo
     val scale by animateFloatAsState(if (active) 1.08f else 1f, label = "poster_scale")
     val border by animateColorAsState(if (active) ApixGold else Color(0xFF2A2A2A), label = "poster_border")
     val borderWidth = if (active) 3.dp else 1.dp
-    Column(modifier = modifier.width(160.dp).scale(scale).clickable(interactionSource = interaction, indication = null, onClick = onClick).focusable(interactionSource = interaction)) {
+    Column(modifier = modifier.width(160.dp).clickable(interactionSource = interaction, indication = null, onClick = onClick).focusable(interactionSource = interaction).scale(scale)) {
         Box(modifier = Modifier.height(240.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF202020)).border(borderWidth, border, RoundedCornerShape(22.dp)), contentAlignment = Alignment.BottomStart) {
 
             val art = item.posterUrl.ifBlank { item.backdropUrl }
@@ -601,14 +604,14 @@ fun EpisodeRow(episode: ApixEpisode, onPlay: () -> Unit, modifier: Modifier = Mo
     }
     Row(
         modifier = modifier
-            .scale(scale)
             .fillMaxWidth()
             .padding(vertical = 6.dp)
+            .clickable(interactionSource = interaction, indication = null, onClick = rowClick)
+            .focusable(interactionSource = interaction)
+            .scale(scale)
             .clip(RoundedCornerShape(16.dp))
             .border(borderWidth, border, RoundedCornerShape(16.dp))
             .background(ApixSurface2)
-            .clickable(interactionSource = interaction, indication = null, onClick = rowClick)
-            .focusable(interactionSource = interaction)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

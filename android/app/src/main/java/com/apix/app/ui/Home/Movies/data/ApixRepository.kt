@@ -535,6 +535,22 @@ class ApixRepository(private val context: Context) {
         return mapTmdb(results, kind, "studio_${studioId.lowercase()}_${kind.name.lowercase()}").map { it.copy(studioId = studioId) }
     }
 
+    /** "استكشف حسب التصنيف": one TMDB genre, movies or series, with the user's sort order. */
+    suspend fun fetchGenreItems(slug: String, kind: ApixKind, token: String = "", page: Int = 1, sort: ApixSort = ApixSort.POPULAR): List<ApixItem> {
+        val t = tmdbToken(token)
+        if (!gateway.config().timpdEnabled) return emptyList()
+        val genre = ApixGenres.bySlug(slug) ?: return emptyList()
+        val isMovie = kind == ApixKind.MOVIE
+        val genreId = if (isMovie) genre.movieGenreId else genre.tvGenreId
+        // Animation is its own genre here; other genres exclude it so they don't fill with cartoons.
+        val excluded = if (genreId == 16) BLOCKED_GENRES else "$BLOCKED_GENRES,16"
+        val path = (if (isMovie) "/3/discover/movie" else "/3/discover/tv") +
+            "?with_genres=$genreId&without_genres=$excluded&sort_by=popularity.desc&vote_count.gte=20&without_keywords=$BLOCKED_KEYWORDS"
+        val json = tmdbCall(t, BrowseRules.orderedPath(path, sort, page)) ?: error("تعذر تحميل التصنيف")
+        val prefix = "genre_${slug}_${if (isMovie) "movie" else "series"}"
+        return mapTmdb(json.optJSONArray("results"), kind, prefix).filter { !it.isUnreleased() }
+    }
+
     fun persist(catalog: ApixCatalog) {
         runCatching {
             prefs.edit()
@@ -1062,8 +1078,12 @@ class ApixRepository(private val context: Context) {
                 // The anime embeds deliver their own Arabic/English tracks; wait for them and the
                 // internal engines before deciding that no Arabic subtitle exists.
                 withTimeoutOrNull(if (seriesIdentity != null) 75_000L else 15_000L) {
-                    while (!arabicDelivered.get() &&
-                        !(internalDone.isCompleted && animeEmbedsDone.isCompleted)) delay(300L)
+                    while (!arabicDelivered.get() && !internalDone.isCompleted) delay(300L)
+                }
+                // The embeds may still bring their own Arabic track; give them a short grace
+                // period only, so the paid APIs are not held back by a slow embed server.
+                withTimeoutOrNull(8_000L) {
+                    while (!arabicDelivered.get() && !animeEmbedsDone.isCompleted) delay(300L)
                 }
                 if (seriesIdentity != null) {
                     runAnimeSeriesApiFallbackStaged(
@@ -1384,8 +1404,8 @@ class ApixRepository(private val context: Context) {
 
     /**
      * Paid subtitle APIs (Wyzie/SubDL) for anime SERIES, in the same order as the free engines:
-     * TMDB identity + numbering, then IMDb identity + IMDb numbering, then AniList identity +
-     * AniList numbering. Stops at the first stage that returns Arabic.
+     * AniList identity + AniList episode first (the numbers the anime players use), then TMDB
+     * identity + numbering, then IMDb identity + IMDb numbering. Stops at the first Arabic.
      */
     private suspend fun runAnimeSeriesApiFallbackStaged(
         arabicDelivered: java.util.concurrent.atomic.AtomicBoolean,
@@ -1409,16 +1429,7 @@ class ApixRepository(private val context: Context) {
         }
         val cleanYear = year.take(4)
         val stages = mutableListOf<Pair<String, SubtitleApiFallback.Request>>()
-        if (identity.tmdbId > 0) stages += "tmdb" to SubtitleApiFallback.Request(
-            tmdbId = identity.tmdbId, imdbId = null, isMovie = false,
-            season = identity.tmdbSeason, episode = identity.tmdbEpisode,
-            title = title, year = cleanYear, isAnime = false,
-        )
-        if (imdb != null && imdbNumbering != null) stages += "imdb" to SubtitleApiFallback.Request(
-            tmdbId = 0, imdbId = imdb, isMovie = false,
-            season = imdbNumbering.first, episode = imdbNumbering.second,
-            title = title, year = cleanYear, isAnime = false,
-        )
+        // 1) AniList FIRST: the same AniList entry + episode the anime players resolved.
         val aniEp = identity.aniListEpisode?.takeIf { it > 0 }
         if (identity.aniListId > 0 && aniEp != null) {
             val aniSeason = identity.aniListSeason?.takeIf { it > 0 }
@@ -1429,6 +1440,16 @@ class ApixRepository(private val context: Context) {
                 aniListId = identity.aniListId, aniListEpisode = aniEp,
             )
         }
+        if (identity.tmdbId > 0) stages += "tmdb" to SubtitleApiFallback.Request(
+            tmdbId = identity.tmdbId, imdbId = null, isMovie = false,
+            season = identity.tmdbSeason, episode = identity.tmdbEpisode,
+            title = title, year = cleanYear, isAnime = false,
+        )
+        if (imdb != null && imdbNumbering != null) stages += "imdb" to SubtitleApiFallback.Request(
+            tmdbId = 0, imdbId = imdb, isMovie = false,
+            season = imdbNumbering.first, episode = imdbNumbering.second,
+            title = title, year = cleanYear, isAnime = false,
+        )
         for ((name, req) in stages) {
             if (arabicDelivered.get()) return
             Log.i(TAG, "Anime API subtitles stage $name: S${req.season}E${req.episode}")

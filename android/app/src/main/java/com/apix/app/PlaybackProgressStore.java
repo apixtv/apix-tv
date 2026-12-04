@@ -6,12 +6,12 @@ import org.json.JSONArray;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Small, bounded local VOD watch-history store. Keeps up to 15 recent items. No media files are stored. */
+/** Small, bounded local VOD watch-history store. Keeps up to 30 recent items. No media files are stored. */
 public final class PlaybackProgressStore {
     private static final String PREFS = "apix_playback_progress";
     private static final String KEY_RECENT = "recent_keys_list";
     private static final String POS = "pos_", DUR = "dur_", TITLE = "title_", MOVIE = "movie_";
-    public static final int MAX_ITEMS = 15;
+    public static final int MAX_ITEMS = 30;
     private static final long MIN_SAVE_MS = 5_000L, END_MARGIN_MS = 45_000L;
 
     public static final class ProgressRecord {

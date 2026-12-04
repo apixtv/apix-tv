@@ -192,5 +192,7 @@ data class ApixUiState(
     val sectionSorts: Map<String, ApixSort> = emptyMap(),
     val followedSeries: Set<Int> = emptySet(),
     val followedReleases: Set<String> = emptySet(),
+    /** Local-only "آخر ما تم مشاهدته" (newest first, max 30). */
+    val watchHistory: List<WatchHistoryEntry> = emptyList(),
 )
 

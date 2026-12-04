@@ -3,6 +3,7 @@ package com.apix.app.ui.Home.Movies.ui.movies
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -66,6 +67,10 @@ fun SectionScreen(
         ?: com.apix.app.ui.Home.Movies.data.GLOBAL_STUDIOS.firstOrNull { it.id.equals(studioId, true) }
         ?: ApixStudio(studioId ?: "", studioId?.replaceFirstChar { it.uppercase() } ?: "الاستوديو")) else null
 
+    // "استكشف حسب التصنيف": genre:<slug> works like a studio page (movies / series + sort).
+    val genre = if (sectionId?.startsWith("genre:") == true) ApixGenres.bySlug(sectionId.removePrefix("genre:")) else null
+    val isGrouped = isStudio || genre != null
+
     val isCollectionDetail = sectionId?.startsWith("collection:") == true
     val collectionId = if (isCollectionDetail) sectionId.orEmpty().removePrefix("collection:") else null
     val collectionItem = if (isCollectionDetail) {
@@ -89,11 +94,15 @@ fun SectionScreen(
     }
 
     // For studio view: 0 = Movies, 1 = Series
-    var studioTab by rememberSaveable(studioId) { mutableIntStateOf(0) }
-    val studioKind = if (studioTab == 0) ApixKind.MOVIE else ApixKind.SERIES
-    val browseKey = if (studioId != null) BrowseRules.studioKey(studioId, studioKind) else sectionId
+    var studioTab by rememberSaveable(studioId, genre?.slug) { mutableIntStateOf(0) }
+    val studioKind = if (studioTab == 0 || (genre != null && genre.tvGenreId == null)) ApixKind.MOVIE else ApixKind.SERIES
+    val browseKey = when {
+        studioId != null -> BrowseRules.studioKey(studioId, studioKind)
+        genre != null -> BrowseRules.genreKey(genre.slug, studioKind)
+        else -> sectionId
+    }
     val selectorKey = sectionId ?: kind.name
-    val sort = if (isStudio) state.browsePages[browseKey]?.sort ?: ApixSort.POPULAR
+    val sort = if (isGrouped) state.browsePages[browseKey]?.sort ?: ApixSort.POPULAR
         else state.sectionSorts[selectorKey] ?: state.sectionSorts[kind.name] ?: ApixSort.POPULAR
     val studioPage = state.browsePages[browseKey]
     var sortExpanded by remember { mutableStateOf(false) }
@@ -116,7 +125,7 @@ fun SectionScreen(
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         AppTopBar(
-            title = studio?.name ?: collectionItem?.title ?: title,
+            title = studio?.name ?: genre?.title ?: collectionItem?.title ?: title,
             onBack = if (sectionId != null) onBack else null,
         )
 
@@ -126,12 +135,28 @@ fun SectionScreen(
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)) {
                     Box {
-                        OutlinedButton(onClick = { sortExpanded = true }) { Text("نوع المحتوى: ${sort.label} ▾") }
+                        // Clear gold focus for the TV remote, like the "المزيد" buttons.
+                        val sortInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        val sortFocused by sortInteraction.collectIsFocusedAsState()
+                        Surface(
+                            onClick = { sortExpanded = true },
+                            interactionSource = sortInteraction,
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (sortFocused) ApixGold else Color.Transparent,
+                            modifier = Modifier.border(if (sortFocused) 3.dp else 1.dp, if (sortFocused) ApixGold else Color(0xFF4A4A4A), RoundedCornerShape(20.dp)),
+                        ) {
+                            Text(
+                                "نوع المحتوى: ${sort.label} ▾",
+                                color = if (sortFocused) Color.Black else ApixGold,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                            )
+                        }
                         DropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
                             ApixSort.entries.forEach { option ->
                                 DropdownMenuItem(text = { Text(option.label) }, onClick = {
                                     sortExpanded = false
-                                    if (isStudio && browseKey != null) onEnsureBrowse(browseKey, option)
+                                    if (isGrouped && browseKey != null) onEnsureBrowse(browseKey, option)
                                     else onSort(kind, sectionId, option)
                                 })
                             }
@@ -141,9 +166,9 @@ fun SectionScreen(
             }
         }
 
-        if (isStudio && studio != null) {
-            // Dedicated Studio Screen split into Movies and Series
-            Row(
+        if ((isStudio && studio != null) || genre != null) {
+            // Dedicated Studio / Genre Screen split into Movies and Series
+            if (genre == null || genre.tvGenreId != null) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 8.dp),
@@ -151,11 +176,14 @@ fun SectionScreen(
             ) {
                 listOf("الأفلام", "المسلسلات").forEachIndexed { idx, tabTitle ->
                     val selected = studioTab == idx
+                    val tabInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val tabFocused by tabInteraction.collectIsFocusedAsState()
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (selected) ApixGold else ApixSurface)
-                            .clickable { studioTab = idx }
+                            .border(if (tabFocused) 3.dp else 0.dp, if (tabFocused) Color.White else Color.Transparent, RoundedCornerShape(12.dp))
+                            .clickable(interactionSource = tabInteraction, indication = null) { studioTab = idx }
                             .padding(horizontal = 18.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -335,7 +363,10 @@ fun SectionScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     itemsIndexed(visibleItems, key = { _, item -> item.id }) { _, item ->
-                        PosterCard(item = item, onClick = { onRegisterItem(item); onOpenItem(item.id) })
+                        PosterCard(item = item, onClick = {
+                            if (item.id.startsWith("collection:")) onOpenSection("collection:${item.id.removePrefix("collection:")}")
+                            else { onRegisterItem(item); onOpenItem(item.id) }
+                        })
                     }
                     if (page?.exhausted != true) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -419,7 +450,13 @@ fun SectionScreen(
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                             ) {
                                 items(section.items.take(10).distinctBy { it.id }, key = { "${section.id}:${it.id}" }) { item ->
-                                    PosterCard(
+                                    if (item.id.startsWith("collection:")) {
+                                        CollectionCard(
+                                            item = item,
+                                            modifier = if (nextMoreFocus != null) Modifier.focusProperties { down = nextMoreFocus } else Modifier,
+                                            onClick = { onOpenSection("collection:${item.id.removePrefix("collection:")}") },
+                                        )
+                                    } else PosterCard(
                                         item = item,
                                         modifier = if (nextMoreFocus != null) Modifier.focusProperties {
                                             down = nextMoreFocus

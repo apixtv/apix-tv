@@ -317,9 +317,9 @@ object SubtitleProviderEngine {
     /**
      * Anime SERIES only. Free engines (internal + Worker) are tried stage by stage until an
      * Arabic subtitle is found:
-     *  1) TMDB identity and TMDB numbering,
-     *  2) IMDb numbering (Cinemeta), when it differs,
-     *  3) AniList numbering (AniList season in its chain + AniList episode), when it differs.
+     *  1) AniList identity + AniList episode (the exact numbers the anime players use),
+     *  2) TMDB identity and TMDB numbering,
+     *  3) IMDb numbering (Cinemeta), when it differs.
      * Results of every stage that ran are merged (English from an earlier stage is kept).
      */
     suspend fun resolveAnimeSeriesStaged(
@@ -328,14 +328,14 @@ object SubtitleProviderEngine {
         onStage: (String, List<SubtitleData>) -> Unit = { _, _ -> },
     ): List<SubtitleData> {
         val merged = LinkedHashMap<String, SubtitleData>()
-        val tried = HashSet<Triple<String, Int, Int>>()
+        val tried = HashSet<String>()
         val imdb = identity.imdbId.takeIf { SubtitleLookupRules.isImdb(it) }.orEmpty()
         val tmdbKey = imdb.ifBlank { identity.tmdbId.takeIf { it > 0 }?.toString().orEmpty() }
 
         suspend fun stage(name: String, id: String, season: Int, episode: Int, aniListId: Int = 0, aniListEpisode: Int? = null): Boolean {
             if (season <= 0 || episode <= 0) return false
             if (id.isBlank() && aniListId <= 0) return false
-            if (!tried.add(Triple(id, season, episode))) {
+            if (!tried.add("$id|$season|$episode|$aniListId")) {
                 Log.i(TAG, "anime stage $name skipped: S${season}E$episode already tried")
                 return false
             }
@@ -353,18 +353,22 @@ object SubtitleProviderEngine {
             return hasArabic(found)
         }
 
-        // 1) TMDB
+        // 1) AniList FIRST: the exact AniList entry + episode the anime players (main 1, main 2
+        // and CinemaOS) resolved for this episode. This is the most precise identity for anime;
+        // TMDB/IMDb numbering often disagrees with it on long or split-cour series.
+        val aniEp = identity.aniListEpisode?.takeIf { it > 0 }
+        if (identity.aniListId > 0 && aniEp != null) {
+            val aniSeason = identity.aniListSeason?.takeIf { it > 0 }
+            // With the AniList season known, the internal engines can also search IMDb with the
+            // AniList numbering; without it only the AniList id itself is sent (Worker).
+            val aniKey = if (aniSeason != null) imdb else ""
+            if (stage("anilist", aniKey, aniSeason ?: 1, aniEp, identity.aniListId, aniEp)) return merged.values.toList()
+        }
+        // 2) TMDB
         if (stage("tmdb", tmdbKey, identity.tmdbSeason, identity.tmdbEpisode)) return merged.values.toList()
-        // 2) IMDb numbering
+        // 3) IMDb numbering
         imdbNumberingFor(identity)?.let { (s, e) ->
             if (stage("imdb", imdb, s, e)) return merged.values.toList()
-        }
-        // 3) AniList numbering
-        val aniEp = identity.aniListEpisode?.takeIf { it > 0 }
-        if (aniEp != null && (identity.aniListSeason ?: 0) > 0 && imdb.isNotBlank()) {
-            stage("anilist", imdb, identity.aniListSeason!!, aniEp, identity.aniListId, aniEp)
-        } else if (aniEp != null && identity.aniListId > 0 && imdb.isBlank()) {
-            stage("anilist", "", 1, aniEp, identity.aniListId, aniEp)
         }
         return merged.values.toList()
     }

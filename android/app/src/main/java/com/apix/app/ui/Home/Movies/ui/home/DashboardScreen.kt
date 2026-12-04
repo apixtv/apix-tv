@@ -35,6 +35,8 @@ fun DashboardScreen(
     onPlay: (ApixItem) -> Unit,
     onFavorite: (String) -> Unit,
     onSearch: () -> Unit,
+    onResumeHistory: (WatchHistoryEntry) -> Unit = {},
+    onRemoveHistory: (WatchHistoryEntry) -> Unit = {},
 ) {
     val isForeignMovie: (ApixItem) -> Boolean = { item ->
         item.kind == ApixKind.MOVIE && item.originalLanguage !in setOf("ar", "ko") &&
@@ -71,6 +73,17 @@ fun DashboardScreen(
             items(state.catalog.studios) { studio ->
                 StudioCard(studio = studio, onClick = { onOpen(ApixRoute.Browse("studio:${studio.id}")) })
             }
+        }
+        // "آخر ما تم مشاهدته" — local history; hidden entirely until something has been watched.
+        if (state.watchHistory.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            com.apix.app.ui.Home.Movies.ui.history.WatchHistoryRail(
+                entries = state.watchHistory,
+                onResume = onResumeHistory,
+                onOpenDetails = { onOpen(ApixRoute.Detail(it.id)) },
+                onRemove = onRemoveHistory,
+                onMore = { onOpen(ApixRoute.History) },
+            )
         }
         Spacer(Modifier.height(8.dp))
         SectionHeader("أفلام حديثة", onMore = { onOpen(ApixRoute.Movies) })
@@ -110,6 +123,13 @@ fun DashboardScreen(
             }
             Spacer(Modifier.height(6.dp))
         }
+        SectionHeader("استكشف حسب التصنيف")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
+            items(ApixGenres.all, key = { it.slug }) { genre ->
+                GenreCard(genre = genre, onClick = { onOpen(ApixRoute.Browse("genre:${genre.slug}")) })
+            }
+        }
+        Spacer(Modifier.height(6.dp))
         SectionHeader("سلاسل الأفلام", onMore = { onOpen(ApixRoute.Browse(ApixSectionCategory.MOVIE_COLLECTIONS.key)) })
         LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
             val collections = state.catalog.sectionById(ApixSectionCategory.MOVIE_COLLECTIONS.key)?.items.orEmpty().ifEmpty { com.apix.app.ui.Home.Movies.data.FAMOUS_COLLECTIONS }

@@ -19,7 +19,36 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         com.apix.app.ui.Home.Movies.notifications.SeriesNotifications.schedule(app)
         state.value = state.value.copy(followedReleases = com.apix.app.ui.Home.Movies.notifications.ReleaseNotifications.followed(app))
         com.apix.app.ui.Home.Movies.notifications.ReleaseNotifications.schedule(app)
+        refreshHistory()
         reload()
+    }
+
+    // ------------------------------------------------------------------ watch history (local only)
+    fun refreshHistory() {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { WatchHistoryStore.entries(getApplication()) }
+            state.value = state.value.copy(watchHistory = list)
+        }
+    }
+
+    fun recordWatch(item: ApixItem, season: Int?, episode: Int?) {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) {
+                WatchHistoryStore.record(getApplication(), item, season, episode)
+                WatchHistoryStore.entries(getApplication())
+            }
+            state.value = state.value.copy(watchHistory = list)
+        }
+    }
+
+    fun removeFromHistory(itemId: String) {
+        state.value = state.value.copy(watchHistory = state.value.watchHistory.filterNot { it.id == itemId })
+        viewModelScope.launch(Dispatchers.IO) { WatchHistoryStore.remove(getApplication(), itemId) }
+    }
+
+    fun clearHistory() {
+        state.value = state.value.copy(watchHistory = emptyList())
+        viewModelScope.launch(Dispatchers.IO) { WatchHistoryStore.clear(getApplication()) }
     }
 
     fun reload(force: Boolean = false) {
@@ -155,6 +184,9 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
                     if (key.startsWith("studio:")) {
                         val parts = key.split(':')
                         repo.fetchStudioItems(parts[1], ApixKind.valueOf(parts[2]), page = next, sort = sort)
+                    } else if (key.startsWith("genre:")) {
+                        val parts = key.split(':')
+                        repo.fetchGenreItems(parts[1], ApixKind.valueOf(parts[2]), page = next, sort = sort)
                     } else repo.loadMore(key, next, state.value.catalog, sort)
                 }
                 if (browseVersions[key] != version) return@launch

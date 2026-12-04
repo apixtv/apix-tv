@@ -17,6 +17,7 @@ object BrowseRules {
         return base + "?" + (params + "sort_by=${sort.value(base.endsWith("/movie"))}" + "page=${page.coerceAtLeast(1)}").joinToString("&")
     }
     fun studioKey(id: String, kind: ApixKind) = "studio:$id:${kind.name}"
+    fun genreKey(slug: String, kind: ApixKind) = "genre:$slug:${kind.name}"
     fun <T> append(current: List<T>, incoming: List<T>, key: (T) -> String): List<T> = (current + incoming).distinctBy(key)
 }
 

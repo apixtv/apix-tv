@@ -75,6 +75,7 @@ sealed class ApixRoute {
     data object Account : ApixRoute()
     data class Browse(val sectionId: String) : ApixRoute()
     data class Detail(val id: String) : ApixRoute()
+    data object History : ApixRoute()
 }
 
 class ApixLauncherActivity : ComponentActivity() {
@@ -98,6 +99,12 @@ class ApixLauncherActivity : ComponentActivity() {
 
         val openMovies = intent.getBooleanExtra("open_movies", false)
         setContent { APiXTheme { ApixShell(vm, if (openMovies) "movies" else "home") } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from the player: refresh "آخر ما تم مشاهدته" with the latest progress.
+        vm.refreshHistory()
     }
 }
 
@@ -143,6 +150,11 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
     DisposableEffect(Unit) { onDispose { resolveJob?.cancel(); ApixUnifiedPlayback.cancel() } }
 
     fun push(next: ApixRoute) {
+        // A movie collection (سلسلة أفلام) always opens its list of films, never a movie page.
+        if (next is ApixRoute.Detail && next.id.startsWith("collection:")) {
+            push(ApixRoute.Browse("collection:${next.id.removePrefix("collection:")}"))
+            return
+        }
         val key = routeKey(next)
         if (routeStack.lastOrNull() == key) return
         routeStack = routeStack + key
@@ -176,9 +188,10 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
             else if (episode != null) append(" • E${episode}")
         }
         val isMovie = season == null && episode == null
-        val progressKey = "${item.id}_s${season ?: 0}_e${episode ?: 0}"
+        val progressKey = WatchHistoryStore.progressKey(item.id, season, episode)
+        vm.recordWatch(item, season, episode)
         ApixUnifiedPlayback.onCancel = { requestGeneration++; resolveJob?.cancel() }
-        if (item.kind != ApixKind.MOVIE && season != null && episode != null && item.seasons.isNotEmpty()) {
+        if (item.kind != ApixKind.MOVIE && season != null && episode != null && item.seasons.any { it.episodes.isNotEmpty() }) {
             com.apix.app.ui.screens.EpisodeNavigator.set(
                 com.apix.app.ui.screens.EpisodeNavState(
                     seasons = item.seasons.map { s ->
@@ -331,6 +344,28 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
 
     fun openPlayEpisode(item: ApixItem, episode: ApixEpisode) = startPlayback(item, episode.season, episode.number)
 
+    /** Freshest known copy of a history item (with episode lists when loaded), else the saved one. */
+    fun historyItem(entry: WatchHistoryEntry): ApixItem {
+        val candidates = listOfNotNull(state.catalog.itemById(entry.id)) +
+            state.dynamicItems.filter { it.id == entry.id } +
+            state.favoriteItems.filter { it.id == entry.id } +
+            state.searchResults.filter { it.id == entry.id }
+        return candidates.firstOrNull { it.seasons.any { s -> s.episodes.isNotEmpty() } }
+            ?: candidates.firstOrNull()?.let { found -> if (found.seasons.isEmpty()) found.copy(seasons = entry.item.seasons) else found }
+            ?: entry.item
+    }
+
+    fun resumeHistory(entry: WatchHistoryEntry) {
+        val item = historyItem(entry)
+        if (item.kind == ApixKind.MOVIE || item.isAnimeMovie() || !entry.isEpisode) startPlayback(item, null, null)
+        else startPlayback(item, entry.season ?: 1, entry.episode)
+    }
+
+    fun openHistoryDetails(entry: WatchHistoryEntry) {
+        vm.registerDynamicItem(historyItem(entry))
+        push(ApixRoute.Detail(entry.id))
+    }
+
     BackHandler(enabled = true) {
         if (resolving) {
             requestGeneration++
@@ -381,7 +416,12 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         saveableStateHolder.SaveableStateProvider(routeKey(route)) {
             Box(modifier = modifier.statusBarsPadding()) {
                 when (val current = route) {
-                    ApixRoute.Home -> DashboardScreen(state, isTv, onOpen = ::push, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = { push(ApixRoute.Search) })
+                    ApixRoute.Home -> DashboardScreen(state, isTv, onOpen = { r -> if (r is ApixRoute.Detail && state.watchHistory.any { it.id == r.id } && state.catalog.itemById(r.id) == null) openHistoryDetails(state.watchHistory.first { it.id == r.id }) else push(r) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = { push(ApixRoute.Search) }, onResumeHistory = ::resumeHistory, onRemoveHistory = { vm.removeFromHistory(it.id) })
+                    ApixRoute.History -> com.apix.app.ui.Home.Movies.ui.history.WatchHistoryScreen(
+                        entries = state.watchHistory, isTv = isTv, onBack = { popOne() },
+                        onResume = ::resumeHistory, onOpenDetails = ::openHistoryDetails,
+                        onRemove = { vm.removeFromHistory(it.id) }, onClearAll = vm::clearHistory,
+                    )
                     ApixRoute.Movies -> SectionScreen("الأفلام", ApixKind.MOVIE, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
                     ApixRoute.Series -> SectionScreen("المسلسلات", ApixKind.SERIES, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
                     ApixRoute.Anime -> SectionScreen("الأنمي", ApixKind.ANIME, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
@@ -411,7 +451,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
         }
         val activeRoute = route
         val isDedicatedScreen = activeRoute is ApixRoute.Detail || activeRoute is ApixRoute.Search ||
-            (activeRoute is ApixRoute.Browse && (activeRoute.sectionId.startsWith("collection:") || activeRoute.sectionId.startsWith("studio:"))) ||
+            (activeRoute is ApixRoute.Browse && (activeRoute.sectionId.startsWith("collection:") || activeRoute.sectionId.startsWith("studio:") || activeRoute.sectionId.startsWith("genre:"))) ||
             (activeRoute is ApixRoute.Browse && activeRoute.sectionId == com.apix.app.ui.Home.Movies.data.ApixSectionCategory.MOVIE_COLLECTIONS.key)
         if (isDedicatedScreen) {
             // Full-Screen Dedicated Screen for Detail: hide side nav and bottom nav completely
@@ -448,6 +488,7 @@ private fun routeKey(route: ApixRoute): String = when (route) {
     ApixRoute.Search -> "search"
     ApixRoute.Notifications -> "notifications"
     ApixRoute.Account -> "account"
+    ApixRoute.History -> "history"
     is ApixRoute.Browse -> "browse:${route.sectionId}"
     is ApixRoute.Detail -> "detail:${route.id}"
 }
@@ -461,6 +502,7 @@ private fun parseRoute(key: String?): ApixRoute = when {
     key == "search" -> ApixRoute.Search
     key == "notifications" -> ApixRoute.Notifications
     key == "account" -> ApixRoute.Account
+    key == "history" -> ApixRoute.History
     key?.startsWith("browse:") == true -> ApixRoute.Browse(key.removePrefix("browse:"))
     key?.startsWith("detail:") == true -> ApixRoute.Detail(key.removePrefix("detail:"))
     else -> ApixRoute.Home
