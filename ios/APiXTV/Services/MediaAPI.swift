@@ -334,10 +334,19 @@ final class MediaAPI {
         let id = row["id"] as? Int ?? 0
         guard id > 0 else { return nil }
         let title = row["title"] as? [String: Any] ?? [:]
-        let display = (title["english"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            ?? (title["romaji"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            ?? (title["native"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            ?? "Anime #\(id)"
+        let englishTitle = title["english"] as? String
+        let romajiTitle = title["romaji"] as? String
+        let nativeTitle = title["native"] as? String
+        let display: String
+        if let value = englishTitle, !value.isEmpty {
+            display = value
+        } else if let value = romajiTitle, !value.isEmpty {
+            display = value
+        } else if let value = nativeTitle, !value.isEmpty {
+            display = value
+        } else {
+            display = "Anime #\(id)"
+        }
         let cover = row["coverImage"] as? [String: Any] ?? [:]
         let year = (row["startDate"] as? [String: Any])?["year"] as? Int ?? 0
         let format = row["format"] as? String ?? "TV"
