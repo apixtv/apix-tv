@@ -289,6 +289,86 @@ object SubtitleProviderEngine {
         )
     }
 
+    data class AnimeSeriesIdentity(
+        val tmdbId: Int,
+        val imdbId: String,
+        val tmdbSeason: Int,
+        val tmdbEpisode: Int,
+        /** Cross-season absolute index from TMDB seasons, used to read IMDb's numbering. */
+        val absoluteEpisode: Int?,
+        val aniListId: Int,
+        /** Season of the AniList entry inside its prequel chain (1 = first season). */
+        val aniListSeason: Int?,
+        val aniListEpisode: Int?,
+    )
+
+    private fun hasArabic(list: Collection<SubtitleData>): Boolean =
+        list.any { normalizeLanguage(it.languageCode.orEmpty()) == "ar" }
+
+    /** IMDb season/episode for an anime-series episode, from TMDB's absolute index. */
+    fun imdbNumberingFor(identity: AnimeSeriesIdentity): Pair<Int, Int>? {
+        if (!SubtitleLookupRules.isImdb(identity.imdbId)) return null
+        val absolute = identity.absoluteEpisode?.takeIf { it > 0 }
+            ?: identity.tmdbEpisode.takeIf { identity.tmdbSeason == 1 && it > 0 }
+            ?: return null
+        return runCatching { imdbEpisodeForAbsolute(identity.imdbId, absolute) }.getOrNull()
+    }
+
+    /**
+     * Anime SERIES only. Free engines (internal + Worker) are tried stage by stage until an
+     * Arabic subtitle is found:
+     *  1) TMDB identity and TMDB numbering,
+     *  2) IMDb numbering (Cinemeta), when it differs,
+     *  3) AniList numbering (AniList season in its chain + AniList episode), when it differs.
+     * Results of every stage that ran are merged (English from an earlier stage is kept).
+     */
+    suspend fun resolveAnimeSeriesStaged(
+        settings: SubtitleEnginesConfig,
+        identity: AnimeSeriesIdentity,
+        onStage: (String, List<SubtitleData>) -> Unit = { _, _ -> },
+    ): List<SubtitleData> {
+        val merged = LinkedHashMap<String, SubtitleData>()
+        val tried = HashSet<Triple<String, Int, Int>>()
+        val imdb = identity.imdbId.takeIf { SubtitleLookupRules.isImdb(it) }.orEmpty()
+        val tmdbKey = imdb.ifBlank { identity.tmdbId.takeIf { it > 0 }?.toString().orEmpty() }
+
+        suspend fun stage(name: String, id: String, season: Int, episode: Int, aniListId: Int = 0, aniListEpisode: Int? = null): Boolean {
+            if (season <= 0 || episode <= 0) return false
+            if (id.isBlank() && aniListId <= 0) return false
+            if (!tried.add(Triple(id, season, episode))) {
+                Log.i(TAG, "anime stage $name skipped: S${season}E$episode already tried")
+                return false
+            }
+            val found = runCatching {
+                resolveDetailed(
+                    settings = settings, imdbId = id, isMovie = false,
+                    season = season, episode = episode,
+                    absoluteEpisode = null, aniListId = aniListId, aniListEpisode = aniListEpisode,
+                ).subtitles
+            }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "anime stage $name failed: ${it.message}") }
+                .getOrDefault(emptyList())
+            found.forEach { merged.putIfAbsent("${it.languageCode}|${it.url.trim()}", it) }
+            Log.i(TAG, "anime stage $name (S${season}E$episode): ${found.size} subtitles, arabic=${hasArabic(found)}")
+            onStage(name, found)
+            return hasArabic(found)
+        }
+
+        // 1) TMDB
+        if (stage("tmdb", tmdbKey, identity.tmdbSeason, identity.tmdbEpisode)) return merged.values.toList()
+        // 2) IMDb numbering
+        imdbNumberingFor(identity)?.let { (s, e) ->
+            if (stage("imdb", imdb, s, e)) return merged.values.toList()
+        }
+        // 3) AniList numbering
+        val aniEp = identity.aniListEpisode?.takeIf { it > 0 }
+        if (aniEp != null && (identity.aniListSeason ?: 0) > 0 && imdb.isNotBlank()) {
+            stage("anilist", imdb, identity.aniListSeason!!, aniEp, identity.aniListId, aniEp)
+        } else if (aniEp != null && identity.aniListId > 0 && imdb.isBlank()) {
+            stage("anilist", "", 1, aniEp, identity.aniListId, aniEp)
+        }
+        return merged.values.toList()
+    }
+
     private val imdbNumberingCache = java.util.concurrent.ConcurrentHashMap<String, List<Pair<Int, Int>>>()
 
     /**

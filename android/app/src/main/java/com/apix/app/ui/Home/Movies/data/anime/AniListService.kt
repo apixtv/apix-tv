@@ -444,6 +444,25 @@ object AniListService {
             ?: media
     }
 
+    /**
+     * Season number of an AniList entry inside its own TV prequel chain: the first season is 1,
+     * its direct sequel 2, and so on. Used only to try "AniList numbering" for subtitles.
+     */
+    suspend fun seasonIndexInChain(aniListId: Int): Int? {
+        if (aniListId <= 0) return null
+        var currentId = aniListId
+        var index = 1
+        val seen = HashSet<Int>()
+        while (index <= 15 && seen.add(currentId)) {
+            val media = executeQuery(DETAIL_QUERY, mapOf("id" to currentId), "detail_$currentId")
+                ?.optJSONObject("Media") ?: return if (index > 1) index else null
+            val prequel = findSeriesPrequelId(media) ?: return index
+            currentId = prequel
+            index++
+        }
+        return index
+    }
+
     private fun findSeriesPrequelId(media: JSONObject): Int? {
         if (media.optString("format").uppercase(Locale.ROOT) !in SERIES_FORMATS) return null
         val edges = media.optJSONObject("relations")?.optJSONArray("edges") ?: return null

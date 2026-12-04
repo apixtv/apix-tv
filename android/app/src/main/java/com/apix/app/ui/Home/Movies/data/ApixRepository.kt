@@ -978,11 +978,37 @@ class ApixRepository(private val context: Context) {
             if (targetAniListId > 0) launch(Dispatchers.IO) {
                 val subTmdb = tmdbId.takeIf { it > 0 }
                     ?: runCatching { findAnimeTmdbId(item, engTitle, isMovie) }.getOrDefault(0)
+                // Anime SERIES use their own staged subtitle lookup: TMDB first, then IMDb
+                // numbering, then AniList numbering, for the free engines and the paid APIs alike.
+                // Anime movies keep the normal lookup, which already works for them.
+                val seriesIdentity = if (isMovie) null else runCatching {
+                    SubtitleProviderEngine.AnimeSeriesIdentity(
+                        tmdbId = subTmdb,
+                        imdbId = subtitleImdbId(item, subTmdb, isMovieItem = false),
+                        tmdbSeason = targetSeasonNum,
+                        tmdbEpisode = targetEp,
+                        absoluteEpisode = animeAbsolute.takeIf { it > 0 },
+                        aniListId = targetAniListId,
+                        aniListSeason = runCatching {
+                            com.apix.app.ui.Home.Movies.data.anime.AniListService.seasonIndexInChain(targetAniListId)
+                        }.getOrNull(),
+                        aniListEpisode = resolvedEp.takeIf { it > 0 },
+                    )
+                }.getOrNull()
+                if (seriesIdentity != null) {
+                    Log.i(TAG, "Anime series subtitle identity: tmdb=${seriesIdentity.tmdbId}, imdb=${seriesIdentity.imdbId}, S${seriesIdentity.tmdbSeason}E${seriesIdentity.tmdbEpisode}, absolute=${seriesIdentity.absoluteEpisode}, aniList=${seriesIdentity.aniListId} S${seriesIdentity.aniListSeason}E${seriesIdentity.aniListEpisode}")
+                }
                 // Internal engines and the anime embeds run side by side; the API fallback starts
-                // as soon as both finished without Arabic (or after 15 s), not after 15 s + 12 s.
+                // as soon as both finished without Arabic.
                 val internalDone = kotlinx.coroutines.CompletableDeferred<Unit>()
                 launch(Dispatchers.IO) { try {
-                if (subTmdb > 0) {
+                if (seriesIdentity != null) {
+                    withTimeoutOrNull(70_000L) {
+                        SubtitleProviderEngine.resolveAnimeSeriesStaged(subtitleSettings(), seriesIdentity) { _, found ->
+                            found.forEach(onSub)
+                        }
+                    }
+                } else if (subTmdb > 0) {
                     val subs = runCatching {
                         withTimeoutOrNull(15_000L) {
                             resolveSubtitles(
@@ -997,14 +1023,24 @@ class ApixRepository(private val context: Context) {
                     }.getOrDefault(emptyList())
                     subs.forEach(onSub)
                 }
+                } catch (e: CancellationException) { throw e
+                } catch (e: Exception) { Log.w(TAG, "anime subtitle lookup failed: ${e.message}")
                 } finally { internalDone.complete(Unit) } }
                 // The anime embeds deliver their own Arabic/English tracks; wait for them and the
                 // internal engines before deciding that no Arabic subtitle exists.
-                withTimeoutOrNull(15_000L) {
+                withTimeoutOrNull(if (seriesIdentity != null) 75_000L else 15_000L) {
                     while (!arabicDelivered.get() &&
                         !(internalDone.isCompleted && animeEmbedsDone.isCompleted)) delay(300L)
                 }
-                runSubtitleApiFallback(
+                if (seriesIdentity != null) {
+                    runAnimeSeriesApiFallbackStaged(
+                        arabicDelivered = arabicDelivered,
+                        identity = seriesIdentity,
+                        title = engTitle.ifBlank { item.originalTitle.ifBlank { item.title } },
+                        year = tmdbYear,
+                        onSub = onSub,
+                    )
+                } else runSubtitleApiFallback(
                     arabicDelivered = arabicDelivered,
                     tmdbId = subTmdb,
                     imdbId = item.imdbId,
@@ -1293,6 +1329,69 @@ class ApixRepository(private val context: Context) {
         subs.sortedByDescending { SubtitleApiFallback.isArabic(it) }.forEach(onSub)
     }
 
+    /**
+     * Paid subtitle APIs (Wyzie/SubDL) for anime SERIES, in the same order as the free engines:
+     * TMDB identity + numbering, then IMDb identity + IMDb numbering, then AniList identity +
+     * AniList numbering. Stops at the first stage that returns Arabic.
+     */
+    private suspend fun runAnimeSeriesApiFallbackStaged(
+        arabicDelivered: java.util.concurrent.atomic.AtomicBoolean,
+        identity: SubtitleProviderEngine.AnimeSeriesIdentity,
+        title: String,
+        year: String,
+        onSub: (SubtitleData) -> Unit,
+    ) {
+        if (arabicDelivered.get()) {
+            Log.i(TAG, "Anime API subtitles skipped: an Arabic track was already emitted")
+            return
+        }
+        val apiSources = runCatching { gateway.refreshConfigIfStale().subtitleApiSources }.getOrNull()
+        if (apiSources?.anyEnabled() != true) {
+            Log.i(TAG, "Anime API subtitles skipped: no enabled API source with a key")
+            return
+        }
+        val imdb = identity.imdbId.takeIf { SubtitleLookupRules.isImdb(it) }
+        val imdbNumbering = imdb?.let {
+            SubtitleProviderEngine.imdbNumberingFor(identity) ?: (identity.tmdbSeason to identity.tmdbEpisode)
+        }
+        val cleanYear = year.take(4)
+        val stages = mutableListOf<Pair<String, SubtitleApiFallback.Request>>()
+        if (identity.tmdbId > 0) stages += "tmdb" to SubtitleApiFallback.Request(
+            tmdbId = identity.tmdbId, imdbId = null, isMovie = false,
+            season = identity.tmdbSeason, episode = identity.tmdbEpisode,
+            title = title, year = cleanYear, isAnime = false,
+        )
+        if (imdb != null && imdbNumbering != null) stages += "imdb" to SubtitleApiFallback.Request(
+            tmdbId = 0, imdbId = imdb, isMovie = false,
+            season = imdbNumbering.first, episode = imdbNumbering.second,
+            title = title, year = cleanYear, isAnime = false,
+        )
+        val aniEp = identity.aniListEpisode?.takeIf { it > 0 }
+        if (identity.aniListId > 0 && aniEp != null) {
+            val aniSeason = identity.aniListSeason?.takeIf { it > 0 }
+            stages += "anilist" to SubtitleApiFallback.Request(
+                tmdbId = 0, imdbId = if (aniSeason != null) imdb else null, isMovie = false,
+                season = aniSeason ?: 1, episode = aniEp,
+                title = title, year = cleanYear, isAnime = true,
+                aniListId = identity.aniListId, aniListEpisode = aniEp,
+            )
+        }
+        for ((name, req) in stages) {
+            if (arabicDelivered.get()) return
+            Log.i(TAG, "Anime API subtitles stage $name: S${req.season}E${req.episode}")
+            val subs = runCatching {
+                withTimeoutOrNull(50_000L) {
+                    SubtitleApiFallback.fetch(context, req) { body -> gateway.post(body, readTimeoutMs = 40_000) }
+                }.orEmpty()
+            }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "Anime API stage $name failed: ${it.message}") }
+                .getOrDefault(emptyList())
+            val arabic = subs.count(SubtitleApiFallback::isArabic)
+            Log.i(TAG, "Anime API subtitles stage $name: ${subs.size} tracks; Arabic=$arabic")
+            subs.sortedByDescending { SubtitleApiFallback.isArabic(it) }.forEach(onSub)
+            if (arabic > 0) return
+        }
+    }
+
     /** TMDB id of an AniList-only anime, for subtitle lookups only (never for streams). */
     private fun findAnimeTmdbId(item: ApixItem, englishTitle: String, isMovie: Boolean): Int {
         val wanted = if (isMovie) "movie" else "tv"
@@ -1319,6 +1418,34 @@ class ApixRepository(private val context: Context) {
         return 0
     }
 
+    /** IMDb id used for subtitle lookups: the item's own, else TMDB external_ids. */
+    private fun subtitleImdbId(item: ApixItem, tmdb: Int, isMovieItem: Boolean): String {
+        val own = item.imdbId.takeIf { SubtitleLookupRules.isImdb(it) }.orEmpty()
+        if (own.isNotBlank() || tmdb <= 0) return own
+        val extPath = if (isMovieItem) "/3/movie/$tmdb/external_ids" else "/3/tv/$tmdb/external_ids"
+        val fetched = tmdbCall("", extPath)?.optString("imdb_id").orEmpty()
+        return if (SubtitleLookupRules.isImdb(fetched)) fetched else ""
+    }
+
+    /** Subtitle engine settings from the panel, normalized. */
+    private fun subtitleSettings(): com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig {
+        // Gson may leave nested objects null for partial/old panel JSON; normalize safely.
+        val rawSubs = (gateway.refreshConfigIfStale().subtitleEngines as com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig?)
+            ?: com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig()
+        val rawWorker = (rawSubs.worker as com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig?)
+            ?: com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig()
+        return com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig(
+            internalEngine = (rawSubs.internalEngine as com.apix.app.ui.Home.Movies.engine.SubtitleInternalConfig?)
+                ?: com.apix.app.ui.Home.Movies.engine.SubtitleInternalConfig(),
+            worker = com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig(
+                enabled = rawWorker.enabled,
+                urls = (rawWorker.urls as List<String>?).orEmpty(),
+            ),
+            requiredLanguages = (rawSubs.requiredLanguages as List<String>?).orEmpty().ifEmpty { listOf("ar", "en") },
+            maxPerLanguage = rawSubs.maxPerLanguage.takeIf { it > 0 } ?: 20,
+        )
+    }
+
     suspend fun resolveSubtitles(
         item: ApixItem,
         season: Int? = null,
@@ -1330,32 +1457,10 @@ class ApixRepository(private val context: Context) {
         val isMovieItem = item.kind == ApixKind.MOVIE || item.isAnimeMovie()
         val tmdb = item.tmdbId.takeIf { it > 0 }
             ?: if (item.isAniList()) 0 else (item.id.substringAfterLast(':').substringAfterLast('_').toIntOrNull() ?: 0)
-        var imdb = item.imdbId.takeIf { SubtitleLookupRules.isImdb(it) }.orEmpty()
-        if (imdb.isBlank() && tmdb > 0) {
-            val extPath = if (isMovieItem) "/3/movie/$tmdb/external_ids" else "/3/tv/$tmdb/external_ids"
-            val extJson = tmdbCall("", extPath)
-            val fetched = extJson?.optString("imdb_id").orEmpty()
-            if (SubtitleLookupRules.isImdb(fetched)) {
-                imdb = fetched
-            }
-        }
+        val imdb = subtitleImdbId(item, tmdb, isMovieItem)
         val contentId = imdb.ifBlank { tmdb.takeIf { it > 0 }?.toString().orEmpty() }
         if (contentId.isBlank() && aniListId <= 0) return emptyList()
-        // Gson may leave nested objects null for partial/old panel JSON; normalize safely.
-        val rawSubs = (gateway.refreshConfigIfStale().subtitleEngines as com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig?)
-            ?: com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig()
-        val rawWorker = (rawSubs.worker as com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig?)
-            ?: com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig()
-        val subtitleSettings = com.apix.app.ui.Home.Movies.engine.SubtitleEnginesConfig(
-            internalEngine = (rawSubs.internalEngine as com.apix.app.ui.Home.Movies.engine.SubtitleInternalConfig?)
-                ?: com.apix.app.ui.Home.Movies.engine.SubtitleInternalConfig(),
-            worker = com.apix.app.ui.Home.Movies.engine.SubtitleWorkerConfig(
-                enabled = rawWorker.enabled,
-                urls = (rawWorker.urls as List<String>?).orEmpty(),
-            ),
-            requiredLanguages = (rawSubs.requiredLanguages as List<String>?).orEmpty().ifEmpty { listOf("ar", "en") },
-            maxPerLanguage = rawSubs.maxPerLanguage.takeIf { it > 0 } ?: 20,
-        )
+        val subtitleSettings = subtitleSettings()
         Log.i(TAG, "Resolving subtitles: imdb=$imdb, tmdb=$tmdb, aniList=$aniListId, aniListEpisode=$aniListEpisode, season=$season, episode=$episode, absolute=$absoluteEpisode, internal=${subtitleSettings.internalEngine.enabled}, worker=${subtitleSettings.worker.enabled}, workers=${subtitleSettings.worker.urls.size}")
         return runCatching {
             SubtitleProviderEngine.resolve(
