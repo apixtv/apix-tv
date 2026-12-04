@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 @MainActor
 final class AppViewModel: ObservableObject {
@@ -111,7 +112,7 @@ final class AppViewModel: ObservableObject {
                 // settings/gate and skip rebuilding the lists.
                 appSettings = await settings
                 gateConfig = await gate
-                if gateConfig.enabled && storedBypassCode() != gateConfig.bypassCode {
+                if gateConfig.enabled && storedBypassCode() != gateConfig.bypassCode && !hasVipAccess() {
                     launchState = .gate
                 } else {
                     launchState = .ready
@@ -163,7 +164,7 @@ final class AppViewModel: ObservableObject {
                 .mapValues { list in list.map { $0.asChannel() } }
             SecureCacheManager.reconcileSubChannels(remote: groupedSubsForCache)
 
-            if gateConfig.enabled && storedBypassCode() != gateConfig.bypassCode {
+            if gateConfig.enabled && storedBypassCode() != gateConfig.bypassCode && !hasVipAccess() {
                 launchState = .gate
             } else {
                 launchState = .ready
@@ -183,6 +184,36 @@ final class AppViewModel: ObservableObject {
         UserDefaults.standard.set(code, forKey: bypassKey)
         launchState = .ready
         return true
+    }
+
+    /// Android GateActivity flow: the master code opens locally; any other code (VIP /
+    /// activation, letters and digits) is checked by `verify-access-code` for this device.
+    /// Returns nil on success, otherwise the message to show.
+    func verifyAccessCode(_ raw: String) async -> String? {
+        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty else { return "أدخل كود الدخول" }
+        if !gateConfig.bypassCode.isEmpty, code.caseInsensitiveCompare(gateConfig.bypassCode) == .orderedSame {
+            _ = verifyGate(code: gateConfig.bypassCode)
+            return nil
+        }
+        let model = "Apple " + UIDevice.current.model
+        guard let result = await api.verifyAccessCode(code: code, deviceId: KeychainDeviceID.get(), model: model) else {
+            return "تعذر الاتصال بالسيرفر"
+        }
+        if result["success"] as? Bool == true {
+            let d = UserDefaults.standard
+            d.set(code, forKey: vipCodeKey)
+            d.set(result["username"] as? String ?? "", forKey: "ios_vip_username")
+            d.set(result["expires_at"] as? String ?? "", forKey: "ios_vip_expires_at")
+            launchState = .ready
+            return nil
+        }
+        return (result["message"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "كود غير صحيح"
+    }
+
+    private let vipCodeKey = "ios_vip_access_code"
+    private func hasVipAccess() -> Bool {
+        !(UserDefaults.standard.string(forKey: vipCodeKey) ?? "").isEmpty
     }
 
     func clearGateBypass() {

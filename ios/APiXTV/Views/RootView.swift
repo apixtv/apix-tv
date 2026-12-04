@@ -18,24 +18,25 @@ struct RootView: View {
                 SplashView()
             case .gate:
                 GateView { code in
-                    _ = viewModel.verifyGate(code: code)
+                    await viewModel.verifyAccessCode(code)
                 }
             case .blocked(let verdict):
                 BlockedView(verdict: verdict)
             case .ready:
                 NavigationStack(path: $navigationPath) {
-                    MainHomeView(
-                        categories: viewModel.categories,
-                        selectedCategoryID: viewModel.selectedCategoryID,
-                        channels: viewModel.channelsForSelectedCategory(),
-                        showSettingsSection: viewModel.appSettings.showSettingsSection,
-                        onSelectCategory: { viewModel.selectedCategoryID = $0 },
-                        onSelectChannel: handleChannelTap,
-                        onOpenSearch: { showingSearch = true },
-                        onOpenSettings: { navigationPath.append(.settings) }
+                    // Same entry screen as Android (Home.kt): Live / Movies & Series / Settings.
+                    HomeHubView(
+                        onLive: { navigationPath.append(.live) },
+                        onMovies: { navigationPath.append(.media) },
+                        onSettings: { navigationPath.append(.settings) }
                     )
+                    .toolbar(.hidden, for: .navigationBar)
                     .navigationDestination(for: Route.self) { route in
                         switch route {
+                        case .live:
+                            mainHome(mode: .live)
+                        case .media:
+                            mainHome(mode: .media)
                         case .submenu(let title, let menuID):
                             SubChannelsView(title: title, channels: viewModel.subChannels(for: menuID), onSelectChannel: handleChannelTap)
                         case .settings:
@@ -72,6 +73,20 @@ struct RootView: View {
         }
         .task { await viewModel.bootstrap() }
         .environmentObject(mediaCatalog)
+    }
+
+    private func mainHome(mode: MainHomeMode) -> some View {
+        MainHomeView(
+            categories: viewModel.categories,
+            selectedCategoryID: viewModel.selectedCategoryID,
+            channels: viewModel.channelsForSelectedCategory(),
+            showSettingsSection: viewModel.appSettings.showSettingsSection,
+            onSelectCategory: { viewModel.selectedCategoryID = $0 },
+            onSelectChannel: handleChannelTap,
+            onOpenSearch: { showingSearch = true },
+            onOpenSettings: { navigationPath.append(.settings) },
+            mode: mode
+        )
     }
 
     private func handleChannelTap(_ channel: Channel) {
@@ -123,6 +138,8 @@ struct RootView: View {
 enum Route: Hashable {
     case submenu(title: String, menuID: String)
     case settings
+    case live
+    case media
 }
 
 struct PinPromptContext: Identifiable {
@@ -220,6 +237,8 @@ private enum HomeSection: String, CaseIterable, Hashable {
     }
 }
 
+enum MainHomeMode: Hashable { case live, media }
+
 struct MainHomeView: View {
     let categories: [CategorySection]
     let selectedCategoryID: String?
@@ -229,14 +248,23 @@ struct MainHomeView: View {
     let onSelectChannel: (Channel) -> Void
     let onOpenSearch: () -> Void
     let onOpenSettings: () -> Void
+    /// Which part of the app this screen shows, opened from the Android-style home hub.
+    var mode: MainHomeMode = .live
 
     @Environment(\.horizontalSizeClass) private var hSize
     @EnvironmentObject private var mediaCatalog: MediaCatalogViewModel
     @State private var selectedSection: HomeSection = .live
 
+    private var visibleSections: [HomeSection] {
+        switch mode {
+        case .live: return [.live]
+        case .media: return [.movies, .series, .anime]
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            homeSectionPicker
+            if visibleSections.count > 1 { homeSectionPicker }
             Group {
                 switch selectedSection {
                 case .live:
@@ -252,12 +280,17 @@ struct MainHomeView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(AppTheme.background.ignoresSafeArea())
+        .onAppear {
+            if !visibleSections.contains(selectedSection), let first = visibleSections.first {
+                selectedSection = first
+            }
+        }
     }
 
     private var homeSectionPicker: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(HomeSection.allCases, id: \.self) { section in
+                ForEach(visibleSections, id: \.self) { section in
                     let selected = selectedSection == section
                     Button {
                         withAnimation(.easeInOut(duration: 0.18)) { selectedSection = section }
@@ -595,7 +628,8 @@ struct SettingsRow: View {
 }
 
 struct GateView: View {
-    let onSubmitCode: (String) -> Void
+    /// Returns nil on success, otherwise the message to show (same flow as Android GateActivity).
+    let onSubmitCode: (String) async -> String?
     @EnvironmentObject private var viewModel: AppViewModel
     @State private var name = ""
     @State private var link = ""
@@ -603,57 +637,73 @@ struct GateView: View {
     @State private var referer = ""
     @State private var clearKey = ""
     @State private var errorMessage: String?
+    @State private var verifying = false
     @State private var previewChannel: Channel?
 
     var body: some View {
-        VStack(spacing: 16) {
-            Spacer(minLength: 20)
-            Text(viewModel.gateConfig.title)
-                .font(.system(size: 32, weight: .heavy))
-                .foregroundStyle(.white)
-            if !viewModel.gateConfig.subtitle.isEmpty {
-                Text(viewModel.gateConfig.subtitle)
-                    .foregroundStyle(AppTheme.muted)
+        ScrollView {
+            VStack(spacing: 0) {
+                Text(viewModel.gateConfig.title.isEmpty ? "تشغيل يدوي" : viewModel.gateConfig.title)
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(Color(red: 1, green: 0.84, blue: 0))
+                    .padding(.top, 16)
+                Text(viewModel.gateConfig.subtitle.isEmpty ? "أدخل بيانات البث أو كود الدخول" : viewModel.gateConfig.subtitle)
+                    .font(.system(size: 16))
+                    .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-            }
-            Group {
-                GateField(title: "اسم القناة", text: $name)
-                GateField(title: "رابط القناة", text: $link)
-                GateField(title: "User Agent", text: $userAgent)
-                GateField(title: "Referrer", text: $referer)
-                GateField(title: "ClearKey", text: $clearKey)
-            }
-            .padding(.horizontal, 18)
+                    .padding(.top, 8)
+                    .padding(.bottom, 24)
 
-            if let errorMessage {
-                Text(errorMessage)
-                    .foregroundStyle(.red)
-            }
+                VStack(spacing: 6) {
+                    GateField(title: "اسم القناة", text: $name)
+                    GateField(title: "رابط القناة", text: $link, keyboard: .URL)
+                    GateField(title: "يوزر ايجنت", text: $userAgent)
+                    GateField(title: "ريفرر", text: $referer, keyboard: .URL)
+                    GateField(title: "ClearKey", text: $clearKey)
+                }
 
-            Button {
-                handlePrimaryAction()
-            } label: {
-                Text("تشغيل")
-                    .font(.system(size: 18, weight: .heavy))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(AppTheme.gold)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-            }
-            .padding(.horizontal, 18)
+                HStack(spacing: 8) {
+                    Button { Task { await handlePrimaryAction() } } label: {
+                        Group {
+                            if verifying { ProgressView().tint(.black) }
+                            else { Text("تشغيل").font(.system(size: 16, weight: .bold)) }
+                        }
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .background(Color(red: 1, green: 0.84, blue: 0))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white, lineWidth: 2))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .disabled(verifying)
+                    .layoutPriority(2)
 
-            Button("Telegram") {
-                if let url = URL(string: viewModel.gateConfig.telegramURL) {
-                    UIApplication.shared.open(url)
+                    Button {
+                        if let url = URL(string: viewModel.gateConfig.telegramURL) { UIApplication.shared.open(url) }
+                    } label: {
+                        Text("تلجرام")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Color(red: 1, green: 0.84, blue: 0))
+                            .frame(maxWidth: .infinity, minHeight: 56)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(red: 1, green: 0.84, blue: 0), lineWidth: 2))
+                    }
+                    .frame(maxWidth: 140)
+                }
+                .padding(.top, 20)
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color(red: 1, green: 0.32, blue: 0.32))
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 14)
                 }
             }
-            .foregroundStyle(AppTheme.gold)
-
-            Spacer()
+            .padding(24)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
         }
-        .background(AppTheme.background.ignoresSafeArea())
+        .background(Color.black.ignoresSafeArea())
+        .environment(\.layoutDirection, .rightToLeft)
         .fullScreenCover(item: $previewChannel) { channel in
             let externalURL = channel.playbackURL ?? channel.externalUrl ?? ""
             if channel.usesWebView && !OkRuStreamResolverIOS.isLiveURL(externalURL) {
@@ -664,14 +714,33 @@ struct GateView: View {
         }
     }
 
-    private func handlePrimaryAction() {
-        let candidateCode = !link.isEmpty ? link : name
-        if !viewModel.gateConfig.bypassCode.isEmpty && candidateCode == viewModel.gateConfig.bypassCode {
-            onSubmitCode(candidateCode)
+    /// Android rule: no URL scheme, no dots or slashes and at most 16 characters -> access code.
+    private static func isLikelyCode(_ value: String) -> Bool {
+        let lower = value.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") { return false }
+        return value.count <= 16 && !value.contains(".") && !value.contains("/")
+    }
+
+    private func handlePrimaryAction() async {
+        let input = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nameValue = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code: String? = (!input.isEmpty && Self.isLikelyCode(input)) ? input
+            : (input.isEmpty && !nameValue.isEmpty && Self.isLikelyCode(nameValue)) ? nameValue : nil
+        if let code {
+            verifying = true
+            errorMessage = nil
+            let failure = await onSubmitCode(code)
+            verifying = false
+            errorMessage = failure
             return
         }
-        guard !link.trimmingCharacters(in: .whitespaces).isEmpty else {
+        guard !input.isEmpty else {
             errorMessage = "أدخل رابط أو كود الدخول"
+            return
+        }
+        guard let url = URL(string: input), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https", url.host != nil else {
+            errorMessage = "أدخل رابط فيديو يبدأ بـ http:// أو https:// أو كود تفعيل صحيح"
             return
         }
         errorMessage = nil
@@ -684,7 +753,7 @@ struct GateView: View {
         }
         previewChannel = Channel(
             id: UUID().uuidString,
-            name: name.isEmpty ? "بث يدوي" : name,
+            name: nameValue.isEmpty ? "بث يدوي" : nameValue,
             imageUrl: nil,
             sortOrder: 0,
             actionType: "direct_play",
@@ -692,8 +761,8 @@ struct GateView: View {
             sideMenuId: nil,
             externalUrl: nil,
             preferredPlayer: nil,
-            iosActionType: link.lowercased().contains(".mpd") ? "webview" : "native",
-            webStream: StreamConfig(url: link, userAgent: userAgent.nilIfEmpty, referrer: referer.nilIfEmpty, cookies: nil, origin: nil, drm: drm),
+            iosActionType: input.lowercased().contains(".mpd") ? "webview" : "native",
+            webStream: StreamConfig(url: input, userAgent: userAgent.nilIfEmpty, referrer: referer.nilIfEmpty, cookies: nil, origin: nil, drm: drm),
             androidStream: nil,
             iosStream: nil,
             androidActionType: nil,
@@ -707,24 +776,24 @@ struct GateView: View {
     }
 }
 
+/// Android Material "OutlinedBox" field: gold stroke, #1A1A1A fill, hint inside.
 struct GateField: View {
     let title: String
     @Binding var text: String
+    var keyboard: UIKeyboardType = .default
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .foregroundStyle(.white)
-                .font(.system(size: 14, weight: .semibold))
-            TextField(title, text: $text)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .padding(14)
-                .background(AppTheme.surface)
-                .foregroundStyle(.white)
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppTheme.gold.opacity(0.35), lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-        }
+        TextField("", text: $text, prompt: Text(title).foregroundColor(Color(white: 0.8)))
+            .keyboardType(keyboard)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 56)
+            .background(Color(red: 0.10, green: 0.10, blue: 0.10))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(red: 1, green: 0.84, blue: 0), lineWidth: 2))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .padding(.top, 6)
     }
 }
 

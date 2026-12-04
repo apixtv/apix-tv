@@ -113,6 +113,22 @@ final class CloudAPI {
         return AppSettings(showSettingsSection: value["showSettingsSection"] as? Bool ?? true)
     }
 
+    /// POST /functions/v1/verify-access-code — same contract as Android SupabaseDataManager.
+    func verifyAccessCode(code: String, deviceId: String, model: String) async -> [String: Any]? {
+        var request = URLRequest(url: CloudConfig.baseURL.appending(path: "functions/v1/verify-access-code"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue(CloudConfig.anonKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(CloudConfig.anonKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "code": code, "device_id": deviceId, "model": model,
+        ])
+        guard let (data, _) = try? await URLSession.shared.data(for: request) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
     func fetchGateConfig() async -> GateConfig {
         guard let value = try? await fetchSettingValue(key: "gateConfig") as? [String: Any] else { return GateConfig() }
         return GateConfig(
