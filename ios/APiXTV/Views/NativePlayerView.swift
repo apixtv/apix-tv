@@ -845,7 +845,9 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
         let controller = AVPictureInPictureController(playerLayer: layer)
         controller?.delegate = self
+        #if !os(tvOS)
         controller?.canStartPictureInPictureAutomaticallyFromInline = true
+        #endif
         pipController = controller
     }
 
