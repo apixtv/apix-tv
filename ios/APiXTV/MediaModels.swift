@@ -1,6 +1,6 @@
 import Foundation
 
-enum MediaKind: String, CaseIterable, Hashable {
+enum MediaKind: String, CaseIterable, Hashable, Codable {
     case movie
     case series
     case anime
@@ -24,7 +24,7 @@ enum MediaKind: String, CaseIterable, Hashable {
     var isEpisodic: Bool { self != .movie }
 }
 
-struct MediaItem: Identifiable, Hashable {
+struct MediaItem: Identifiable, Hashable, Codable {
     let id: String
     var tmdbId: Int
     var aniListId: Int
@@ -41,6 +41,8 @@ struct MediaItem: Identifiable, Hashable {
     var episodeCount: Int
     var isMovieFormat: Bool
     var isUpcoming: Bool
+    var releaseDate: String = ""
+    var originalLanguage: String = ""
 
     init(
         id: String,

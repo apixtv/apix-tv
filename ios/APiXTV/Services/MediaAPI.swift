@@ -283,7 +283,23 @@ final class MediaAPI {
             rating: String(format: "%.1f", row["vote_average"] as? Double ?? 0),
             episodeCount: row["number_of_episodes"] as? Int ?? 0,
             isMovieFormat: kind == .movie
-        )
+        ).withRelease(date, language: (row["original_language"] as? String ?? "").lowercased())
+    }
+
+    // MARK: - Android catalog parity (ApixRepository discover paths)
+
+    /// One TMDB discover page mapped like Android's TIMPD sections.
+    func discoverPage(_ path: String, kind: MediaKind) async throws -> [MediaItem] {
+        let root = try await metadata(path)
+        return (root["results"] as? [[String: Any]] ?? []).compactMap { mapTMDB($0, kind: kind) }
+    }
+
+    /// `/3/collection/{id}` parts, ordered by release date (Android fetchCollectionParts).
+    func collectionParts(_ collectionID: String) async throws -> [MediaItem] {
+        let clean = collectionID.replacingOccurrences(of: "collection:", with: "")
+        let root = try await metadata("/3/collection/\(clean)")
+        let parts = (root["parts"] as? [[String: Any]] ?? []).compactMap { mapTMDB($0, kind: .movie) }
+        return parts.sorted { ($0.releaseDate.isEmpty ? "9999" : $0.releaseDate) < ($1.releaseDate.isEmpty ? "9999" : $1.releaseDate) }
     }
 
     // MARK: - AniList
@@ -494,5 +510,14 @@ final class MediaAPI {
         formatter.timeZone = TimeZone(identifier: "Asia/Baghdad")
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.string(from: Date())
+    }
+}
+
+private extension MediaItem {
+    func withRelease(_ date: String, language: String) -> MediaItem {
+        var copy = self
+        copy.releaseDate = date
+        copy.originalLanguage = language
+        return copy
     }
 }

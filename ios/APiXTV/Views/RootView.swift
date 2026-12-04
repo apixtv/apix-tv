@@ -36,7 +36,9 @@ struct RootView: View {
                         case .live:
                             mainHome(mode: .live)
                         case .media:
-                            mainHome(mode: .media)
+                            // Full port of the Android movies app (Dashboard / sections / details / favourites / search / settings).
+                            MoviesAppView(onExit: { if !navigationPath.isEmpty { navigationPath.removeLast() } })
+                                .toolbar(.hidden, for: .navigationBar)
                         case .submenu(let title, let menuID):
                             SubChannelsView(title: title, channels: viewModel.subChannels(for: menuID), onSelectChannel: handleChannelTap)
                         case .settings:
