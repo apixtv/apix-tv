@@ -53,7 +53,7 @@ struct RootView: View {
                         if channel.usesWebView && !OkRuStreamResolverIOS.isLiveURL(externalURL) {
                             WebPlayerView(channel: channel)
                         } else {
-                            NativePlayerView(channel: channel)
+                            NativePlayerView(channel: channel, packageChannels: viewModel.subChannels(for: channel.sideMenuId ?? ""))
                         }
                     }
                     .sheet(item: $pinPrompt) { ctx in

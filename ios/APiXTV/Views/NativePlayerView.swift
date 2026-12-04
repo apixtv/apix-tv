@@ -4,11 +4,12 @@ import CoreFoundation
 import Combine
 import UIKit
 
-private let colorGold = Color(red: 212/255, green: 160/255, blue: 23/255)
-private let colorRed = Color(red: 229/255, green: 9/255, blue: 20/255)
-private let colorBgDark = Color(red: 17/255, green: 17/255, blue: 17/255)
-private let colorRowSelected = Color(red: 42/255, green: 42/255, blue: 42/255)
-private let colorDivider = Color(red: 34/255, green: 34/255, blue: 34/255)
+// iOS port of android/.../ui/screens/PlayerScreen.kt: same control layout, dialogs,
+// server / fallback chain, quality + audio tracks, external audio sources with speed,
+// subtitles (languages, embedded tracks, customisation, delay), resize, channels drawer,
+// logo overlay and Picture-in-Picture.
+
+// MARK: - Models used by resolvers and the player
 
 struct PlayerServer: Identifiable, Equatable {
     let id = UUID()
@@ -39,6 +40,8 @@ struct PlayerQuality: Identifiable, Equatable {
     let bitrate: Double
     let fps: Int?
     let requiredMbps: Double
+    var width: Int = 0
+    var height: Int = 0
 
     var detailText: String {
         var p = [label]
@@ -75,6 +78,21 @@ struct PlayerSubtitleTrack: Identifiable, Equatable {
     var isAllowed: Bool { ["ar", "en"].contains(languageCode.lowercased()) }
 }
 
+struct PlayerFallbackServer: Identifiable, Equatable {
+    let id = UUID()
+    let name: String
+    let url: String
+    let headers: [String: String]
+}
+
+/// One embedded (in-stream) audio or subtitle rendition reported by AVFoundation.
+struct PlayerMediaOption: Identifiable {
+    let id = UUID()
+    let name: String
+    let languageCode: String
+    let option: AVMediaSelectionOption
+}
+
 private struct SubtitleCue {
     let start: Double
     let end: Double
@@ -83,159 +101,473 @@ private struct SubtitleCue {
 
 enum PlayerIconType { case play, pause, forward, rewind, back, resize, settings, server, pip }
 
-enum PlayerDisplayMode: CaseIterable, Equatable {
-    case fit, fill, stretch, cinema
+/// Same three modes Android cycles with its resize button.
+enum PlayerDisplayMode: Int, CaseIterable, Equatable {
+    case fit, stretch, zoom
     var title: String {
         switch self {
         case .fit: return "ملاءمة"
-        case .fill: return "ملء"
         case .stretch: return "تمديد"
-        case .cinema: return "سينما"
+        case .zoom: return "تكبير"
         }
     }
     var gravity: AVLayerVideoGravity {
         switch self {
         case .fit: return .resizeAspect
-        case .fill: return .resizeAspectFill
         case .stretch: return .resize
-        case .cinema: return .resizeAspectFill
-        }
-    }
-    var zoom: CGFloat { self == .cinema ? 1.06 : 1.0 }
-    var iconName: String {
-        switch self {
-        case .fit: return "arrow.up.left.and.arrow.down.right"
-        case .fill: return "rectangle.expand.vertical"
-        case .stretch: return "arrow.left.and.right.righttriangle.left.righttriangle.right"
-        case .cinema: return "tv"
+        case .zoom: return .resizeAspectFill
         }
     }
     mutating func cycle() {
         let all = Self.allCases
-        self = all[(all.firstIndex(of: self) ?? 0 + 1) % all.count]
+        let index = all.firstIndex(of: self) ?? 0
+        self = all[(index + 1) % all.count]
     }
 }
 
+/// Same model and defaults as Android `SubtitleAppearance`.
+struct SubtitleAppearanceIOS: Codable, Equatable {
+    var color: UInt32 = 0xFFFFFFFF
+    var background: Bool = false
+    var opacity: Int = 60
+    var size: Int = 100
+    var position: Int = 12
+
+    static let white: UInt32 = 0xFFFFFFFF
+    static let yellow: UInt32 = 0xFFFFFF00
+    static let green: UInt32 = 0xFF00FF00
+    static let cyan: UInt32 = 0xFF00FFFF
+    private static let key = "apix_subtitle_appearance"
+
+    static func load() -> SubtitleAppearanceIOS {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let value = try? JSONDecoder().decode(SubtitleAppearanceIOS.self, from: data) else { return SubtitleAppearanceIOS() }
+        return value
+    }
+    func save() {
+        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) }
+    }
+    var swiftUIColor: Color {
+        Color(red: Double((color >> 16) & 0xFF) / 255, green: Double((color >> 8) & 0xFF) / 255, blue: Double(color & 0xFF) / 255)
+    }
+}
+
+// MARK: - Coordinator
+
+private let kAutoQuality = PlayerQuality(label: "تلقائي", bitrate: 0, fps: nil, requiredMbps: 0)
+
 @MainActor
-final class NativePlayerCoordinator: ObservableObject {
+final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
     let player = AVPlayer()
+    private var audioPlayer: AVPlayer?
+
     @Published var isPlaying = false
     @Published var isBuffering = true
     @Published var currentTime: Double = 0
     @Published var duration: Double = 0
+    @Published var bufferedTime: Double = 0
     @Published var errorMessage: String?
+    @Published var errorDetail: String?
+    @Published var isRecovering = false
     @Published var title = ""
+
     @Published var servers: [PlayerServer] = []
     @Published var currentServerIndex = 0
-    @Published var qualities: [PlayerQuality] = NativePlayerCoordinator.defaultQualities
+    @Published var fallbackServers: [PlayerFallbackServer] = []
+    @Published var currentFallbackIndex = -1
+
+    @Published var qualities: [PlayerQuality] = [kAutoQuality]
     @Published var currentQualityIndex = 0
+    @Published var embeddedAudio: [PlayerMediaOption] = []
+    @Published var currentEmbeddedAudioIndex = 0
+
     @Published var subtitleTracks: [PlayerSubtitleTrack] = []
-    @Published var currentSubtitleIndex = 0
+    @Published var embeddedSubtitles: [PlayerMediaOption] = []
+    /// "ext:<index>", "emb:<index>" or nil when subtitles are off.
+    @Published var activeSubtitleKey: String?
     @Published var activeSubtitleText = ""
+    @Published var subtitleDelay: Double = 0
+    @Published var appearance = SubtitleAppearanceIOS.load()
+
     @Published var audioSources: [PlayerAudioSource] = []
-    @Published var currentAudioIndex = 0
+    @Published var currentAudioIndex = -1
+    @Published var audioSpeed: Float = 1.0
+
     @Published var displayMode: PlayerDisplayMode = .fit
+    @Published var logo: LogoOverlayConfig?
+    @Published var isPiPActive = false
+
 
     private var timeObserver: Any?
     private var cancellables = Set<AnyCancellable>()
     private var subtitleCues: [SubtitleCue] = []
     private var subtitleLoadTask: Task<Void, Never>?
     private var subtitleSelectionID = UUID()
+    private var qualityTask: Task<Void, Never>?
+    private var tracksTask: Task<Void, Never>?
+    private var recoveryTask: Task<Void, Never>?
+    private var attemptedURLs = Set<String>()
+    private var currentURL = ""
+    private var currentHeaders: [String: String] = [:]
+    private var audibleGroup: AVMediaSelectionGroup?
+    private var legibleGroup: AVMediaSelectionGroup?
+    private var pipController: AVPictureInPictureController?
+    private weak var playerLayer: AVPlayerLayer?
 
-    static let defaultQualities: [PlayerQuality] = [
-        PlayerQuality(label: "تلقائي", bitrate: 0, fps: nil, requiredMbps: 0),
-        PlayerQuality(label: "4K", bitrate: 20_000_000, fps: 60, requiredMbps: 20),
-        PlayerQuality(label: "1080p", bitrate: 8_000_000, fps: 60, requiredMbps: 8),
-        PlayerQuality(label: "720p", bitrate: 4_000_000, fps: 60, requiredMbps: 4),
-        PlayerQuality(label: "480p", bitrate: 1_500_000, fps: 30, requiredMbps: 1.5),
-        PlayerQuality(label: "360p", bitrate: 800_000, fps: 30, requiredMbps: 0.8)
-    ]
-
-    init() {
+    override init() {
+        super.init()
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch { print(error.localizedDescription) }
+        player.automaticallyWaitsToMinimizeStalling = true
     }
+
+    // MARK: Setup
 
     func setup(channel: Channel) {
         let primary = channel.playbackURL ?? ""
         let backup = channel.backupURL?.absoluteString ?? ""
         let head = channel.effectiveHeaders
         let clear = channel.clearKeyCombined
+        let android = channel.androidStream
 
         var list: [PlayerServer] = []
         if !primary.isEmpty {
-            list.append(PlayerServer(name: "السيرفر الأساسي", url: primary, headers: head, clearKey: clear, qualities: NativePlayerCoordinator.defaultQualities, healthScore: 100))
+            list.append(PlayerServer(name: "السيرفر الأساسي", url: primary, headers: head, clearKey: clear, healthScore: 100))
         }
-        if !backup.isEmpty {
-            list.append(PlayerServer(name: "السيرفر الاحتياطي", url: backup, headers: head, clearKey: clear, qualities: NativePlayerCoordinator.defaultQualities, healthScore: 60))
+        for (i, entry) in (android?.servers ?? []).enumerated() {
+            guard let url = entry.url, !url.isEmpty, url != primary else { continue }
+            let name = (entry.name ?? "").isEmpty ? "سيرفر \(i + 2)" : entry.name!
+            list.append(PlayerServer(name: name, url: url, headers: head, clearKey: clear, healthScore: 80))
+        }
+        if !backup.isEmpty, !list.contains(where: { $0.url == backup }) {
+            list.append(PlayerServer(name: "السيرفر الاحتياطي", url: backup, headers: head, clearKey: clear, healthScore: 60))
         }
         let subtitleTracks = channel.subtitleURL.map {
             [PlayerSubtitleTrack(name: "ترجمة", url: $0.absoluteString, languageCode: "ar",
                                  headers: head, mimeType: $0.pathExtension.lowercased() == "vtt" ? "text/vtt" : "application/x-subrip")]
         } ?? []
-        setup(title: channel.name, url: primary, headers: head, clearKey: clear, backupUrl: backup.isEmpty ? nil : backup, servers: list, qualities: NativePlayerCoordinator.defaultQualities, subtitles: subtitleTracks, audioSources: [])
+        let audio: [PlayerAudioSource] = (android?.audioSources ?? []).compactMap { entry in
+            guard let url = entry.url, !url.isEmpty else { return nil }
+            return PlayerAudioSource(name: entry.name ?? "Audio", url: url, languageCode: nil)
+        }
+        fallbackServers = (android?.fallbackServers ?? []).compactMap { entry in
+            guard let url = entry.url, !url.isEmpty else { return nil }
+            var headers = head
+            for (k, v) in entry.headers { headers[k] = v }
+            return PlayerFallbackServer(name: entry.name ?? "سيرفر احتياطي", url: url, headers: headers)
+        }
+        logo = (android?.logoOverlay?.url ?? "").isEmpty ? nil : android?.logoOverlay
+        setup(title: channel.name, url: primary, headers: head, clearKey: clear, backupUrl: backup.isEmpty ? nil : backup, servers: list, subtitles: subtitleTracks, audioSources: audio, keepFallbacks: true)
     }
 
-    func setup(title: String, url: String, headers: [String: String] = [:], clearKey: String? = nil, backupUrl: String? = nil, servers: [PlayerServer] = [], qualities: [PlayerQuality] = [], subtitles: [PlayerSubtitleTrack] = [], audioSources: [PlayerAudioSource] = []) {
+    func setup(title: String, url: String, headers: [String: String] = [:], clearKey: String? = nil, backupUrl: String? = nil, servers: [PlayerServer] = [], qualities: [PlayerQuality] = [], subtitles: [PlayerSubtitleTrack] = [], audioSources: [PlayerAudioSource] = [], keepFallbacks: Bool = false) {
         self.title = title
+        if !keepFallbacks { fallbackServers = []; logo = nil }
         errorMessage = nil
+        errorDetail = nil
+        isRecovering = false
         isBuffering = true
         currentTime = 0
         duration = 0
+        attemptedURLs = []
+        currentFallbackIndex = -1
 
         var finalServers = servers.filter { !$0.url.isEmpty }
-        finalServers.sort { $0.healthScore == $1.healthScore ? $0.name < $1.name : $0.healthScore > $1.healthScore }
+        finalServers.sort { $0.healthScore == $1.healthScore ? false : $0.healthScore > $1.healthScore }
         if finalServers.isEmpty, !url.isEmpty {
-            let q = qualities.isEmpty ? NativePlayerCoordinator.defaultQualities : qualities
-            finalServers = [PlayerServer(name: "السيرفر الأساسي", url: url, headers: headers, clearKey: clearKey, qualities: q, subtitles: subtitles.filter(\.isAllowed), audioSources: audioSources, healthScore: 100)]
+            finalServers = [PlayerServer(name: "السيرفر الأساسي", url: url, headers: headers, clearKey: clearKey, qualities: qualities, subtitles: subtitles, audioSources: audioSources, healthScore: 100)]
             if let backupUrl, !backupUrl.isEmpty {
-                finalServers.append(PlayerServer(name: "السيرفر الاحتياطي", url: backupUrl, headers: headers, clearKey: clearKey, qualities: q, subtitles: subtitles.filter(\.isAllowed), audioSources: audioSources, healthScore: 60))
+                finalServers.append(PlayerServer(name: "السيرفر الاحتياطي", url: backupUrl, headers: headers, clearKey: clearKey, qualities: qualities, subtitles: subtitles, audioSources: audioSources, healthScore: 60))
             }
         }
         self.servers = finalServers
         self.currentServerIndex = 0
-        applyMetadata(index: 0, fallbackQualities: qualities, fallbackSubs: subtitles, fallbackAudio: audioSources)
-        if !finalServers.isEmpty { loadServer(index: 0) } else { errorMessage = "No valid URLs found"; isBuffering = false }
+        self.subtitleTracks = subtitles.filter(\.isAllowed)
+        self.audioSources = audioSources
+        if !finalServers.isEmpty { loadServer(index: 0) } else { errorMessage = "لا يوجد رابط صالح للتشغيل"; isBuffering = false }
     }
 
-    private func applyMetadata(index: Int, fallbackQualities: [PlayerQuality], fallbackSubs: [PlayerSubtitleTrack], fallbackAudio: [PlayerAudioSource]) {
-        guard servers.indices.contains(index) else { return }
-        let s = servers[index]
-        let q = s.qualities.isEmpty ? (fallbackQualities.isEmpty ? NativePlayerCoordinator.defaultQualities : fallbackQualities) : s.qualities
-        qualities = q.sorted { $0.bitrate > $1.bitrate }
-        if !qualities.contains(where: { $0.label == "تلقائي" }) {
-            qualities.insert(PlayerQuality(label: "تلقائي", bitrate: 0, fps: nil, requiredMbps: 0), at: 0)
-        }
-        subtitleTracks = (s.subtitles.isEmpty ? fallbackSubs : s.subtitles).filter(\.isAllowed)
-        audioSources = s.audioSources.isEmpty ? fallbackAudio : s.audioSources
-        currentQualityIndex = 0
-        currentSubtitleIndex = 0
-        currentAudioIndex = 0
-        setSubtitle(index: subtitleTracks.isEmpty ? -1 : 0)
+    private func applyServerMetadata(_ s: PlayerServer) {
+        let subs = s.subtitles.filter(\.isAllowed)
+        if !subs.isEmpty { subtitleTracks = subs }
+        if !s.audioSources.isEmpty { audioSources = s.audioSources }
     }
 
-    func loadServer(index: Int) {
+    func loadServer(index: Int, automatic: Bool = false) {
         guard servers.indices.contains(index) else { return }
+        if !automatic { cancelRecovery(); attemptedURLs = [] }
         currentServerIndex = index
+        currentFallbackIndex = -1
         let s = servers[index]
-        applyMetadata(index: index, fallbackQualities: [], fallbackSubs: [], fallbackAudio: [])
-        load(url: s.url, headers: s.headers, clearKey: s.clearKey)
+        applyServerMetadata(s)
+        let resume = duration > 0 ? currentTime : 0
+        load(url: s.url, headers: s.headers, startAt: resume)
+        if activeSubtitleKey == nil, !subtitleTracks.isEmpty { setExternalSubtitle(index: preferredSubtitleIndex()) }
     }
 
-    func setQuality(index: Int) { guard qualities.indices.contains(index) else { return }; currentQualityIndex = index; player.currentItem?.preferredPeakBitRate = qualities[index].bitrate }
-    func setSubtitle(index: Int) {
-        subtitleLoadTask?.cancel()
-        subtitleLoadTask = nil
-        subtitleSelectionID = UUID()
-        subtitleCues = []
-        activeSubtitleText = ""
-        guard subtitleTracks.indices.contains(index) else {
-            currentSubtitleIndex = -1
+    func playFallback(index: Int, automatic: Bool = false) {
+        guard fallbackServers.indices.contains(index) else { return }
+        if !automatic { cancelRecovery(); attemptedURLs = [] }
+        currentFallbackIndex = index
+        let f = fallbackServers[index]
+        let resume = duration > 0 ? currentTime : 0
+        load(url: f.url, headers: f.headers, startAt: resume)
+    }
+
+    private func preferredSubtitleIndex() -> Int {
+        subtitleTracks.firstIndex(where: { $0.languageCode.lowercased() == "ar" }) ?? 0
+    }
+
+    // MARK: Loading
+
+    func load(url: String, headers: [String: String], startAt: Double = 0) {
+        cleanupPlaybackOnly()
+        errorMessage = nil
+        isBuffering = true
+        currentTime = 0
+        duration = 0
+        bufferedTime = 0
+        qualities = [kAutoQuality]
+        currentQualityIndex = 0
+        embeddedAudio = []
+        embeddedSubtitles = []
+        audibleGroup = nil
+        legibleGroup = nil
+        if activeSubtitleKey?.hasPrefix("emb:") == true { activeSubtitleKey = nil }
+        guard let validUrl = URL(string: url) else { handleFailure("رابط البث غير صالح"); return }
+        currentURL = url
+        currentHeaders = headers
+        attemptedURLs.insert(url)
+        var options: [String: Any] = [:]
+        if !headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = headers }
+        let asset = AVURLAsset(url: validUrl, options: options.isEmpty ? nil : options)
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 12
+        player.replaceCurrentItem(with: item)
+        setupObservers(for: item)
+        if startAt > 1 { player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600)) }
+        player.play()
+        loadQualities(url: url, headers: headers)
+        if currentAudioIndex >= 0 { setAudio(index: currentAudioIndex) }
+    }
+
+    private func setupObservers(for item: AVPlayerItem) {
+        item.publisher(for: \.status).receive(on: RunLoop.main).sink { [weak self] status in
+            guard let self else { return }
+            switch status {
+            case .readyToPlay:
+                self.isBuffering = false
+                self.loadEmbeddedTracks(for: item)
+            case .failed:
+                self.handleFailure(item.error?.localizedDescription ?? "خطأ تقني في التشغيل")
+            default: break
+            }
+        }.store(in: &cancellables)
+
+        item.publisher(for: \.duration).receive(on: RunLoop.main).sink { [weak self] d in
+            let s = d.seconds
+            self?.duration = (s.isNaN || s.isInfinite) ? 0 : s
+        }.store(in: &cancellables)
+
+        item.publisher(for: \.loadedTimeRanges).receive(on: RunLoop.main).sink { [weak self] ranges in
+            guard let self, let r = ranges.first?.timeRangeValue else { return }
+            let end = CMTimeGetSeconds(CMTimeRangeGetEnd(r))
+            self.bufferedTime = end.isFinite ? end : 0
+        }.store(in: &cancellables)
+
+        player.publisher(for: \.timeControlStatus).receive(on: RunLoop.main).sink { [weak self] status in
+            guard let self else { return }
+            self.isPlaying = (status == .playing)
+            self.isBuffering = (status == .waitingToPlayAtSpecifiedRate)
+            if status == .playing {
+                // Playback recovered: clear the chain so a later failure starts fresh.
+                self.isRecovering = false
+                self.errorDetail = nil
+                self.attemptedURLs = [self.currentURL]
+                self.audioPlayer?.rate = self.audioSpeed
+            } else if status == .paused {
+                self.audioPlayer?.pause()
+            }
+        }.store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .AVPlayerItemPlaybackStalled, object: item).receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.isBuffering = true
+        }.store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime, object: item).receive(on: RunLoop.main).sink { [weak self] note in
+            let err = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            self?.handleFailure(err?.localizedDescription ?? "توقف البث بشكل غير متوقع")
+        }.store(in: &cancellables)
+
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] time in
+            Task { @MainActor in
+                guard let self else { return }
+                self.currentTime = time.seconds
+                self.updateSubtitle(at: time.seconds)
+                self.syncExternalAudio()
+            }
+        }
+    }
+
+    // MARK: Fallback chain (Android: wait 2.5s, walk fallback servers, then backup/original)
+
+    private func handleFailure(_ message: String) {
+        errorDetail = message
+        isBuffering = false
+        recoveryTask?.cancel()
+        isRecovering = true
+        recoveryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled else { return }
+            self?.advanceRecovery()
+        }
+    }
+
+    private func advanceRecovery() {
+        if let next = fallbackServers.indices.first(where: { $0 > currentFallbackIndex && !attemptedURLs.contains(fallbackServers[$0].url) }) {
+            playFallback(index: next, automatic: true)
             return
         }
-        currentSubtitleIndex = index
+        if let next = servers.indices.first(where: { !attemptedURLs.contains(servers[$0].url) }) {
+            loadServer(index: next, automatic: true)
+            return
+        }
+        isRecovering = false
+        errorMessage = errorDetail ?? "تعذر تشغيل البث"
+    }
+
+    private func cancelRecovery() {
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        isRecovering = false
+    }
+
+    func retry() {
+        attemptedURLs = []
+        errorMessage = nil
+        errorDetail = nil
+        if currentFallbackIndex >= 0 { playFallback(index: currentFallbackIndex) } else { loadServer(index: currentServerIndex) }
+    }
+
+    func showError(_ message: String) {
+        errorMessage = message
+        isBuffering = false
+    }
+
+    // MARK: Quality (real HLS master variants)
+
+    private func loadQualities(url: String, headers: [String: String]) {
+        qualityTask?.cancel()
+        let lower = url.lowercased()
+        guard lower.contains(".m3u8") || lower.contains(".txt") || lower.contains("m3u") || lower.contains("playlist") else { return }
+        qualityTask = Task { [weak self] in
+            guard let u = URL(string: url) else { return }
+            var request = URLRequest(url: u, timeoutInterval: 12)
+            for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
+            guard let result = try? await URLSession.shared.data(for: request),
+                  let text = String(data: result.0, encoding: .utf8), text.contains("#EXT-X-STREAM-INF") else { return }
+            let variants = Self.parseMaster(text)
+            guard !Task.isCancelled, let self, self.currentURL == url, !variants.isEmpty else { return }
+            self.qualities = [kAutoQuality] + variants
+            self.currentQualityIndex = 0
+        }
+    }
+
+    nonisolated static func parseMaster(_ text: String) -> [PlayerQuality] {
+        var byHeight: [Int: PlayerQuality] = [:]
+        for line in text.components(separatedBy: .newlines) where line.hasPrefix("#EXT-X-STREAM-INF:") {
+            let attrs = String(line.dropFirst("#EXT-X-STREAM-INF:".count))
+            func attr(_ name: String) -> String? {
+                guard let range = attrs.range(of: "(^|,)\(name)=([^,]+)", options: .regularExpression) else { return nil }
+                let match = String(attrs[range])
+                return match.components(separatedBy: "=").dropFirst().joined(separator: "=").trimmingCharacters(in: CharacterSet(charactersIn: "\","))
+            }
+            let bandwidth = Double(attr("AVERAGE-BANDWIDTH") ?? attr("BANDWIDTH") ?? "") ?? 0
+            let resolution = attr("RESOLUTION")?.lowercased().split(separator: "x").compactMap { Int($0) } ?? []
+            let width = resolution.count == 2 ? resolution[0] : 0
+            let height = resolution.count == 2 ? resolution[1] : 0
+            let fps = Double(attr("FRAME-RATE") ?? "").map { Int($0.rounded()) }
+            guard height > 0 || bandwidth > 0 else { continue }
+            let key = height > 0 ? height : Int(bandwidth)
+            let label = height > 0 ? "\(height)p" : String(format: "%.1f Mbps", bandwidth / 1_000_000)
+            let q = PlayerQuality(label: label, bitrate: bandwidth, fps: fps, requiredMbps: bandwidth / 1_000_000, width: width, height: height)
+            if let existing = byHeight[key], existing.bitrate >= bandwidth { continue }
+            byHeight[key] = q
+        }
+        return byHeight.values.sorted { $0.height == $1.height ? $0.bitrate > $1.bitrate : $0.height > $1.height }
+    }
+
+    func setQuality(index: Int) {
+        guard qualities.indices.contains(index), let item = player.currentItem else { return }
+        currentQualityIndex = index
+        let q = qualities[index]
+        if q.bitrate <= 0 && q.height <= 0 {
+            item.preferredPeakBitRate = 0
+            item.preferredMaximumResolution = .zero
+        } else {
+            item.preferredPeakBitRate = q.bitrate * 1.15
+            item.preferredMaximumResolution = q.height > 0 ? CGSize(width: max(q.width, q.height * 16 / 9), height: q.height) : .zero
+        }
+    }
+
+    // MARK: Embedded audio / subtitle tracks
+
+    private func loadEmbeddedTracks(for item: AVPlayerItem) {
+        tracksTask?.cancel()
+        let asset = item.asset
+        tracksTask = Task { [weak self] in
+            let audible = try? await asset.loadMediaSelectionGroup(for: .audible)
+            let legible = try? await asset.loadMediaSelectionGroup(for: .legible)
+            guard !Task.isCancelled, let self, self.player.currentItem === item else { return }
+            self.audibleGroup = audible
+            self.legibleGroup = legible
+            self.embeddedAudio = (audible?.options ?? []).map {
+                PlayerMediaOption(name: $0.displayName, languageCode: $0.extendedLanguageTag ?? $0.locale?.identifier ?? "", option: $0)
+            }
+            if let audible, let selected = item.currentMediaSelection.selectedMediaOption(in: audible),
+               let idx = audible.options.firstIndex(of: selected) {
+                self.currentEmbeddedAudioIndex = idx
+            } else {
+                self.currentEmbeddedAudioIndex = 0
+            }
+            self.embeddedSubtitles = (legible?.options ?? []).filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }.map {
+                PlayerMediaOption(name: $0.displayName, languageCode: $0.extendedLanguageTag ?? $0.locale?.identifier ?? "", option: $0)
+            }
+            // External subtitles are drawn by us; keep the native renderer off unless chosen.
+            if let legible, self.activeSubtitleKey?.hasPrefix("emb:") != true, legible.allowsEmptySelection {
+                item.select(nil, in: legible)
+            }
+        }
+    }
+
+    func setEmbeddedAudio(index: Int) {
+        guard let group = audibleGroup, embeddedAudio.indices.contains(index) else { return }
+        player.currentItem?.select(embeddedAudio[index].option, in: group)
+        currentEmbeddedAudioIndex = index
+    }
+
+    // MARK: Subtitles
+
+    func turnOffSubtitles() {
+        resetExternalSubtitle()
+        if let group = legibleGroup, group.allowsEmptySelection { player.currentItem?.select(nil, in: group) }
+        activeSubtitleKey = nil
+    }
+
+    func setEmbeddedSubtitle(index: Int) {
+        guard let group = legibleGroup, embeddedSubtitles.indices.contains(index) else { return }
+        resetExternalSubtitle()
+        player.currentItem?.select(embeddedSubtitles[index].option, in: group)
+        activeSubtitleKey = "emb:\(index)"
+    }
+
+    func setExternalSubtitle(index: Int) {
+        resetExternalSubtitle()
+        guard subtitleTracks.indices.contains(index) else { activeSubtitleKey = nil; return }
+        if let group = legibleGroup, group.allowsEmptySelection { player.currentItem?.select(nil, in: group) }
+        activeSubtitleKey = "ext:\(index)"
         let selectionID = subtitleSelectionID
         let track = subtitleTracks[index]
         subtitleLoadTask = Task { [weak self] in
@@ -243,9 +575,27 @@ final class NativePlayerCoordinator: ObservableObject {
         }
     }
 
-    func showError(_ message: String) {
-        errorMessage = message
-        isBuffering = false
+    /// Kept for callers that used the old API (-1 turns subtitles off).
+    func setSubtitle(index: Int) {
+        if index < 0 { turnOffSubtitles() } else { setExternalSubtitle(index: index) }
+    }
+
+    private func resetExternalSubtitle() {
+        subtitleLoadTask?.cancel()
+        subtitleLoadTask = nil
+        subtitleSelectionID = UUID()
+        subtitleCues = []
+        activeSubtitleText = ""
+    }
+
+    func setSubtitleDelay(_ value: Double) {
+        subtitleDelay = min(10, max(-10, value))
+        updateSubtitle(at: currentTime)
+    }
+
+    func setAppearance(_ value: SubtitleAppearanceIOS) {
+        appearance = value
+        value.save()
     }
 
     private func loadSubtitle(_ track: PlayerSubtitleTrack, selectionID: UUID) async {
@@ -284,8 +634,9 @@ final class NativePlayerCoordinator: ObservableObject {
     }
 
     private func updateSubtitle(at time: Double) {
-        guard time.isFinite else { activeSubtitleText = ""; return }
-        activeSubtitleText = subtitleCues.first(where: { time >= $0.start && time <= $0.end })?.text ?? ""
+        guard time.isFinite, activeSubtitleKey?.hasPrefix("ext:") == true else { activeSubtitleText = ""; return }
+        let t = time - subtitleDelay
+        activeSubtitleText = subtitleCues.first(where: { t >= $0.start && t <= $0.end })?.text ?? ""
     }
 
     private static func parseSubtitleCues(_ source: String) -> [SubtitleCue] {
@@ -296,7 +647,6 @@ final class NativePlayerCoordinator: ObservableObject {
         if normalized.localizedCaseInsensitiveContains("[Events]") {
             return parseASSCues(normalized)
         }
-
         let blocks = normalized.components(separatedBy: "\n\n")
         var cues: [SubtitleCue] = []
         for block in blocks {
@@ -368,145 +718,202 @@ final class NativePlayerCoordinator: ObservableObject {
         let seconds = Double(String(parts.last ?? "0")) ?? 0
         return hours * 3600 + minutes * 60 + seconds
     }
-    func setAudio(index: Int) { guard audioSources.indices.contains(index) else { return }; currentAudioIndex = index }
-    func cycleDisplayMode() { displayMode.cycle() }
 
-    func load(url: String, headers: [String: String], clearKey: String?) {
-        cleanupPlaybackOnly()
-        errorMessage = nil
-        isBuffering = true
-        currentTime = 0
-        duration = 0
-        guard let validUrl = URL(string: url) else { errorMessage = "Invalid stream URL"; isBuffering = false; return }
+    // MARK: External audio sources (Android merges them; here a synced second player)
+
+    func setAudio(index: Int) {
+        audioPlayer?.pause()
+        audioPlayer = nil
+        guard audioSources.indices.contains(index), let url = URL(string: audioSources[index].url) else {
+            currentAudioIndex = -1
+            player.isMuted = false
+            return
+        }
+        currentAudioIndex = index
         var options: [String: Any] = [:]
-        if !headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = headers }
-        let asset = AVURLAsset(url: validUrl, options: options.isEmpty ? nil : options)
-        let item = AVPlayerItem(asset: asset)
-        _ = clearKey
-        player.replaceCurrentItem(with: item)
-        setupObservers(for: item)
-        player.play()
+        if !currentHeaders.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = currentHeaders }
+        let item = AVPlayerItem(asset: AVURLAsset(url: url, options: options.isEmpty ? nil : options))
+        let ap = AVPlayer(playerItem: item)
+        ap.automaticallyWaitsToMinimizeStalling = true
+        audioPlayer = ap
+        player.isMuted = true
+        if duration > 0 { ap.seek(to: player.currentTime()) }
+        if isPlaying { ap.playImmediately(atRate: audioSpeed) }
     }
 
-    private func setupObservers(for item: AVPlayerItem) {
-        item.publisher(for: \.status).receive(on: RunLoop.main).sink { [weak self] status in
-            guard let self else { return }
-            switch status {
-            case .readyToPlay: self.isBuffering = false
-            case .failed: self.errorMessage = item.error?.localizedDescription ?? "خطأ تقني في التشغيل"; self.isBuffering = false
-            default: break
-            }
-        }.store(in: &cancellables)
+    func useOriginalAudio() { setAudio(index: -1) }
 
-        item.publisher(for: \.duration).receive(on: RunLoop.main).sink { [weak self] d in
-            let s = d.seconds
-            self?.duration = (s.isNaN || s.isInfinite) ? 0 : s
-        }.store(in: &cancellables)
+    func setAudioSpeed(_ value: Float) {
+        audioSpeed = min(3.0, max(0.25, (value / 0.05).rounded() * 0.05))
+        if let ap = audioPlayer, isPlaying { ap.rate = audioSpeed }
+    }
 
-        player.publisher(for: \.timeControlStatus).receive(on: RunLoop.main).sink { [weak self] status in
-            guard let self else { return }
-            self.isPlaying = (status == .playing)
-            self.isBuffering = (status == .waitingToPlayAtSpecifiedRate)
-        }.store(in: &cancellables)
-
-        NotificationCenter.default.publisher(for: .AVPlayerItemPlaybackStalled, object: item).receive(on: RunLoop.main).sink { [weak self] _ in
-            self?.isBuffering = true
-        }.store(in: &cancellables)
-
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
-            Task { @MainActor in
-                self?.currentTime = time.seconds
-                self?.updateSubtitle(at: time.seconds)
-            }
+    private func syncExternalAudio() {
+        guard let ap = audioPlayer, duration > 0, isPlaying else { return }
+        let drift = abs(ap.currentTime().seconds - player.currentTime().seconds)
+        if audioSpeed == 1.0, drift.isFinite, drift > 0.35 {
+            ap.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
         }
     }
 
+    // MARK: Transport
+
+    func cycleDisplayMode() { displayMode.cycle() }
     func togglePlay() { player.timeControlStatus == .playing ? player.pause() : player.play() }
-    func seek(by seconds: Double) { let maxTime = duration > 0 ? duration : .infinity; let target = max(0, min(currentTime + seconds, maxTime)); player.seek(to: CMTime(seconds: target, preferredTimescale: 600)) }
-    func seekTo(fraction: Double) { guard duration > 0 else { return }; let target = duration * fraction; player.seek(to: CMTime(seconds: target, preferredTimescale: 600)) { [weak self] _ in Task { @MainActor in self?.currentTime = target } } }
+    func seek(by seconds: Double) {
+        guard duration > 0 else { return }
+        let target = max(0, min(currentTime + seconds, duration))
+        seekTo(seconds: target)
+    }
+    func seekTo(fraction: Double) { guard duration > 0 else { return }; seekTo(seconds: duration * fraction) }
+    private func seekTo(seconds target: Double) {
+        let time = CMTime(seconds: target, preferredTimescale: 600)
+        player.seek(to: time) { [weak self] _ in Task { @MainActor in self?.currentTime = target } }
+        audioPlayer?.seek(to: time)
+    }
+
+    // MARK: Picture in Picture
+
+    func attach(layer: AVPlayerLayer) {
+        guard playerLayer !== layer else { return }
+        playerLayer = layer
+        guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        let controller = AVPictureInPictureController(playerLayer: layer)
+        controller?.delegate = self
+        controller?.canStartPictureInPictureAutomaticallyFromInline = true
+        pipController = controller
+    }
+
+    func togglePiP() {
+        guard let pip = pipController else { return }
+        if pip.isPictureInPictureActive { pip.stopPictureInPicture() } else { pip.startPictureInPicture() }
+    }
+
+    var isPiPSupported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
+
+    nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
+        Task { @MainActor in self.isPiPActive = true }
+    }
+    nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
+        Task { @MainActor in self.isPiPActive = false }
+    }
+
+    // MARK: Cleanup
 
     func cleanupPlaybackOnly() {
         if let observer = timeObserver { player.removeTimeObserver(observer); timeObserver = nil }
         cancellables.removeAll()
+        qualityTask?.cancel()
+        tracksTask?.cancel()
         player.pause()
+        audioPlayer?.pause()
         player.replaceCurrentItem(with: nil)
     }
+
     func cleanupAll() {
         subtitleLoadTask?.cancel()
         subtitleLoadTask = nil
+        cancelRecovery()
+        if pipController?.isPictureInPictureActive == true { pipController?.stopPictureInPicture() }
+        audioPlayer = nil
         cleanupPlaybackOnly()
     }
-    deinit { if let o = timeObserver { player.removeTimeObserver(o) } }
 }
 
-final class PlayerUIView: UIView { var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }; override class var layerClass: AnyClass { AVPlayerLayer.self } }
+final class PlayerUIView: UIView {
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+}
 
 struct PlayerVideoLayer: UIViewRepresentable {
     let player: AVPlayer
     let gravity: AVLayerVideoGravity
-    func makeUIView(context: Context) -> PlayerUIView { let v = PlayerUIView(); v.backgroundColor = .black; v.playerLayer.player = player; v.playerLayer.videoGravity = gravity; return v }
-    func updateUIView(_ uiView: PlayerUIView, context: Context) { uiView.playerLayer.player = player; uiView.playerLayer.videoGravity = gravity }
+    var onLayer: (@MainActor (AVPlayerLayer) -> Void)? = nil
+    func makeUIView(context: Context) -> PlayerUIView {
+        let v = PlayerUIView()
+        v.backgroundColor = .black
+        v.playerLayer.player = player
+        v.playerLayer.videoGravity = gravity
+        onLayer?(v.playerLayer)
+        return v
+    }
+    func updateUIView(_ uiView: PlayerUIView, context: Context) {
+        uiView.playerLayer.player = player
+        if uiView.playerLayer.videoGravity != gravity {
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.2)
+            uiView.playerLayer.videoGravity = gravity
+            CATransaction.commit()
+        }
+    }
 }
+
+// MARK: - Player screen
 
 struct NativePlayerView: View {
     let channel: Channel
     var preloadedServers: [PlayerServer] = []
     var preloadedSubtitles: [PlayerSubtitleTrack] = []
+    /// Sibling channels of the same package, shown in the channels drawer like Android.
+    var packageChannels: [Channel] = []
+
     @Environment(\.dismiss) private var dismiss
     @StateObject private var viewModel = NativePlayerCoordinator()
+    @State private var activeChannel: Channel?
     @State private var showControls = true
     @State private var hideTimer: Timer?
     @State private var isResolving = false
-    @State private var showQualityDialog = false
+    @State private var showTrackDialog = false
     @State private var showServerDialog = false
+    @State private var showFallbackDialog = false
     @State private var showSubtitleDialog = false
     @State private var showAudioDialog = false
+    @State private var showSpeedDialog = false
+    @State private var showErrorDialog = false
+    @State private var showChannelsDrawer = false
+
+    private var current: Channel { activeChannel ?? channel }
+    private var anyDialog: Bool {
+        showTrackDialog || showServerDialog || showFallbackDialog || showSubtitleDialog || showAudioDialog || showSpeedDialog || showErrorDialog || showChannelsDrawer
+    }
+    private var switchableChannels: [Channel] {
+        packageChannels.filter { ch in
+            let url = ch.playbackURL ?? ch.externalUrl ?? ""
+            return !ch.usesWebView || OkRuStreamResolverIOS.isLiveURL(url)
+        }
+    }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            PlayerVideoLayer(player: viewModel.player, gravity: viewModel.displayMode.gravity)
-                .scaleEffect(viewModel.displayMode.zoom)
+            PlayerVideoLayer(player: viewModel.player, gravity: viewModel.displayMode.gravity, onLayer: { viewModel.attach(layer: $0) })
                 .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { toggleControls() }
                 .zIndex(0)
 
-            if viewModel.isBuffering && viewModel.errorMessage == nil && !isResolving {
-                ProgressView().progressViewStyle(.circular).tint(colorRed).scaleEffect(1.6).allowsHitTesting(false).zIndex(1)
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .onTapGesture { toggleControls() }
+                .zIndex(0.5)
+
+            subtitleLayer.zIndex(1)
+
+            if let logo = viewModel.logo, let url = URL(string: logo.url ?? "") {
+                logoLayer(logo, url: url).allowsHitTesting(false).zIndex(1.2)
+            }
+
+            if (viewModel.isBuffering || viewModel.isRecovering) && viewModel.errorMessage == nil && !isResolving {
+                ProgressView().progressViewStyle(.circular).tint(PlayerPalette.mediumRed).scaleEffect(1.6).allowsHitTesting(false).zIndex(1.5)
             }
             if isResolving {
-                Color.black.opacity(0.6).ignoresSafeArea().zIndex(1)
-                ProgressView().tint(colorRed).scaleEffect(1.6).zIndex(2)
-            }
-            if !viewModel.activeSubtitleText.isEmpty && viewModel.errorMessage == nil {
-                VStack {
-                    Spacer()
-                    Text(viewModel.activeSubtitleText)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 7)
-                        .background(Color.black.opacity(0.68))
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                        .padding(.horizontal, 28)
-                        .padding(.bottom, showControls ? 112 : 34)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .allowsHitTesting(false)
-                .zIndex(1.5)
+                Color.black.opacity(0.6).ignoresSafeArea().zIndex(1.6)
+                ProgressView().tint(PlayerPalette.mediumRed).scaleEffect(1.6).zIndex(1.7)
             }
             if let error = viewModel.errorMessage {
-                Color.black.opacity(0.9).ignoresSafeArea().zIndex(1)
-                VStack(spacing: 16) {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 64)).foregroundColor(colorRed)
-                    Text(error).foregroundColor(.white).font(.system(size: 16, weight: .bold)).multilineTextAlignment(.center).padding(32)
-                    PlayerIconButton(type: .back, size: 36) { viewModel.player.pause(); dismiss() }
-                }.zIndex(2)
+                errorLayer(error).zIndex(2)
             }
             if showControls && viewModel.errorMessage == nil && !isResolving {
-                controlsLayer.transition(.opacity.animation(.easeInOut(duration: 0.2))).zIndex(2)
+                controlsLayer.transition(.opacity.animation(.easeInOut(duration: 0.2))).zIndex(2.5)
             }
             dialogsLayer.zIndex(3)
         }
@@ -514,64 +921,70 @@ struct NativePlayerView: View {
         .persistentSystemOverlays(.hidden)
         .onAppear { forceLandscape(); resetTimer() }
         .onDisappear { forcePortrait(); viewModel.cleanupAll(); hideTimer?.invalidate() }
-        .task { await resolveAndPlay() }
+        .task { await resolveAndPlay(current) }
+        .onChange(of: anyDialog) { open in
+            if open { hideTimer?.invalidate() } else { resetTimer() }
+        }
     }
 
-    private var dialogsLayer: some View {
+    // MARK: Layers
+
+    private var subtitleLayer: some View {
+        GeometryReader { geo in
+            if !viewModel.activeSubtitleText.isEmpty && viewModel.errorMessage == nil {
+                let a = viewModel.appearance
+                let fontSize = geo.size.height * 0.0533 * CGFloat(min(200, max(50, a.size))) / 100
+                let bottom = geo.size.height * CGFloat(min(45, max(0, a.position))) / 100
+                VStack {
+                    Spacer()
+                    OutlinedSubtitleText(text: viewModel.activeSubtitleText, fontSize: fontSize, color: a.swiftUIColor)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(a.background ? Color.black.opacity(Double(min(100, max(0, a.opacity))) / 100) : Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .padding(.horizontal, 48)
+                        .padding(.bottom, bottom)
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+
+    private func logoLayer(_ logo: LogoOverlayConfig, url: URL) -> some View {
+        let alignment: Alignment
+        switch logo.position ?? "top-right" {
+        case "top-left": alignment = .topLeading
+        case "bottom-left": alignment = .bottomLeading
+        case "bottom-right": alignment = .bottomTrailing
+        default: alignment = .topTrailing
+        }
+        let ox = CGFloat(logo.offsetX ?? 16)
+        let oy = CGFloat(logo.offsetY ?? 16)
+        return AsyncImage(url: url) { image in
+            image.resizable().scaledToFit()
+        } placeholder: { Color.clear }
+        .frame(width: CGFloat(logo.width ?? 80), height: CGFloat(logo.height ?? 40))
+        .opacity(logo.opacity ?? 1)
+        .padding(EdgeInsets(top: oy, leading: ox, bottom: oy, trailing: ox))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+    }
+
+    private func errorLayer(_ error: String) -> some View {
         ZStack {
-            if showQualityDialog {
-                APiXDialog(title: "الجودة", isPresented: $showQualityDialog) {
-                    ForEach(Array(viewModel.qualities.enumerated()), id: \.offset) { index, q in
-                        APiXDialogRow(title: q.detailText, subtitle: q.requiredMbps > 0 ? "\(String(format: "%.1f", q.requiredMbps)) Mbps" : nil, isSelected: index == viewModel.currentQualityIndex) {
-                            viewModel.setQuality(index: index)
-                            showQualityDialog = false
-                            resetTimer()
-                        }
+            Color.black.opacity(0.9).ignoresSafeArea()
+            VStack(spacing: 16) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 56)).foregroundColor(PlayerPalette.red)
+                Text(error).foregroundColor(.white).font(.system(size: 15, weight: .bold)).multilineTextAlignment(.center).padding(.horizontal, 32)
+                HStack(spacing: 14) {
+                    Button { viewModel.retry() } label: {
+                        Text("إعادة المحاولة").font(.system(size: 14, weight: .bold)).foregroundColor(.black)
+                            .padding(.horizontal, 22).padding(.vertical, 10).background(PlayerPalette.gold).clipShape(Capsule())
                     }
-                }
-            }
-            if showServerDialog {
-                APiXDialog(title: "السيرفرات", isPresented: $showServerDialog) {
-                    ForEach(Array(viewModel.servers.enumerated()), id: \.offset) { index, s in
-                        APiXDialogRow(title: s.name, subtitle: s.qualities.first?.detailText, isSelected: index == viewModel.currentServerIndex) {
-                            viewModel.loadServer(index: index)
-                            showServerDialog = false
-                            resetTimer()
-                        }
-                    }
-                }
-            }
-            if showSubtitleDialog {
-                APiXDialog(title: "الترجمات", isPresented: $showSubtitleDialog) {
-                    APiXDialogRow(title: "إيقاف الترجمة", isSelected: viewModel.currentSubtitleIndex < 0) {
-                        viewModel.setSubtitle(index: -1)
-                        showSubtitleDialog = false
-                    }
-                    if viewModel.subtitleTracks.isEmpty {
-                        APiXDialogRow(title: "لا توجد ترجمات", isSelected: false) { showSubtitleDialog = false }
-                    } else {
-                        ForEach(Array(viewModel.subtitleTracks.enumerated()), id: \.offset) { index, s in
-                            APiXDialogRow(title: s.name, subtitle: s.languageCode.uppercased(), isSelected: index == viewModel.currentSubtitleIndex) {
-                                viewModel.setSubtitle(index: index)
-                                showSubtitleDialog = false
-                                resetTimer()
-                            }
-                        }
-                    }
-                }
-            }
-            if showAudioDialog {
-                APiXDialog(title: "الصوت", isPresented: $showAudioDialog) {
-                    if viewModel.audioSources.isEmpty {
-                        APiXDialogRow(title: "لا توجد مسارات صوت", isSelected: false) { showAudioDialog = false }
-                    } else {
-                        ForEach(Array(viewModel.audioSources.enumerated()), id: \.offset) { index, a in
-                            APiXDialogRow(title: a.name, subtitle: a.languageCode?.uppercased(), isSelected: index == viewModel.currentAudioIndex) {
-                                viewModel.setAudio(index: index)
-                                showAudioDialog = false
-                                resetTimer()
-                            }
-                        }
+                    Button { viewModel.player.pause(); dismiss() } label: {
+                        Text("رجوع").font(.system(size: 14, weight: .bold)).foregroundColor(.white)
+                            .padding(.horizontal, 22).padding(.vertical, 10).background(Color.white.opacity(0.12)).clipShape(Capsule())
                     }
                 }
             }
@@ -581,34 +994,29 @@ struct NativePlayerView: View {
     private var controlsLayer: some View {
         ZStack {
             VStack(spacing: 0) {
-                LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom).frame(height: 100).allowsHitTesting(false)
-                Spacer()
-                LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).frame(height: 120).allowsHitTesting(false)
-            }.ignoresSafeArea()
-
-            VStack(spacing: 0) {
                 HStack {
                     PlayerIconButton(type: .back, size: 36) { viewModel.player.pause(); dismiss() }
                     Spacer()
-                    Text(viewModel.title).font(.system(size: 16, weight: .bold)).foregroundColor(.white).lineLimit(1).frame(maxWidth: 320, alignment: .trailing)
-                }.padding(.horizontal, 16).padding(.top, 12)
+                    Text(viewModel.title.isEmpty ? current.name : viewModel.title)
+                        .font(.system(size: 16, weight: .bold)).foregroundColor(.white).lineLimit(1)
+                        .frame(maxWidth: 300, alignment: .trailing)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top))
 
                 Spacer()
 
                 VStack(spacing: 4) {
                     HStack(spacing: 8) {
-                        Text(viewModel.duration > 0 ? formatTime(viewModel.currentTime) : "LIVE")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(viewModel.duration > 0 ? .white : colorRed)
-                        IOSProgressSlider(value: viewModel.duration > 0 ? (viewModel.currentTime / viewModel.duration) : 0) { fraction in
-                            if viewModel.duration > 0 { viewModel.seekTo(fraction: fraction) }
+                        Text(formatTime(viewModel.currentTime))
+                            .font(.system(size: 14)).foregroundColor(.white).lineLimit(1)
+                        CinematicProgressBar(position: viewModel.currentTime, buffered: viewModel.bufferedTime, duration: viewModel.duration) { fraction in
+                            viewModel.seekTo(fraction: fraction)
                             resetTimer()
-                        }.frame(height: 16).disabled(viewModel.duration <= 0)
-                        Text(viewModel.duration > 0 ? formatTime(viewModel.duration) : "LIVE")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(viewModel.duration > 0 ? .white : colorRed)
-                    }.padding(.horizontal, 16)
-
+                        }
+                        Text(formatTime(viewModel.duration))
+                            .font(.system(size: 14)).foregroundColor(.white).lineLimit(1)
+                    }
                     HStack {
                         HStack(spacing: 16) {
                             PlayerIconButton(type: .rewind, size: 38) { viewModel.seek(by: -10); resetTimer() }
@@ -617,29 +1025,140 @@ struct NativePlayerView: View {
                         }
                         Spacer()
                         HStack(spacing: 12) {
-                            if !viewModel.audioSources.isEmpty {
-                                PlayerImageButton(systemName: "speaker.wave.2.fill", size: 32) { showAudioDialog = true; hideTimer?.invalidate() }
+                            if viewModel.errorDetail != nil {
+                                PlayerImageButton(systemName: "info.circle.fill", size: 28) { showErrorDialog = true }
                             }
-                            if !viewModel.subtitleTracks.isEmpty {
-                                PlayerImageButton(systemName: "captions.bubble.fill", size: 32) { showSubtitleDialog = true; hideTimer?.invalidate() }
+                            if !viewModel.audioSources.isEmpty {
+                                PlayerImageButton(systemName: "music.note", size: 32) { showAudioDialog = true }
                             }
                             if viewModel.servers.count > 1 {
-                                PlayerIconButton(type: .server, size: 32) { showServerDialog = true; hideTimer?.invalidate() }
+                                PlayerIconButton(type: .server, size: 32) { showServerDialog = true }
                             }
-                            if viewModel.qualities.count > 1 {
-                                PlayerQualityButton(quality: viewModel.qualities[viewModel.currentQualityIndex]) { showQualityDialog = true; hideTimer?.invalidate() }
+                            if !viewModel.fallbackServers.isEmpty {
+                                PlayerImageButton(systemName: "antenna.radiowaves.left.and.right", size: 32) { showFallbackDialog = true }
                             }
-                            PlayerDisplayModeButton(mode: viewModel.displayMode) { viewModel.cycleDisplayMode(); resetTimer() }
-                            PlayerIconButton(type: .pip, size: 32) { }
+                            if switchableChannels.count > 1 {
+                                PlayerImageButton(systemName: "tv", size: 32) { withAnimation(.easeOut(duration: 0.25)) { showChannelsDrawer = true } }
+                            }
+                            if !viewModel.subtitleTracks.isEmpty || !viewModel.embeddedSubtitles.isEmpty {
+                                PlayerImageButton(systemName: "captions.bubble", size: 32) { showSubtitleDialog = true }
+                            }
+                            PlayerIconButton(type: .settings, size: 32) { showTrackDialog = true }
+                            if current.lockAspectRatio != true {
+                                PlayerIconButton(type: .resize, size: 32) { viewModel.cycleDisplayMode(); resetTimer() }
+                            }
+                            if viewModel.isPiPSupported {
+                                PlayerIconButton(type: .pip, size: 32) { viewModel.togglePiP() }
+                            }
                         }
-                    }.padding(.horizontal, 16).padding(.bottom, 8)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .bottom))
+            }
+        }
+    }
+
+    // MARK: Dialogs
+
+    private var dialogsLayer: some View {
+        ZStack {
+            if showErrorDialog, let detail = viewModel.errorDetail {
+                APiXDialog(title: "تفاصيل الخطأ التقني", isPresented: $showErrorDialog, closeTitle: "إلغاء / إغلاق") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(detail).foregroundColor(.white.opacity(0.85)).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
+                        if viewModel.isRecovering {
+                            Text("جاري إعادة المحاولة تلقائياً في الخلفية...").foregroundColor(Color(red: 1, green: 0.835, blue: 0.31)).font(.system(size: 12, weight: .medium))
+                        }
+                    }.padding(12)
+                }
+            }
+            if showTrackDialog {
+                PlayerTabbedDialog(
+                    tabs: ["الجودة", "الصوت"],
+                    isPresented: $showTrackDialog,
+                    rows: { tab in
+                        if tab == 0 {
+                            return viewModel.qualities.enumerated().map { i, q in
+                                PlayerDialogRowModel(title: q.label, subtitle: q.bitrate > 0 ? q.detailText : nil, isSelected: i == viewModel.currentQualityIndex) { viewModel.setQuality(index: i) }
+                            }
+                        }
+                        if viewModel.embeddedAudio.isEmpty {
+                            return [PlayerDialogRowModel(title: "افتراضي", subtitle: nil, isSelected: true) {}]
+                        }
+                        return viewModel.embeddedAudio.enumerated().map { i, a in
+                            PlayerDialogRowModel(title: a.name, subtitle: a.languageCode.isEmpty ? nil : a.languageCode.uppercased(), isSelected: i == viewModel.currentEmbeddedAudioIndex) { viewModel.setEmbeddedAudio(index: i) }
+                        }
+                    }
+                )
+            }
+            if showServerDialog {
+                APiXDialog(title: "اختر السيرفر", isPresented: $showServerDialog) {
+                    ForEach(Array(viewModel.servers.enumerated()), id: \.offset) { index, s in
+                        APiXDialogRow(title: s.name, subtitle: s.qualities.first.map { $0.label }, isSelected: viewModel.currentFallbackIndex < 0 && index == viewModel.currentServerIndex, icon: "dot.radiowaves.left.and.right") {
+                            viewModel.loadServer(index: index)
+                            showServerDialog = false
+                        }
+                    }
+                }
+            }
+            if showFallbackDialog {
+                APiXDialog(title: "السيرفرات الاحتياطية", isPresented: $showFallbackDialog) {
+                    APiXDialogRow(title: "السيرفر الأساسي", isSelected: viewModel.currentFallbackIndex < 0, icon: "star.fill") {
+                        viewModel.loadServer(index: viewModel.currentServerIndex)
+                        showFallbackDialog = false
+                    }
+                    ForEach(Array(viewModel.fallbackServers.enumerated()), id: \.offset) { index, f in
+                        APiXDialogRow(title: f.name, isSelected: index == viewModel.currentFallbackIndex, icon: "antenna.radiowaves.left.and.right") {
+                            viewModel.playFallback(index: index)
+                            showFallbackDialog = false
+                        }
+                    }
+                }
+            }
+            if showAudioDialog {
+                PlayerAudioSourceDialog(
+                    sources: viewModel.audioSources,
+                    currentIndex: viewModel.currentAudioIndex,
+                    isPresented: $showAudioDialog,
+                    onSelect: { viewModel.setAudio(index: $0); showAudioDialog = false },
+                    onOriginal: { viewModel.useOriginalAudio(); showAudioDialog = false },
+                    onOpenSpeed: { showAudioDialog = false; showSpeedDialog = true }
+                )
+            }
+            if showSpeedDialog {
+                PlayerSpeedDialog(speed: viewModel.audioSpeed, isPresented: $showSpeedDialog) { viewModel.setAudioSpeed($0) }
+            }
+            if showSubtitleDialog {
+                PlayerSubtitleDialog(
+                    external: viewModel.subtitleTracks,
+                    embedded: viewModel.embeddedSubtitles,
+                    activeKey: viewModel.activeSubtitleKey,
+                    appearance: viewModel.appearance,
+                    delay: viewModel.subtitleDelay,
+                    isPresented: $showSubtitleDialog,
+                    onOff: { viewModel.turnOffSubtitles() },
+                    onExternal: { viewModel.setExternalSubtitle(index: $0) },
+                    onEmbedded: { viewModel.setEmbeddedSubtitle(index: $0) },
+                    onAppearance: { viewModel.setAppearance($0) },
+                    onDelay: { viewModel.setSubtitleDelay($0) }
+                )
+            }
+            if showChannelsDrawer {
+                PlayerChannelsDrawer(channels: switchableChannels, currentID: current.id, isPresented: $showChannelsDrawer) { ch in
+                    showChannelsDrawer = false
+                    guard ch.id != current.id else { return }
+                    activeChannel = ch
+                    Task { await resolveAndPlay(ch) }
                 }
             }
         }
     }
 
-    private func resolveAndPlay() async {
-        if !preloadedServers.isEmpty {
+    // MARK: Resolution
+
+    private func resolveAndPlay(_ channel: Channel) async {
+        if !preloadedServers.isEmpty && channel.id == self.channel.id {
             viewModel.setup(
                 title: channel.name,
                 url: preloadedServers[0].url,
@@ -692,7 +1211,16 @@ struct NativePlayerView: View {
         } else {
             viewModel.setup(channel: channel)
         }
+        if let forced = channel.forcedAspectRatio?.lowercased() {
+            switch forced {
+            case "fill", "stretch": viewModel.displayMode = .stretch
+            case "zoom", "crop": viewModel.displayMode = .zoom
+            default: viewModel.displayMode = .fit
+            }
+        }
     }
+
+    // MARK: Helpers
 
     private func toggleControls() {
         withAnimation(.easeInOut(duration: 0.2)) { showControls.toggle() }
@@ -701,8 +1229,9 @@ struct NativePlayerView: View {
 
     private func resetTimer() {
         hideTimer?.invalidate()
-        hideTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { _ in
-            withAnimation(.easeInOut(duration: 0.3)) { showControls = false }
+        guard !anyDialog else { return }
+        hideTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { _ in
+            Task { @MainActor in withAnimation(.easeInOut(duration: 0.3)) { showControls = false } }
         }
     }
 
@@ -715,224 +1244,12 @@ struct NativePlayerView: View {
     }
 
     private func forceLandscape() {
-        if #available(iOS 16.0, *) {
-            guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
-        } else {
-            UIDevice.current.setValue(UIInterfaceOrientation.landscapeRight.rawValue, forKey: "orientation")
-        }
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
     }
 
     private func forcePortrait() {
-        if #available(iOS 16.0, *) {
-            guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
-        } else {
-            UIDevice.current.setValue(UIInterfaceOrientation.portrait.rawValue, forKey: "orientation")
-        }
-    }
-}
-
-struct ScaleButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed ? 1.18 : 1.0).animation(.easeOut(duration: 0.18), value: configuration.isPressed)
-    }
-}
-
-struct PlayerIconButton: View {
-    let type: PlayerIconType
-    let size: CGFloat
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle().fill(Color.clear).frame(width: size, height: size)
-                PlayerIconPath(type: type).stroke(Color.white, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)).frame(width: size * 0.65, height: size * 0.65)
-            }.contentShape(Circle())
-        }.buttonStyle(ScaleButtonStyle())
-    }
-}
-
-struct PlayerImageButton: View {
-    let systemName: String
-    let size: CGFloat
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            ZStack {
-                Circle().fill(Color.clear).frame(width: size, height: size)
-                Image(systemName: systemName).font(.system(size: size * 0.55, weight: .semibold)).foregroundColor(.white)
-            }.contentShape(Circle())
-        }.buttonStyle(ScaleButtonStyle())
-    }
-}
-
-struct PlayerQualityButton: View {
-    let quality: PlayerQuality
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Text(quality.label).font(.system(size: 12, weight: .bold)).lineLimit(1)
-                if quality.bitrate > 0 {
-                    Text(String(format: "%.1f Mbps", quality.bitrate / 1_000_000.0)).font(.system(size: 9, weight: .medium)).opacity(0.8)
-                }
-            }
-            .foregroundColor(.white)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.white.opacity(0.10))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(colorGold.opacity(0.8), lineWidth: 1))
-            )
-        }.buttonStyle(ScaleButtonStyle())
-    }
-}
-
-struct PlayerDisplayModeButton: View {
-    let mode: PlayerDisplayMode
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Image(systemName: mode.iconName).font(.system(size: 12, weight: .semibold))
-                Text(mode.title).font(.system(size: 9, weight: .bold)).lineLimit(1)
-            }
-            .foregroundColor(.white)
-            .frame(width: 56, height: 32)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.white.opacity(0.10))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(colorGold.opacity(0.8), lineWidth: 1))
-            )
-        }.buttonStyle(ScaleButtonStyle())
-    }
-}
-
-struct IOSProgressSlider: View {
-    let value: Double
-    let onEnd: (Double) -> Void
-    @State private var dragValue: Double?
-
-    var body: some View {
-        GeometryReader { geometry in
-            let displayValue = dragValue ?? value
-            let maxWidth = geometry.size.width
-            let sliderWidth = max(0, maxWidth * CGFloat(displayValue))
-            let circleOffset = max(0, min(maxWidth - 12, sliderWidth - 6))
-
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.26)).frame(height: 3)
-                Capsule().fill(colorRed).frame(width: sliderWidth, height: 3)
-                Circle().fill(Color.white).frame(width: 12, height: 12).offset(x: circleOffset)
-            }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { gesture in
-                        let fraction = min(max(0, gesture.location.x / maxWidth), 1)
-                        dragValue = fraction
-                    }
-                    .onEnded { gesture in
-                        let fraction = min(max(0, gesture.location.x / maxWidth), 1)
-                        onEnd(fraction)
-                        dragValue = nil
-                    }
-            )
-        }
-    }
-}
-
-struct APiXDialog<Content: View>: View {
-    let title: String
-    @Binding var isPresented: Bool
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.5).ignoresSafeArea().onTapGesture { isPresented = false }
-            VStack(spacing: 0) {
-                Text(title).foregroundColor(colorGold).font(.system(size: 16, weight: .bold)).padding(16)
-                Divider().background(colorDivider)
-                ScrollView { VStack(spacing: 4) { content() }.padding(8) }
-                Divider().background(colorDivider)
-                Button { isPresented = false } label: {
-                    Text("إغلاق").foregroundColor(colorGold).font(.system(size: 14, weight: .bold)).frame(maxWidth: .infinity).padding(12)
-                }
-            }
-            .background(colorBgDark)
-            .cornerRadius(12)
-            .frame(width: min(UIScreen.main.bounds.width * 0.88, 420))
-            .frame(maxHeight: UIScreen.main.bounds.height * 0.85)
-            .shadow(color: .black.opacity(0.45), radius: 18, x: 0, y: 8)
-        }
-        .transition(.opacity)
-    }
-}
-
-struct APiXDialogRow: View {
-    let title: String
-    let subtitle: String?
-    let isSelected: Bool
-    let action: () -> Void
-
-    init(title: String, subtitle: String? = nil, isSelected: Bool, action: @escaping () -> Void) {
-        self.title = title
-        self.subtitle = subtitle
-        self.isSelected = isSelected
-        self.action = action
-    }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundColor(isSelected ? colorGold : .white).font(.system(size: 13, weight: isSelected ? .bold : .regular)).lineLimit(1)
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle).foregroundColor(.white.opacity(0.65)).font(.system(size: 11)).lineLimit(1)
-                    }
-                }
-                Spacer()
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill").foregroundColor(colorGold).font(.system(size: 18))
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(isSelected ? colorRowSelected : Color.clear)
-            .cornerRadius(8)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-struct PlayerIconPath: Shape {
-    let type: PlayerIconType
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let sx = rect.width / 24.0
-        let sy = rect.height / 24.0
-        switch type {
-        case .play:
-            path.move(to: CGPoint(x: 8 * sx, y: 6 * sy)); path.addLine(to: CGPoint(x: 8 * sx, y: 18 * sy)); path.addLine(to: CGPoint(x: 18 * sx, y: 12 * sy)); path.closeSubpath()
-        case .pause:
-            path.move(to: CGPoint(x: 6 * sx, y: 7 * sy)); path.addArc(center: CGPoint(x: 8 * sx, y: 7 * sy), radius: 2 * sx, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false); path.addLine(to: CGPoint(x: 10 * sx, y: 17 * sy)); path.addArc(center: CGPoint(x: 8 * sx, y: 17 * sy), radius: 2 * sx, startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false); path.closeSubpath(); path.move(to: CGPoint(x: 14 * sx, y: 7 * sy)); path.addArc(center: CGPoint(x: 16 * sx, y: 7 * sy), radius: 2 * sx, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false); path.addLine(to: CGPoint(x: 18 * sx, y: 17 * sy)); path.addArc(center: CGPoint(x: 16 * sx, y: 17 * sy), radius: 2 * sx, startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false); path.closeSubpath()
-        case .forward:
-            path.move(to: CGPoint(x: 9 * sx, y: 7 * sy)); path.addLine(to: CGPoint(x: 14 * sx, y: 12 * sy)); path.addLine(to: CGPoint(x: 9 * sx, y: 17 * sy)); path.move(to: CGPoint(x: 15 * sx, y: 7 * sy)); path.addLine(to: CGPoint(x: 20 * sx, y: 12 * sy)); path.addLine(to: CGPoint(x: 15 * sx, y: 17 * sy))
-        case .rewind:
-            path.move(to: CGPoint(x: 15 * sx, y: 7 * sy)); path.addLine(to: CGPoint(x: 10 * sx, y: 12 * sy)); path.addLine(to: CGPoint(x: 15 * sx, y: 17 * sy)); path.move(to: CGPoint(x: 9 * sx, y: 7 * sy)); path.addLine(to: CGPoint(x: 4 * sx, y: 12 * sy)); path.addLine(to: CGPoint(x: 9 * sx, y: 17 * sy))
-        case .back:
-            path.move(to: CGPoint(x: 19 * sx, y: 12 * sy)); path.addLine(to: CGPoint(x: 5 * sx, y: 12 * sy)); path.move(to: CGPoint(x: 12 * sx, y: 19 * sy)); path.addLine(to: CGPoint(x: 5 * sx, y: 12 * sy)); path.addLine(to: CGPoint(x: 12 * sx, y: 5 * sy))
-        case .resize:
-            path.move(to: CGPoint(x: 15 * sx, y: 3 * sy)); path.addLine(to: CGPoint(x: 21 * sx, y: 3 * sy)); path.addLine(to: CGPoint(x: 21 * sx, y: 9 * sy)); path.move(to: CGPoint(x: 9 * sx, y: 21 * sy)); path.addLine(to: CGPoint(x: 3 * sx, y: 21 * sy)); path.addLine(to: CGPoint(x: 3 * sx, y: 15 * sy)); path.move(to: CGPoint(x: 21 * sx, y: 3 * sy)); path.addLine(to: CGPoint(x: 14 * sx, y: 10 * sy)); path.move(to: CGPoint(x: 3 * sx, y: 21 * sy)); path.addLine(to: CGPoint(x: 10 * sx, y: 14 * sy))
-        case .server:
-            path.move(to: CGPoint(x: 2 * sx, y: 16.1 * sy)); path.addArc(center: CGPoint(x: 2 * sx, y: 20 * sy), radius: 5 * sx, startAngle: .degrees(270), endAngle: .degrees(360), clockwise: false); path.move(to: CGPoint(x: 2 * sx, y: 12.05 * sy)); path.addArc(center: CGPoint(x: 2 * sx, y: 20 * sy), radius: 9 * sx, startAngle: .degrees(270), endAngle: .degrees(360), clockwise: false); path.move(to: CGPoint(x: 2 * sx, y: 8 * sy)); path.addArc(center: CGPoint(x: 2 * sx, y: 20 * sy), radius: 13 * sx, startAngle: .degrees(270), endAngle: .degrees(360), clockwise: false); path.move(to: CGPoint(x: 20 * sx, y: 4 * sy)); path.addLine(to: CGPoint(x: 4 * sx, y: 4 * sy)); path.move(to: CGPoint(x: 20 * sx, y: 4 * sy)); path.addLine(to: CGPoint(x: 20 * sx, y: 20 * sy)); path.addLine(to: CGPoint(x: 14 * sx, y: 20 * sy))
-        case .pip:
-            path.move(to: CGPoint(x: 9 * sx, y: 19 * sy)); path.addLine(to: CGPoint(x: 5 * sx, y: 19 * sy)); path.addLine(to: CGPoint(x: 3 * sx, y: 17 * sy)); path.addLine(to: CGPoint(x: 3 * sx, y: 7 * sy)); path.addLine(to: CGPoint(x: 5 * sx, y: 5 * sy)); path.addLine(to: CGPoint(x: 19 * sx, y: 5 * sy)); path.addLine(to: CGPoint(x: 21 * sx, y: 7 * sy)); path.addLine(to: CGPoint(x: 21 * sx, y: 10 * sy)); path.move(to: CGPoint(x: 13 * sx, y: 13 * sy)); path.addLine(to: CGPoint(x: 19 * sx, y: 13 * sy)); path.addLine(to: CGPoint(x: 21 * sx, y: 15 * sy)); path.addLine(to: CGPoint(x: 21 * sx, y: 17 * sy)); path.addLine(to: CGPoint(x: 19 * sx, y: 19 * sy)); path.addLine(to: CGPoint(x: 13 * sx, y: 19 * sy)); path.addLine(to: CGPoint(x: 11 * sx, y: 17 * sy)); path.addLine(to: CGPoint(x: 11 * sx, y: 15 * sy)); path.addLine(to: CGPoint(x: 13 * sx, y: 13 * sy)); path.closeSubpath()
-        case .settings:
-            path.move(to: CGPoint(x: 12 * sx, y: 8 * sy)); path.addCurve(to: CGPoint(x: 16 * sx, y: 12 * sy), control1: CGPoint(x: 14.2 * sx, y: 8 * sy), control2: CGPoint(x: 16 * sx, y: 9.8 * sy)); path.addCurve(to: CGPoint(x: 12 * sx, y: 16 * sy), control1: CGPoint(x: 16 * sx, y: 14.2 * sy), control2: CGPoint(x: 14.2 * sx, y: 16 * sy)); path.addCurve(to: CGPoint(x: 8 * sx, y: 12 * sy), control1: CGPoint(x: 9.8 * sx, y: 16 * sy), control2: CGPoint(x: 8 * sx, y: 14.2 * sy)); path.addCurve(to: CGPoint(x: 12 * sx, y: 8 * sy), control1: CGPoint(x: 8 * sx, y: 9.8 * sy), control2: CGPoint(x: 9.8 * sx, y: 8 * sy)); path.move(to: CGPoint(x: 19.4 * sx, y: 13 * sy)); path.addLine(to: CGPoint(x: 21.3 * sx, y: 14.5 * sy)); path.addLine(to: CGPoint(x: 19.4 * sx, y: 18.5 * sy)); path.addLine(to: CGPoint(x: 16.8 * sx, y: 17.5 * sy)); path.addLine(to: CGPoint(x: 14.5 * sx, y: 21 * sy)); path.addLine(to: CGPoint(x: 9.5 * sx, y: 21 * sy)); path.addLine(to: CGPoint(x: 7.2 * sx, y: 17.5 * sy)); path.addLine(to: CGPoint(x: 4.6 * sx, y: 18.5 * sy)); path.addLine(to: CGPoint(x: 2.7 * sx, y: 14.5 * sy)); path.addLine(to: CGPoint(x: 4.6 * sx, y: 13 * sy)); path.addLine(to: CGPoint(x: 4.6 * sx, y: 11 * sy)); path.addLine(to: CGPoint(x: 2.7 * sx, y: 9.5 * sy)); path.addLine(to: CGPoint(x: 4.6 * sx, y: 5.5 * sy)); path.addLine(to: CGPoint(x: 7.2 * sx, y: 6.5 * sy)); path.addLine(to: CGPoint(x: 9.5 * sx, y: 3 * sy)); path.addLine(to: CGPoint(x: 14.5 * sx, y: 3 * sy)); path.addLine(to: CGPoint(x: 16.8 * sx, y: 6.5 * sy)); path.addLine(to: CGPoint(x: 19.4 * sx, y: 5.5 * sy)); path.addLine(to: CGPoint(x: 21.3 * sx, y: 9.5 * sy)); path.addLine(to: CGPoint(x: 19.4 * sx, y: 11 * sy)); path.closeSubpath()
-        }
-        return path
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
     }
 }

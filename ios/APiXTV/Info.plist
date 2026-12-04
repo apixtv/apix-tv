@@ -63,5 +63,9 @@
          before archiving. -->
     <key>APIX_ENCRYPTION_KEY</key>
     <string>$(APIX_ENCRYPTION_KEY)</string>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>audio</string>
+    </array>
 </dict>
 </plist>

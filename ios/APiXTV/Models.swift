@@ -51,7 +51,7 @@ struct Channel: Codable, Hashable, Identifiable {
     /// Headers that should be attached to AVURLAsset / WKWebView requests.
     /// iosStream wins when present, falls back to webStream, then androidStream.
     var effectiveHeaders: [String: String] {
-        var out: [String: String] = [:]
+        var out: [String: String] = androidStream?.effectiveHeaders ?? [:]
         if let ua = iosStream?.userAgent ?? webStream?.userAgent, !ua.isEmpty {
             out["User-Agent"] = ua
         }
@@ -189,10 +189,54 @@ struct CustomHeaderEntry: Codable, Hashable {
     let value: String
 }
 
+struct AndroidServerEntry: Codable, Hashable {
+    let name: String?
+    let url: String?
+}
+
+struct AndroidFallbackServerEntry: Codable, Hashable {
+    let id: String?
+    let name: String?
+    let url: String?
+    let userAgent: String?
+    let referer: String?
+    let origin: String?
+    let cookie: String?
+    let customHeaders: [CustomHeaderEntry]?
+
+    var headers: [String: String] {
+        var out: [String: String] = [:]
+        if let v = userAgent, !v.isEmpty { out["User-Agent"] = v }
+        if let v = referer, !v.isEmpty { out["Referer"] = v }
+        if let v = origin, !v.isEmpty { out["Origin"] = v }
+        if let v = cookie, !v.isEmpty { out["Cookie"] = v }
+        for h in customHeaders ?? [] where !h.key.isEmpty { out[h.key] = h.value }
+        return out
+    }
+}
+
+struct AndroidAudioSourceEntry: Codable, Hashable {
+    let name: String?
+    let url: String?
+}
+
+struct LogoOverlayConfig: Codable, Hashable {
+    let url: String?
+    let position: String?
+    let offsetX: Double?
+    let offsetY: Double?
+    let width: Double?
+    let height: Double?
+    let opacity: Double?
+}
+
+/// Android stream config as written by the dashboard. Every field is decoded
+/// leniently so one unexpected value never drops the whole channel list.
 struct AndroidStreamConfig: Codable, Hashable {
     let url: String?
     let webViewOrientation: String?
     let headers: [String: String]?
+    let customHeaders: [CustomHeaderEntry]?
     let drmLicenseUrl: String?
     let drmScheme: String?
     let drmKeyId: String?
@@ -201,6 +245,46 @@ struct AndroidStreamConfig: Codable, Hashable {
     let drmClearKeyMode: String?
     let backupUrl: String?
     let subtitleUrl: String?
+    let servers: [AndroidServerEntry]?
+    let fallbackServers: [AndroidFallbackServerEntry]?
+    let audioSources: [AndroidAudioSourceEntry]?
+    let logoOverlay: LogoOverlayConfig?
+
+    private enum CodingKeys: String, CodingKey {
+        case url, webViewOrientation, headers, customHeaders, drmLicenseUrl, drmScheme, drmKeyId, drmKey
+        case drmClearKeyCombined, drmClearKeyMode, backupUrl, subtitleUrl, servers, fallbackServers, audioSources, logoOverlay
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        url = try? c.decodeIfPresent(String.self, forKey: .url)
+        webViewOrientation = try? c.decodeIfPresent(String.self, forKey: .webViewOrientation)
+        headers = try? c.decodeIfPresent([String: String].self, forKey: .headers)
+        customHeaders = try? c.decodeIfPresent([CustomHeaderEntry].self, forKey: .customHeaders)
+        drmLicenseUrl = try? c.decodeIfPresent(String.self, forKey: .drmLicenseUrl)
+        drmScheme = try? c.decodeIfPresent(String.self, forKey: .drmScheme)
+        drmKeyId = try? c.decodeIfPresent(String.self, forKey: .drmKeyId)
+        drmKey = try? c.decodeIfPresent(String.self, forKey: .drmKey)
+        drmClearKeyCombined = try? c.decodeIfPresent(String.self, forKey: .drmClearKeyCombined)
+        drmClearKeyMode = try? c.decodeIfPresent(String.self, forKey: .drmClearKeyMode)
+        backupUrl = try? c.decodeIfPresent(String.self, forKey: .backupUrl)
+        subtitleUrl = try? c.decodeIfPresent(String.self, forKey: .subtitleUrl)
+        servers = try? c.decodeIfPresent([AndroidServerEntry].self, forKey: .servers)
+        fallbackServers = try? c.decodeIfPresent([AndroidFallbackServerEntry].self, forKey: .fallbackServers)
+        audioSources = try? c.decodeIfPresent([AndroidAudioSourceEntry].self, forKey: .audioSources)
+        logoOverlay = try? c.decodeIfPresent(LogoOverlayConfig.self, forKey: .logoOverlay)
+    }
+
+    /// Headers the dashboard stores for Android (userAgent/referer/origin/cookie + custom list).
+    var effectiveHeaders: [String: String] {
+        var out: [String: String] = [:]
+        if let h = headers {
+            let pairs: [(String, String)] = [("userAgent", "User-Agent"), ("referer", "Referer"), ("referrer", "Referer"), ("origin", "Origin"), ("cookie", "Cookie"), ("cookies", "Cookie")]
+            for (key, header) in pairs { if let v = h[key], !v.isEmpty { out[header] = v } }
+        }
+        for item in customHeaders ?? [] where !item.key.isEmpty { out[item.key] = item.value }
+        return out
+    }
 }
 
 struct DRMConfig: Codable, Hashable {
