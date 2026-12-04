@@ -860,6 +860,22 @@ class ApixRepository(private val context: Context) {
     }
 
     // ------------------------------------------------------------- playback
+    private fun cinemaOsSubtitle(sub: CinemaOsWebViewExtractor.Subtitle): SubtitleData {
+        val code = when (sub.language) {
+            "العربية" -> "ar"
+            "English" -> "en"
+            else -> if (sub.language.lowercase(java.util.Locale.ROOT).startsWith("ar")) "ar" else "en"
+        }
+        return SubtitleData(
+            originalName = sub.name,
+            languageCode = code,
+            url = sub.url,
+            headers = sub.headers,
+            source = "internal",
+            origin = SubtitleOrigin.URL,
+        )
+    }
+
     suspend fun resolvePlaybackStreaming(
         item: ApixItem, season: Int? = null, episode: Int? = null,
         onLink: (ExtractorLink) -> Unit, onSubRaw: (SubtitleData) -> Unit,
@@ -1076,6 +1092,22 @@ class ApixRepository(private val context: Context) {
 
             if (targetAniListId > 0) {
                 val cfg = gateway.refreshConfigIfStale()
+                // CinemaOS is the one source shared by movies, series AND anime. It runs beside the
+                // two anime sources and uses the TIMPD/TMDB id with TMDB season/episode numbering.
+                if (cfg.enabled && cfg.cinemaOsEnabled && tmdbId > 0) launch {
+                    try {
+                        CinemaOsWebViewExtractor.resolve(
+                            context = cinemaOsActivity ?: context,
+                            item = item.copy(tmdbId = tmdbId),
+                            season = if (isMovie) null else targetSeasonNum,
+                            episode = if (isMovie) null else targetEp,
+                            onLink = onLink,
+                            onProgress = onProgress,
+                            onSubtitle = { sub -> onSub(cinemaOsSubtitle(sub)) },
+                        )
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { Log.w(TAG, "CinemaOS anime resolution failed", e) }
+                }
                 try {
                     com.apix.app.ui.Home.Movies.data.anime.AnimePlaybackManager.resolveAnimeStreams(
                         context = context,
@@ -1225,19 +1257,7 @@ class ApixRepository(private val context: Context) {
                     onLink = emit,
                     onProgress = onProgress,
                     onSubtitle = { sub ->
-                        val code = when (sub.language) {
-                            "العربية" -> "ar"
-                            "English" -> "en"
-                            else -> if (sub.language.lowercase(java.util.Locale.ROOT).startsWith("ar")) "ar" else "en"
-                        }
-                        val s = SubtitleData(
-                            originalName = sub.name,
-                            languageCode = code,
-                            url = sub.url,
-                            headers = sub.headers,
-                            source = "internal",
-                            origin = SubtitleOrigin.URL,
-                        )
+                        val s = cinemaOsSubtitle(sub)
                         if (seenSubtitles.add("${s.languageCode}|${s.url}")) {
                             onSub(s)
                         }

@@ -78,7 +78,17 @@ final class MediaPlaybackService {
         let allCandidates = workerServers + configuredServers + vidyServers
             + vix.servers + cinema.servers + aniEmbed.servers + animeEmbed.servers
         var seenServerURLs = Set<String>()
-        let servers = allCandidates.filter { seenServerURLs.insert($0.url).inserted }
+        let uniqueServers = allCandidates.filter { seenServerURLs.insert($0.url).inserted }
+        // Viewers never see provider names: qualities of one source are merged into one
+        // server first, then every server is shown as "سيرفر رئيسي 1", "سيرفر رئيسي 2"...
+        let servers = NativePlayerCoordinator.groupQualityServers(uniqueServers)
+            .enumerated()
+            .map { index, server in
+                PlayerServer(name: "سيرفر رئيسي \(index + 1)", url: server.url, headers: server.headers,
+                             clearKey: server.clearKey, qualities: server.qualities,
+                             subtitles: server.subtitles, audioSources: server.audioSources,
+                             healthScore: server.healthScore)
+            }
 
         var initialSubtitles = vix.subtitles + cinema.subtitles + aniEmbed.subtitles + animeEmbed.subtitles
         if vidyEnabled && internalSubtitleEnabled {
