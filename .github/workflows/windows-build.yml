@@ -63,31 +63,41 @@ jobs:
       - name: Bundle libVLC runtime (VLC 3.0.21 win64)
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $ver = "3.0.21"
-          $zip = "$env:RUNNER_TEMP\vlc.zip"
+          $zip = Join-Path $env:RUNNER_TEMP "vlc.zip"
+          $out = Join-Path $env:RUNNER_TEMP "vlcx"
           $urls = @(
-            "https://get.videolan.org/vlc/$ver/win64/vlc-$ver-win64.zip",
             "https://download.videolan.org/pub/videolan/vlc/$ver/win64/vlc-$ver-win64.zip",
+            "https://get.videolan.org/vlc/$ver/win64/vlc-$ver-win64.zip",
             "https://mirror.init7.net/videolan/vlc/$ver/win64/vlc-$ver-win64.zip"
           )
           $ok = $false
           foreach ($u in $urls) {
-            try { Invoke-WebRequest -Uri $u -OutFile $zip -UseBasicParsing -MaximumRedirection 10; $ok = $true; break } catch { Write-Host "mirror failed: $u" }
+            Write-Host "Downloading $u"
+            & curl.exe -fL --retry 3 --connect-timeout 30 -o $zip $u
+            if ($LASTEXITCODE -eq 0 -and (Get-Item $zip).Length -gt 30MB) { $ok = $true; break }
+            Write-Host "mirror failed: $u"
           }
           if (-not $ok) { throw "Could not download VLC $ver" }
-          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\vlcx" -Force
-          $src = Get-ChildItem "$env:RUNNER_TEMP\vlcx" -Directory | Select-Object -First 1
-          $dst = "windows\app\resources\windows\vlc"
+          Write-Host ("Zip size: {0:N0}" -f (Get-Item $zip).Length)
+          & 7z x $zip "-o$out" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z extract failed ($LASTEXITCODE)" }
+          $src = Get-ChildItem $out -Directory | Select-Object -First 1
+          Write-Host "Extracted: $($src.FullName)"
+          $dst = Join-Path $env:GITHUB_WORKSPACE "windows\app\resources\windows\vlc"
           New-Item -ItemType Directory -Force -Path $dst | Out-Null
-          Copy-Item "$($src.FullName)\libvlc.dll" $dst -Force
-          Copy-Item "$($src.FullName)\libvlccore.dll" $dst -Force
-          Copy-Item "$($src.FullName)\plugins" $dst -Recurse -Force
+          Copy-Item (Join-Path $src.FullName "libvlc.dll") $dst -Force
+          Copy-Item (Join-Path $src.FullName "libvlccore.dll") $dst -Force
+          Copy-Item (Join-Path $src.FullName "plugins") $dst -Recurse -Force
           # Drop UI-only plugin groups the embedded engine never loads.
           foreach ($g in @("gui","lua","visualization","video_splitter","services_discovery")) {
-            Remove-Item "$dst\plugins\$g" -Recurse -Force -ErrorAction SilentlyContinue
+            $p = Join-Path $dst "plugins\$g"
+            if (Test-Path $p) { Remove-Item $p -Recurse -Force }
           }
-          if (-not (Test-Path "$dst\libvlc.dll")) { throw "libvlc.dll missing" }
-          Write-Host "Bundled libVLC:"; Get-ChildItem $dst | Format-Table Name, Length
+          if (-not (Test-Path (Join-Path $dst "libvlc.dll"))) { throw "libvlc.dll missing" }
+          Write-Host "Bundled libVLC into $dst"
+          Get-ChildItem $dst | ForEach-Object { Write-Host $_.Name }
 
       - name: Copy Gradle Wrapper from Android
         run: |
