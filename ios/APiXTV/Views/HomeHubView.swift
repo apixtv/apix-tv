@@ -65,10 +65,12 @@ struct HomeHubView: View {
             ZStack {
                 Color.black
                 Image("HomeBg").resizable().scaledToFill()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                 LinearGradient(colors: [Color.black.opacity(0.6), Color.black.opacity(0.33), Color.black.opacity(0.93)],
                                startPoint: .top, endPoint: .bottom)
             }
             .ignoresSafeArea()
+            .allowsHitTesting(false)
         )
         .environment(\.layoutDirection, .rightToLeft)
         .onReceive(clock) { now = $0 }
@@ -141,9 +143,11 @@ struct HubPosterTile: View {
     var body: some View {
         Button(action: tile.action) {
             ZStack(alignment: .bottom) {
+                Color.clear
                 GeometryReader { g in
                     Image(tile.image).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).clipped()
                 }
+                .allowsHitTesting(false)
                 LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: Color.black.opacity(0.95), location: 1)],
                                startPoint: .top, endPoint: .bottom)
                 VStack(spacing: 0) {
@@ -157,6 +161,7 @@ struct HubPosterTile: View {
             }
             .background(HomeHubView.tileFill)
             .clipShape(RoundedRectangle(cornerRadius: 24))
+            .contentShape(RoundedRectangle(cornerRadius: 24))
             .overlay(RoundedRectangle(cornerRadius: 24).stroke(HomeHubView.goldDark, lineWidth: 1))
             .shadow(color: HomeHubView.gold.opacity(0.25), radius: 6)
         }
@@ -186,7 +191,7 @@ struct HubWideTile: View {
                     .padding(.horizontal, 16)
                     .frame(width: textWidth, alignment: .leading)
                     ZStack {
-                        Image(tile.image).resizable().scaledToFill()
+                        Image(tile.image).resizable().scaledToFill().allowsHitTesting(false)
                             .frame(width: outer.size.width - textWidth, height: outer.size.height).clipped()
                         LinearGradient(colors: [.clear, HomeHubView.tileFill], startPoint: .leading, endPoint: .trailing)
                     }
@@ -196,6 +201,7 @@ struct HubWideTile: View {
             }
             .background(HomeHubView.tileFill)
             .clipShape(RoundedRectangle(cornerRadius: 20))
+            .contentShape(RoundedRectangle(cornerRadius: 20))
             .overlay(RoundedRectangle(cornerRadius: 20).stroke(HomeHubView.goldDark, lineWidth: 1))
             .shadow(color: HomeHubView.gold.opacity(0.25), radius: 6)
         }

@@ -42,6 +42,9 @@ struct PlayerQuality: Identifiable, Equatable {
     let requiredMbps: Double
     var width: Int = 0
     var height: Int = 0
+    /// Direct stream for this quality when a provider returns one URL per quality
+    /// (Vidy, CinemaOS…). nil for HLS variants chosen through bitrate caps.
+    var url: String? = nil
 
     var detailText: String {
         var p = [label]
@@ -209,6 +212,8 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
     private var attemptedURLs = Set<String>()
     private var currentURL = ""
     private var currentHeaders: [String: String] = [:]
+    /// Per-quality URLs of the current server (Android: qualities live under the server).
+    private var serverQualityVariants: [PlayerQuality] = []
     private var audibleGroup: AVMediaSelectionGroup?
     private var legibleGroup: AVMediaSelectionGroup?
     private var pipController: AVPictureInPictureController?
@@ -276,6 +281,7 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
 
         var finalServers = servers.filter { !$0.url.isEmpty }
         finalServers.sort { $0.healthScore == $1.healthScore ? false : $0.healthScore > $1.healthScore }
+        finalServers = Self.groupQualityServers(finalServers)
         if finalServers.isEmpty, !url.isEmpty {
             finalServers = [PlayerServer(name: "السيرفر الأساسي", url: url, headers: headers, clearKey: clearKey, qualities: qualities, subtitles: subtitles, audioSources: audioSources, healthScore: 100)]
             if let backupUrl, !backupUrl.isEmpty {
@@ -287,6 +293,50 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
         self.subtitleTracks = subtitles.filter(\.isAllowed)
         self.audioSources = audioSources
         if !finalServers.isEmpty { loadServer(index: 0) } else { errorMessage = "لا يوجد رابط صالح للتشغيل"; isBuffering = false }
+    }
+
+    /// "Vidy · 1080p", "Vidy · 720p"… become one server "Vidy" whose qualities carry the
+    /// URLs, so the servers list shows server names only and the quality tab shows qualities.
+    nonisolated static func groupQualityServers(_ input: [PlayerServer]) -> [PlayerServer] {
+        func split(_ name: String) -> (String, String)? {
+            guard let r = name.range(of: " · ", options: .backwards) else { return nil }
+            let base = String(name[..<r.lowerBound]).trimmingCharacters(in: .whitespaces)
+            let q = String(name[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+            let isQuality = q.range(of: "^(\\d{3,4}p|[248]K|auto|hd|fhd|uhd|sd)$", options: [.regularExpression, .caseInsensitive]) != nil
+            return base.isEmpty || !isQuality ? nil : (base, q)
+        }
+        func height(_ label: String) -> Int {
+            let l = label.lowercased()
+            if l.contains("4k") || l.contains("uhd") { return 2160 }
+            if l.contains("2k") { return 1440 }
+            if l == "fhd" { return 1080 }
+            if l == "hd" { return 720 }
+            if l == "sd" { return 480 }
+            return Int(l.filter(\.isNumber)) ?? 0
+        }
+        var order: [String] = []
+        var groups: [String: [(PlayerServer, String)]] = [:]
+        var output: [Any] = []
+        for server in input {
+            guard let (base, q) = split(server.name) else { output.append(server); continue }
+            if groups[base] == nil { order.append(base); output.append(base) }
+            groups[base, default: []].append((server, q))
+        }
+        return output.compactMap { entry -> PlayerServer? in
+            if let server = entry as? PlayerServer { return server }
+            guard let base = entry as? String, let members = groups[base] else { return nil }
+            let sorted = members.sorted { height($0.1) > height($1.1) }
+            guard let best = sorted.first?.0 else { return nil }
+            var seenSubs = Set<String>()
+            let subs = members.flatMap { $0.0.subtitles }.filter { seenSubs.insert($0.url).inserted }
+            let qualities = sorted.map { m in
+                PlayerQuality(label: m.1, bitrate: 0, fps: nil, requiredMbps: 0, width: 0, height: height(m.1), url: m.0.url)
+            }
+            return PlayerServer(name: base, url: best.url, headers: best.headers, clearKey: best.clearKey,
+                                qualities: qualities, subtitles: subs,
+                                audioSources: best.audioSources,
+                                healthScore: members.map { $0.0.healthScore }.max() ?? best.healthScore)
+        }
     }
 
     private func applyServerMetadata(_ s: PlayerServer) {
@@ -302,6 +352,8 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
         currentFallbackIndex = -1
         let s = servers[index]
         applyServerMetadata(s)
+        let variants = s.qualities.filter { $0.url != nil }
+        serverQualityVariants = variants.count > 1 ? variants : []
         let resume = duration > 0 ? currentTime : 0
         load(url: s.url, headers: s.headers, startAt: resume)
         if activeSubtitleKey == nil, !subtitleTracks.isEmpty { setExternalSubtitle(index: preferredSubtitleIndex()) }
@@ -311,6 +363,7 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
         guard fallbackServers.indices.contains(index) else { return }
         if !automatic { cancelRecovery(); attemptedURLs = [] }
         currentFallbackIndex = index
+        serverQualityVariants = []
         let f = fallbackServers[index]
         let resume = duration > 0 ? currentTime : 0
         load(url: f.url, headers: f.headers, startAt: resume)
@@ -329,7 +382,7 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
         currentTime = 0
         duration = 0
         bufferedTime = 0
-        qualities = [kAutoQuality]
+        qualities = serverQualityVariants.isEmpty ? [kAutoQuality] : [kAutoQuality] + serverQualityVariants
         currentQualityIndex = 0
         embeddedAudio = []
         embeddedSubtitles = []
@@ -460,6 +513,7 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
 
     private func loadQualities(url: String, headers: [String: String]) {
         qualityTask?.cancel()
+        guard serverQualityVariants.isEmpty else { return }
         let lower = url.lowercased()
         guard lower.contains(".m3u8") || lower.contains(".txt") || lower.contains("m3u") || lower.contains("playlist") else { return }
         qualityTask = Task { [weak self] in
@@ -500,7 +554,18 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
     }
 
     func setQuality(index: Int) {
-        guard qualities.indices.contains(index), let item = player.currentItem else { return }
+        guard qualities.indices.contains(index) else { return }
+        if !serverQualityVariants.isEmpty, currentFallbackIndex < 0, servers.indices.contains(currentServerIndex) {
+            // Provider gave one URL per quality: switch stream and keep the position.
+            let server = servers[currentServerIndex]
+            let target = qualities[index].url ?? server.url
+            guard target != currentURL else { currentQualityIndex = index; return }
+            let resume = duration > 0 ? currentTime : 0
+            load(url: target, headers: server.headers, startAt: resume)
+            currentQualityIndex = index
+            return
+        }
+        guard let item = player.currentItem else { return }
         currentQualityIndex = index
         let q = qualities[index]
         if q.bitrate <= 0 && q.height <= 0 {
@@ -1032,10 +1097,11 @@ struct NativePlayerView: View {
                                 PlayerImageButton(systemName: "music.note", size: 32) { showAudioDialog = true }
                             }
                             if viewModel.servers.count > 1 {
-                                PlayerIconButton(type: .server, size: 32) { showServerDialog = true }
+                                // Android uses a network-tower icon for the servers button.
+                                PlayerImageButton(systemName: "antenna.radiowaves.left.and.right", size: 32) { showServerDialog = true }
                             }
                             if !viewModel.fallbackServers.isEmpty {
-                                PlayerImageButton(systemName: "antenna.radiowaves.left.and.right", size: 32) { showFallbackDialog = true }
+                                PlayerImageButton(systemName: "arrow.triangle.branch", size: 30) { showFallbackDialog = true }
                             }
                             if switchableChannels.count > 1 {
                                 PlayerImageButton(systemName: "tv", size: 32) { withAnimation(.easeOut(duration: 0.25)) { showChannelsDrawer = true } }
@@ -1095,7 +1161,7 @@ struct NativePlayerView: View {
             if showServerDialog {
                 APiXDialog(title: "اختر السيرفر", isPresented: $showServerDialog) {
                     ForEach(Array(viewModel.servers.enumerated()), id: \.offset) { index, s in
-                        APiXDialogRow(title: s.name, subtitle: s.qualities.first.map { $0.label }, isSelected: viewModel.currentFallbackIndex < 0 && index == viewModel.currentServerIndex, icon: "dot.radiowaves.left.and.right") {
+                        APiXDialogRow(title: s.name, isSelected: viewModel.currentFallbackIndex < 0 && index == viewModel.currentServerIndex, icon: "antenna.radiowaves.left.and.right") {
                             viewModel.loadServer(index: index)
                             showServerDialog = false
                         }
@@ -1109,7 +1175,7 @@ struct NativePlayerView: View {
                         showFallbackDialog = false
                     }
                     ForEach(Array(viewModel.fallbackServers.enumerated()), id: \.offset) { index, f in
-                        APiXDialogRow(title: f.name, isSelected: index == viewModel.currentFallbackIndex, icon: "antenna.radiowaves.left.and.right") {
+                        APiXDialogRow(title: f.name, isSelected: index == viewModel.currentFallbackIndex, icon: "arrow.triangle.branch") {
                             viewModel.playFallback(index: index)
                             showFallbackDialog = false
                         }

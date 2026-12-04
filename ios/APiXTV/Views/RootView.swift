@@ -499,28 +499,33 @@ struct ChannelCardView: View {
     let channel: Channel
     let onTap: () -> Void
 
+    // Android ChannelCard.kt: 16:9, 12pt corners, #333333 1pt border, #1A1A1A fill,
+    // cropped logo, bottom gradient with 13pt bold name.
     var body: some View {
         Button(action: onTap) {
-            ZStack(alignment: .bottomLeading) {
-                AsyncImage(url: URL(string: channel.imageUrl ?? "")) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Rectangle().fill(AppTheme.card)
-                }
-                .frame(height: 108)
+            Color(red: 0.10, green: 0.10, blue: 0.10)
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 .frame(maxWidth: .infinity)
-                .clipped()
-
-                LinearGradient(colors: [.clear, .black.opacity(0.9)], startPoint: .center, endPoint: .bottom)
-                Text(channel.name)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .padding(10)
-            }
-            .background(AppTheme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppTheme.gold.opacity(0.25), lineWidth: 1))
+                .overlay(
+                    AsyncImage(url: URL(string: channel.imageUrl ?? "")) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: { Color.clear }
+                    .allowsHitTesting(false)
+                )
+                .overlay(alignment: .bottom) {
+                    Text(channel.name)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(red: 0.2, green: 0.2, blue: 0.2), lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
     }

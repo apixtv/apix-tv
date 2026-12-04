@@ -145,9 +145,14 @@ private struct DialogCloseButton: View {
     var body: some View {
         VStack(spacing: 0) {
             Rectangle().fill(PlayerPalette.divider).frame(height: 1)
+            // Whole row is tappable (with .plain only the glyphs were hit-testable).
             Button(action: action) {
-                Text(title).foregroundColor(PlayerPalette.gold).font(.system(size: 14, weight: .bold)).frame(maxWidth: .infinity).padding(12)
-            }.buttonStyle(.plain)
+                Text(title).foregroundColor(PlayerPalette.gold).font(.system(size: 14, weight: .bold))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .contentShape(Rectangle())
         }
     }
 }
