@@ -114,10 +114,16 @@ class AppViewModel(private val scope: CoroutineScope) {
 
     fun sideMenuById(id: String?): SideMenu? = sideMenus.firstOrNull { it.id == id }
 
-    fun openChannel(c: Channel) {
-        val s = c.effectiveStream ?: return
-        val url = s.url ?: return
-        activeStream.value = StreamConfig(
+    fun openChannel(c: Channel, packageChannels: List<Channel> = emptyList()) {
+        activeStream.value = streamFor(c, packageChannels)
+    }
+
+    /** Builds the player config for a channel exactly like Android's PlayerConfig mapping. */
+    fun streamFor(c: Channel, packageChannels: List<Channel> = emptyList()): StreamConfig? {
+        val s = c.effectiveStream ?: return null
+        val url = s.url ?: return null
+        val subs = listOfNotNull(s.subtitleUrl?.let { com.apix.pc.data.SubtitleTrack(url = it, label = "ترجمة", source = "embedded") })
+        return StreamConfig(
             url = url,
             title = c.name,
             playerType = c.effectivePlayer,
@@ -127,7 +133,20 @@ class AppViewModel(private val scope: CoroutineScope) {
             drmLicenseUrl = s.drmLicenseUrl,
             userAgent = s.userAgent,
             referer = s.referer,
-            customHeaders = s.customHeaders
+            customHeaders = s.customHeaders,
+            cookie = s.cookie,
+            origin = s.origin,
+            servers = s.servers,
+            fallbackServers = s.fallbackServers,
+            backupUrl = s.backupUrl,
+            audioSources = s.audioSources,
+            subtitles = subs,
+            logoOverlay = s.logoOverlay,
+            forcedAspectRatio = c.forcedAspectRatio,
+            lockAspectRatio = c.lockAspectRatio,
+            packageChannels = packageChannels.filter { !it.hidden && it.actionType != "open_submenu" && it.actionType != "external_link" },
+            currentChannelId = c.id,
+            isLive = true,
         )
     }
 

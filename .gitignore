@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# libVLC runtime downloaded by the Windows CI build
+windows/app/resources/windows/vlc/

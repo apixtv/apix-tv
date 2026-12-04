@@ -9,12 +9,12 @@ import androidx.compose.ui.graphics.Color
 import com.apix.pc.data.StreamConfig
 
 /**
- * Picks between JCEF Shaka (DRM-capable) and VLCJ (plain HLS/MP4) and overlays
- * the shared Compose controls (back / play-pause / seek / resize / …) — same
- * visual language as the Android ExoPlayer player.
+ * Every non-DRM stream (HLS incl. `.txt` playlists, MP4, TS, RTMP…) plays on the bundled
+ * libVLC engine with the Android player UI ([VlcPlayerScreen]). Only DRM / DASH / web-player
+ * channels stay on JCEF Shaka, which VLC cannot decrypt.
  */
 @Composable
-fun PlayerHost(stream: StreamConfig, onClose: () -> Unit) {
+fun PlayerHost(stream: StreamConfig, onClose: () -> Unit, onSwitchChannel: ((com.apix.pc.data.Channel) -> Unit)? = null) {
     val useJcef = remember(stream) {
         stream.playerType.equals("webview", true) ||
         stream.playerType.equals("shaka_web", true) ||
@@ -72,16 +72,8 @@ fun PlayerHost(stream: StreamConfig, onClose: () -> Unit) {
                 )
             }
         } else {
-            val bridge = remember { VlcjBridge() }
-            VlcjPlayer(stream, bridge)
-            PlayerOverlayControls(
-                title = stream.title, state = bridge.state,
-                onBack = onClose,
-                onPlayPause = { bridge.playPause() },
-                onSeekBy = { bridge.seekBy(it) },
-                onSeekTo = { bridge.seekTo(it) },
-                onResize = { /* VLCJ aspect-ratio toggle TBD */ },
-            )
+            // libVLC engine (bundled with the app) + Android-identical player UI.
+            key(stream) { VlcPlayerScreen(config = stream, onBack = onClose, onSwitchChannel = onSwitchChannel) }
         }
     }
 }

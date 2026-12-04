@@ -1,5 +1,6 @@
 package com.apix.pc.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -19,30 +20,143 @@ data class StreamSpec(
     val drmScheme: String?,
     val drmKeyId: String?,
     val drmKey: String?,
-    val drmLicenseUrl: String?
+    val drmLicenseUrl: String?,
+    val servers: List<ServerOption> = emptyList(),
+    val fallbackServers: List<FallbackServer> = emptyList(),
+    val backupUrl: String? = null,
+    val audioSources: List<AudioSourceOption> = emptyList(),
+    val subtitleUrl: String? = null,
+    val logoOverlay: LogoOverlay? = null,
 ) {
     companion object {
+        /**
+         * Accepts both shapes the admin panel has shipped for desktop streams:
+         * the Android-style config (`customHeaders` as `[{key,value}]`, flat `drm*` fields,
+         * `servers`, `fallbackServers`, `audioSources`, `subtitleUrl`, `logoOverlay`) and the
+         * older web shape (`customHeaders` object, nested `drm`).
+         */
         fun fromJson(o: JSONObject?): StreamSpec? {
             if (o == null || o.length() == 0) return null
             val h = o.optJSONObject("headers")
-            val ch = o.optJSONObject("customHeaders")
             val drm = o.optJSONObject("drm")
-            val custom = ch?.let { buildMap { it.keys().forEach { k -> put(k, it.optString(k)) } } }
+            fun hdr(vararg keys: String): String? = keys.firstNotNullOfOrNull { k ->
+                h?.optString(k)?.takeIf { it.isNotBlank() } ?: o.optString(k).takeIf { it.isNotBlank() }
+            }
+            fun str(key: String): String? = o.optString(key).takeIf { it.isNotBlank() && it != "null" }
             return StreamSpec(
-                url = o.optString("url").takeIf { it.isNotBlank() },
-                userAgent = h?.optString("userAgent")?.takeIf { it.isNotBlank() },
-                referer = h?.optString("referer")?.takeIf { it.isNotBlank() },
-                cookie = h?.optString("cookie")?.takeIf { it.isNotBlank() },
-                origin = h?.optString("origin")?.takeIf { it.isNotBlank() },
-                customHeaders = custom,
-                drmScheme = drm?.optString("scheme")?.takeIf { it.isNotBlank() },
-                drmKeyId = drm?.optString("keyId")?.takeIf { it.isNotBlank() },
-                drmKey = drm?.optString("key")?.takeIf { it.isNotBlank() },
-                drmLicenseUrl = drm?.optString("licenseUrl")?.takeIf { it.isNotBlank() }
+                url = str("url"),
+                userAgent = hdr("userAgent", "User-Agent", "user-agent"),
+                referer = hdr("referer", "referrer", "Referer"),
+                cookie = hdr("cookie", "Cookie", "cookies"),
+                origin = hdr("origin", "Origin"),
+                customHeaders = parseHeaders(o.opt("customHeaders")),
+                drmScheme = drm?.optString("scheme")?.takeIf { it.isNotBlank() } ?: str("drmScheme"),
+                drmKeyId = drm?.optString("keyId")?.takeIf { it.isNotBlank() } ?: str("drmKeyId"),
+                drmKey = drm?.optString("key")?.takeIf { it.isNotBlank() } ?: str("drmKey"),
+                drmLicenseUrl = drm?.optString("licenseUrl")?.takeIf { it.isNotBlank() } ?: str("drmLicenseUrl"),
+                servers = o.optJSONArray("servers").objects().mapNotNull { s ->
+                    val u = s.optString("url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    ServerOption(s.optString("name").takeIf { it.isNotBlank() }, u)
+                },
+                fallbackServers = o.optJSONArray("fallbackServers").objects().mapNotNull { f ->
+                    val u = f.optString("url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    FallbackServer(
+                        id = f.optString("id").takeIf { it.isNotBlank() },
+                        name = f.optString("name").takeIf { it.isNotBlank() },
+                        url = u,
+                        playerType = f.optString("playerType").takeIf { it.isNotBlank() },
+                        userAgent = f.optString("userAgent").takeIf { it.isNotBlank() },
+                        referer = f.optString("referer").takeIf { it.isNotBlank() },
+                        origin = f.optString("origin").takeIf { it.isNotBlank() },
+                        cookie = f.optString("cookie").takeIf { it.isNotBlank() },
+                        customHeaders = parseHeaders(f.opt("customHeaders")),
+                        drmScheme = f.optString("drmScheme").takeIf { it.isNotBlank() },
+                        drmKeyId = f.optString("drmKeyId").takeIf { it.isNotBlank() },
+                        drmKey = f.optString("drmKey").takeIf { it.isNotBlank() },
+                        drmLicenseUrl = f.optString("drmLicenseUrl").takeIf { it.isNotBlank() },
+                    )
+                },
+                backupUrl = str("backupUrl"),
+                audioSources = o.optJSONArray("audioSources").objects().mapNotNull { a ->
+                    val u = a.optString("url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    AudioSourceOption(a.optString("name").takeIf { it.isNotBlank() }, u)
+                },
+                subtitleUrl = str("subtitleUrl"),
+                logoOverlay = o.optJSONObject("logoOverlay")?.let { l ->
+                    l.optString("url").takeIf { it.isNotBlank() }?.let { u ->
+                        LogoOverlay(
+                            url = u,
+                            position = l.optString("position").takeIf { it.isNotBlank() },
+                            offsetX = l.optInt("offsetX", 0),
+                            offsetY = l.optInt("offsetY", 0),
+                            width = l.optInt("width", 80),
+                            height = l.optInt("height", 40),
+                            opacity = l.optDouble("opacity", 1.0).toFloat(),
+                        )
+                    }
+                },
             )
+        }
+
+        fun parseHeaders(raw: Any?): Map<String, String>? {
+            val out = LinkedHashMap<String, String>()
+            when (raw) {
+                is JSONObject -> raw.keys().forEach { k -> raw.optString(k).takeIf { it.isNotBlank() }?.let { out[k] = it } }
+                is JSONArray -> raw.objects().forEach { h ->
+                    val k = h.optString("key").trim()
+                    val v = h.optString("value")
+                    if (k.isNotEmpty() && v.isNotBlank()) out[k] = v
+                }
+            }
+            return out.takeIf { it.isNotEmpty() }
         }
     }
 }
+
+internal fun JSONArray?.objects(): List<JSONObject> {
+    if (this == null) return emptyList()
+    return (0 until length()).mapNotNull { optJSONObject(it) }
+}
+
+data class ServerOption(val name: String?, val url: String)
+
+data class AudioSourceOption(val name: String?, val url: String)
+
+data class LogoOverlay(
+    val url: String,
+    val position: String?,
+    val offsetX: Int,
+    val offsetY: Int,
+    val width: Int,
+    val height: Int,
+    val opacity: Float,
+)
+
+/** Full-power alternate, same fields as the primary stream (mirrors Android FallbackServer). */
+data class FallbackServer(
+    val id: String?,
+    val name: String?,
+    val url: String,
+    val playerType: String?,
+    val userAgent: String?,
+    val referer: String?,
+    val origin: String?,
+    val cookie: String?,
+    val customHeaders: Map<String, String>?,
+    val drmScheme: String?,
+    val drmKeyId: String?,
+    val drmKey: String?,
+    val drmLicenseUrl: String?,
+)
+
+/** One subtitle file the player can show (mirrors Android SubtitleTrack). */
+data class SubtitleTrack(
+    val url: String,
+    val language: String = "ar",
+    val label: String = "",
+    val headers: Map<String, String> = emptyMap(),
+    val source: String = "",
+)
 
 data class Channel(
     val id: String,
@@ -131,5 +245,44 @@ data class StreamConfig(
     val drmLicenseUrl: String?,
     val userAgent: String?,
     val referer: String?,
-    val customHeaders: Map<String, String>?
-)
+    val customHeaders: Map<String, String>?,
+    val cookie: String? = null,
+    val origin: String? = null,
+    val servers: List<ServerOption> = emptyList(),
+    val fallbackServers: List<FallbackServer> = emptyList(),
+    val backupUrl: String? = null,
+    val audioSources: List<AudioSourceOption> = emptyList(),
+    val subtitles: List<SubtitleTrack> = emptyList(),
+    val logoOverlay: LogoOverlay? = null,
+    val forcedAspectRatio: String? = null,
+    val lockAspectRatio: Boolean = false,
+    /** Channels of the package currently open (in-player channels drawer). */
+    val packageChannels: List<Channel> = emptyList(),
+    val currentChannelId: String? = null,
+    val isLive: Boolean = true,
+) {
+    /** Every header the stream needs, in the same priority Android uses. */
+    fun allHeaders(): Map<String, String> = buildMap {
+        userAgent?.takeIf { it.isNotBlank() }?.let { put("User-Agent", it) }
+        referer?.takeIf { it.isNotBlank() }?.let { put("Referer", it) }
+        origin?.takeIf { it.isNotBlank() }?.let { put("Origin", it) }
+        cookie?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
+        customHeaders?.forEach { (k, v) -> if (k.isNotBlank() && v.isNotBlank()) put(k, v) }
+    }
+
+    /** Same merge rules as Android `mergeFallbackConfig`: the fallback's own fields win. */
+    fun withFallback(fb: FallbackServer): StreamConfig = copy(
+        url = fb.url,
+        userAgent = fb.userAgent ?: userAgent,
+        referer = fb.referer ?: referer,
+        origin = fb.origin ?: origin,
+        cookie = fb.cookie ?: cookie,
+        customHeaders = fb.customHeaders ?: customHeaders,
+        drmScheme = fb.drmScheme,
+        drmKeyId = fb.drmKeyId,
+        drmKey = fb.drmKey,
+        drmLicenseUrl = fb.drmLicenseUrl,
+    )
+
+    val needsDrm: Boolean get() = !drmKey.isNullOrBlank() || !drmLicenseUrl.isNullOrBlank() || !drmKeyId.isNullOrBlank()
+}

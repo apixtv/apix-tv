@@ -100,7 +100,9 @@ fun AppRoot(initialDeepLink: DeepLinkArgs.Parsed? = null) {
                     }
                 }
                 else -> {
-                    vm.openChannel(ch)
+                    val pkg = (screen as? Screen.SubChannels)?.channels
+                        ?: vm.channelsFor(ch.categoryId)
+                    vm.openChannel(ch, pkg)
                     vm.activeStream.value?.let { navigate(Screen.Player(it)) }
                 }
             }
@@ -133,7 +135,13 @@ fun AppRoot(initialDeepLink: DeepLinkArgs.Parsed? = null) {
                 onChannelClick = openChannel,
                 onBack = { back() }
             )
-            is Screen.Player      -> PlayerHost(stream = s.stream, onClose = { back() })
+            is Screen.Player      -> PlayerHost(
+                stream = s.stream,
+                onClose = { back() },
+                onSwitchChannel = { ch ->
+                    vm.streamFor(ch, s.stream.packageChannels)?.let { next -> screen = Screen.Player(next) }
+                },
+            )
             is Screen.PinLock     -> PinLockScreen(
                 title = s.title,
                 expectedPin = s.pin,

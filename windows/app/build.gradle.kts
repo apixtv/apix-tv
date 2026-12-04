@@ -90,7 +90,12 @@ compose.desktop {
                 perUserInstall = true
             }
 
-            modules("java.sql", "jdk.unsupported", "java.naming")
+            modules("java.sql", "jdk.unsupported", "java.naming", "jdk.httpserver")
+
+            // libVLC (libvlc.dll, libvlccore.dll, plugins/) is downloaded by CI into
+            // resources/windows/vlc and shipped inside the installer, so playback never
+            // depends on a VLC install on the user's PC.
+            appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
         }
 
         // استدعاء بصمة التطبيق الممررة من GitHub Secrets

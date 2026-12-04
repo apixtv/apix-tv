@@ -30,9 +30,14 @@ fun main(args: Array<String>) {
             state = windowState,
             title = "APiX TV"
         ) {
-            ApixTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    AppRoot(initialDeepLink = deepLink)
+            CompositionLocalProvider(
+                com.apix.pc.ui.LocalAppWindow provides window,
+                com.apix.pc.ui.LocalAppWindowState provides windowState,
+            ) {
+                ApixTheme {
+                    Surface(modifier = Modifier.fillMaxSize()) {
+                        AppRoot(initialDeepLink = deepLink)
+                    }
                 }
             }
         }
