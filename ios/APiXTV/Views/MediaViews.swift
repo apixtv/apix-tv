@@ -206,7 +206,7 @@ private struct MediaPosterCard: View {
             }
             .frame(maxWidth: compact ? nil : .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
     }
 }
 
@@ -360,7 +360,7 @@ struct MediaDetailView: View {
                                         .padding(.horizontal, 16)
                                         .padding(.vertical, 5)
                                     }
-                                    .buttonStyle(.plain)
+                                    .apixPlainButton()
                                     .disabled(episode.isLocked)
                                 }
                             } else if let error = model.error {
@@ -376,7 +376,7 @@ struct MediaDetailView: View {
                     ProgressView().tint(AppTheme.gold)
                 }
             }
-            .navigationBarTitleDisplayMode(.inline)
+            .apixInlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("إغلاق") { dismiss() }.foregroundStyle(AppTheme.gold)

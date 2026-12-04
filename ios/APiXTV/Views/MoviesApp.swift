@@ -77,6 +77,15 @@ struct MoviesAppView: View {
             } ?? false
             ZStack {
                 ApixColors.black.ignoresSafeArea()
+                #if targetEnvironment(macCatalyst)
+                // Mac keyboard: Esc = back, ⌘F = search, ⌘1 = home.
+                Group {
+                    Button("") { pop() }.keyboardShortcut(.cancelAction)
+                    Button("") { push(.search) }.keyboardShortcut("f", modifiers: .command)
+                    Button("") { stack.removeAll(); tab = .home }.keyboardShortcut("1", modifiers: .command)
+                }
+                .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+                #endif
                 if wide {
                     HStack(spacing: 0) {
                         if !dedicated { sideNav }
@@ -91,6 +100,10 @@ struct MoviesAppView: View {
             }
         }
         .environment(\.layoutDirection, .rightToLeft)
+        #if os(tvOS)
+        // Siri Remote Menu/Back button walks back through the screens, like the Android TV back key.
+        .onExitCommand { pop() }
+        #endif
         .environmentObject(store)
         .preferredColorScheme(.dark)
         .task { await store.load() }
@@ -160,7 +173,7 @@ struct MoviesAppView: View {
                     .frame(maxWidth: .infinity, minHeight: 64)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .apixPlainButton()
             }
         }
         .padding(.bottom, 4)
@@ -191,7 +204,7 @@ struct MoviesAppView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .apixPlainButton()
             }
             Spacer()
             Button(action: onExit) {
@@ -205,7 +218,7 @@ struct MoviesAppView: View {
                 .frame(height: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .apixPlainButton()
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 28)
@@ -256,7 +269,7 @@ struct ApixTopBar: View {
                         .background(ApixColors.surface2)
                         .clipShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .apixPlainButton()
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 22, weight: .black)).foregroundStyle(.white).lineLimit(1)
@@ -291,7 +304,7 @@ struct ApixActionButton: View {
             .clipShape(Capsule())
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
     }
 }
 
@@ -369,7 +382,7 @@ struct ApixSectionHeader: View {
                         .padding(.vertical, 8)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .apixPlainButton()
             }
         }
     }
@@ -411,7 +424,7 @@ struct ApixPosterCard: View {
             .frame(width: width, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
     }
 
     private func subtitle(_ item: MediaItem) -> String {
@@ -438,7 +451,7 @@ struct ApixStudioCard: View {
             .overlay(RoundedRectangle(cornerRadius: 24).stroke(studio.accent.opacity(0.45), lineWidth: 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
     }
 }
 
@@ -460,7 +473,7 @@ struct ApixCollectionCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 24))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
     }
 }
 
@@ -479,7 +492,7 @@ struct ApixCategoryPill: View {
                 .clipShape(Capsule())
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
     }
 }
 
@@ -513,7 +526,7 @@ struct ApixLoadMoreButton: View {
             .background(ApixColors.gold)
             .clipShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
         .disabled(loading)
         .frame(maxWidth: .infinity)
     }
@@ -646,7 +659,7 @@ struct MoviesDashboardScreen: View {
                         .background(ApixColors.surface2)
                         .clipShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .apixPlainButton()
             }
             HStack(spacing: 8) {
                 Image(systemName: "calendar").foregroundStyle(ApixColors.gold)
@@ -665,7 +678,7 @@ struct MoviesDashboardScreen: View {
                     .background(ApixColors.gold)
                     .clipShape(Circle())
             }
-            .buttonStyle(.plain)
+            .apixPlainButton()
         }
         .padding(.horizontal, 18)
         .padding(.top, 12)
@@ -1005,7 +1018,7 @@ struct MoviesDetailScreen: View {
                                 .background(Color.white.opacity(0.14))
                                 .clipShape(Circle())
                         }
-                        .buttonStyle(.plain)
+                        .apixPlainButton()
                     }
                 }
                 Spacer(minLength: 0)
@@ -1050,7 +1063,7 @@ struct MoviesDetailScreen: View {
                     .background(ApixColors.surface2)
                     .clipShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .apixPlainButton()
             }
             .padding(.horizontal, 18)
             if seasons.count > 1 {
@@ -1107,7 +1120,7 @@ struct MoviesDetailScreen: View {
             .contentShape(Rectangle())
             .opacity(episode.isLocked ? 0.6 : 1)
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
     }
 
     private func playFirst() {
@@ -1155,7 +1168,7 @@ struct MoviesSearchScreen: View {
                             .background(ApixColors.surface2)
                             .clipShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .apixPlainButton()
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(ApixColors.gold)
                         TextField("", text: $query, prompt: Text("ابحث عن فيلم، مسلسل أو أنمي").foregroundColor(ApixColors.gray))
@@ -1280,7 +1293,7 @@ struct MoviesSettingsScreen: View {
             .clipShape(RoundedRectangle(cornerRadius: 22))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
         .padding(.horizontal, 18)
     }
 }

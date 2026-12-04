@@ -19,6 +19,7 @@ enum PlayerPalette {
 struct ScaleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.scaleEffect(configuration.isPressed ? 1.18 : 1.0).animation(.easeOut(duration: 0.18), value: configuration.isPressed)
+            .apixFocusEffect(cornerRadius: 40)
     }
 }
 
@@ -79,6 +80,19 @@ struct CinematicProgressBar: View {
             }
             .frame(height: geo.size.height)
             .contentShape(Rectangle())
+            #if os(tvOS)
+            // Siri Remote: focus the bar, then left/right seeks 10 seconds.
+            .focusable()
+            .onMoveCommand { direction in
+                guard duration > 0 else { return }
+                let step = 10 / duration
+                switch direction {
+                case .left: onSeek(max(0, progress - step))
+                case .right: onSeek(min(1, progress + step))
+                default: break
+                }
+            }
+            #else
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { g in if duration > 0 { dragValue = min(1, max(0, g.location.x / width)) } }
@@ -87,6 +101,7 @@ struct CinematicProgressBar: View {
                         dragValue = nil
                     }
             )
+            #endif
         }
         .frame(height: 28)
     }
@@ -151,7 +166,7 @@ private struct DialogCloseButton: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .apixPlainButton()
             .contentShape(Rectangle())
         }
     }
@@ -176,7 +191,7 @@ private struct DialogTabs: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.apixPlainButton()
                 }
             }
             .padding(.top, 8)
@@ -241,7 +256,7 @@ struct APiXDialogRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
     }
 }
 
@@ -325,12 +340,24 @@ struct PlayerSpeedDialog: View {
             VStack(spacing: 0) {
                 Text(String(format: "%.2fx", speed)).font(.system(size: 26, weight: .bold)).foregroundColor(.white).frame(maxWidth: .infinity)
                 Spacer().frame(height: 20)
+                #if os(tvOS)
+                // tvOS has no Slider: step the speed with the remote.
+                HStack(spacing: 24) {
+                    Button { speed = max(0.25, speed - 0.25); onChange(speed) } label: {
+                        Image(systemName: "minus").font(.system(size: 22, weight: .bold)).foregroundColor(.white).frame(width: 70, height: 50)
+                    }.apixPlainButton()
+                    Button { speed = min(3.0, speed + 0.25); onChange(speed) } label: {
+                        Image(systemName: "plus").font(.system(size: 22, weight: .bold)).foregroundColor(.white).frame(width: 70, height: 50)
+                    }.apixPlainButton()
+                }
+                #else
                 Slider(value: Binding(get: { Double(speed) }, set: { v in
                     let snapped = Float((v / 0.05).rounded() * 0.05)
                     speed = min(3.0, max(0.25, snapped))
                     onChange(speed)
                 }), in: 0.25...3.0, step: 0.05)
                 .tint(PlayerPalette.gold)
+                #endif
                 Spacer().frame(height: 8)
                 HStack {
                     Text("0.25x").font(.system(size: 11)).foregroundColor(PlayerPalette.muted)
@@ -341,7 +368,7 @@ struct PlayerSpeedDialog: View {
                 Button { speed = 1.0; onChange(1.0) } label: {
                     Text("إعادة الضبط الطبيعي (1x)").font(.system(size: 13)).foregroundColor(Color(white: 0.667))
                         .frame(maxWidth: .infinity).padding(.vertical, 10).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.apixPlainButton()
             }
             .padding(20)
             DialogCloseButton { isPresented = false }
@@ -430,7 +457,7 @@ struct PlayerSubtitleDialog: View {
                     .padding(.horizontal, 16).padding(.vertical, 14)
                     .background(PlayerPalette.header)
                     .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.apixPlainButton()
                 Rectangle().fill(PlayerPalette.divider).frame(height: 1)
             } else {
                 DialogTabs(tabs: ["الترجمات", "تخصيص"], selected: $tab, onTap: { index in
@@ -467,7 +494,7 @@ struct PlayerSubtitleDialog: View {
                                 .background(group.entries.contains(where: { $0.key == activeKey }) ? PlayerPalette.rowSelected : Color.clear)
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                                 .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
+                            }.apixPlainButton()
                         }
                     }
                 }
@@ -526,7 +553,7 @@ struct PlayerSubtitleDialog: View {
             .background(selected ? PlayerPalette.rowSelected : Color.white.opacity(0.04))
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.apixPlainButton()
     }
 }
 
@@ -572,7 +599,7 @@ struct PlayerChannelsDrawer: View {
                                         .clipShape(RoundedRectangle(cornerRadius: 8))
                                         .contentShape(Rectangle())
                                     }
-                                    .buttonStyle(.plain)
+                                    .apixPlainButton()
                                     .id(ch.id)
                                 }
                             }.padding(8)

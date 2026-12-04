@@ -5,6 +5,7 @@ settings:
   base:
     SWIFT_VERSION: 5.0
     IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+    TVOS_DEPLOYMENT_TARGET: '16.0'
     TARGETED_DEVICE_FAMILY: '1,2'
     PRODUCT_BUNDLE_IDENTIFIER: com.apix.app.ios
     PRODUCT_NAME: APiXTV
@@ -16,6 +17,8 @@ settings:
     INFOPLIST_KEY_UISupportedInterfaceOrientations: 'UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight'
     INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: 'UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight'
 packages: {}
+# ONE project, ONE shared source folder (APiXTV/). Two targets only because Apple requires a
+# separate target for tvOS; the iOS target also builds the Mac (Mac Catalyst) app.
 targets:
   APiXTV:
     type: application
@@ -23,12 +26,33 @@ targets:
     deploymentTarget: '16.0'
     sources:
       - path: APiXTV
+    scheme: {}
     settings:
       base:
         INFOPLIST_FILE: APiXTV/Info.plist
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
         CODE_SIGN_IDENTITY: ''
-        SUPPORTS_MACCATALYST: NO
+        # Mac Catalyst: same target, same code, the iPad landscape UI in a Mac window.
+        SUPPORTS_MACCATALYST: YES
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  APiXTV-tvOS:
+    type: application
+    platform: tvOS
+    deploymentTarget: '16.0'
+    sources:
+      - path: APiXTV
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_NAME: APiXTV
+        PRODUCT_BUNDLE_IDENTIFIER: com.apix.app.tvos
+        TARGETED_DEVICE_FAMILY: '3'
+        INFOPLIST_FILE: APiXTV/Info.plist
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ''
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: ''

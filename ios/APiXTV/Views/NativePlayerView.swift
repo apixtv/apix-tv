@@ -959,6 +959,11 @@ struct NativePlayerView: View {
                 .contentShape(Rectangle())
                 .ignoresSafeArea()
                 .onTapGesture { toggleControls() }
+                #if os(tvOS)
+                // With the controls hidden this layer holds focus, so the remote can wake them.
+                .focusable(!showControls)
+                .onMoveCommand { _ in toggleControls() }
+                #endif
                 .zIndex(0.5)
 
             subtitleLayer.zIndex(1)
@@ -982,8 +987,12 @@ struct NativePlayerView: View {
             }
             dialogsLayer.zIndex(3)
         }
-        .statusBarHidden(true)
+        .apixStatusBarHidden()
         .persistentSystemOverlays(.hidden)
+        #if os(tvOS)
+        // Siri Remote: Play/Pause toggles playback; any direction shows the controls.
+        .onPlayPauseCommand { viewModel.togglePlay(); if !showControls { toggleControls() } else { resetTimer() } }
+        #endif
         .onAppear { forceLandscape(); resetTimer() }
         .onDisappear { forcePortrait(); viewModel.cleanupAll(); hideTimer?.invalidate() }
         .task { await resolveAndPlay(current) }
@@ -1310,12 +1319,16 @@ struct NativePlayerView: View {
     }
 
     private func forceLandscape() {
+        #if !os(tvOS)
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape))
+        #endif
     }
 
     private func forcePortrait() {
+        #if !os(tvOS)
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
+        #endif
     }
 }

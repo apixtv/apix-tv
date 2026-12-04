@@ -1,5 +1,7 @@
 import Foundation
+#if !os(tvOS)
 import WebKit
+#endif
 import UIKit
 
 /// Resolves a direct OK.ru video/videoembed link to its HLS playlist.
@@ -11,7 +13,9 @@ enum OkRuStreamResolverIOS {
     private static let cachePrefix = "apix_okru_hls_"
     private static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15"
 
+#if !os(tvOS)
     private static var activeCaptures: [String: OkRuWebCapture] = [:]
+#endif
 
     static func isLiveURL(_ raw: String) -> Bool {
         guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -39,6 +43,16 @@ enum OkRuStreamResolverIOS {
 
     static func resolve(_ raw: String) async -> String? {
         guard isLiveURL(raw), let id = videoID(from: raw) else { return nil }
+        #if os(tvOS)
+        // No WKWebView on tvOS: only a still-valid cached playlist can be used.
+        let cacheKeyTV = cachePrefix + id
+        if let cached = UserDefaults.standard.string(forKey: cacheKeyTV),
+           let date = UserDefaults.standard.object(forKey: cacheKeyTV + "_at") as? Date,
+           Date().timeIntervalSince(date) < cacheTTL {
+            return cached
+        }
+        return nil
+        #else
         let cacheKey = cachePrefix + id
         if let cached = UserDefaults.standard.string(forKey: cacheKey),
            let date = UserDefaults.standard.object(forKey: cacheKey + "_at") as? Date,
@@ -59,6 +73,7 @@ enum OkRuStreamResolverIOS {
             activeCaptures[captureID] = capture
             capture.start()
         }
+        #endif
     }
 
     static func clearCache(for raw: String) {
@@ -68,6 +83,7 @@ enum OkRuStreamResolverIOS {
     }
 }
 
+#if !os(tvOS)
 @MainActor
 private final class OkRuWebCapture: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     private let videoID: String
@@ -263,3 +279,5 @@ private final class OkRuWebCapture: NSObject, WKNavigationDelegate, WKScriptMess
     })();
     """
 }
+
+#endif

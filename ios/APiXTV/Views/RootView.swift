@@ -1,6 +1,8 @@
 import SwiftUI
 import AVKit
+#if !os(tvOS)
 import WebKit
+#endif
 
 struct RootView: View {
     @EnvironmentObject private var viewModel: AppViewModel
@@ -305,7 +307,7 @@ struct MainHomeView: View {
                             .background(selected ? AppTheme.gold : AppTheme.card)
                             .clipShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .apixPlainButton()
                 }
             }
             .padding(.horizontal, 14)
@@ -415,7 +417,7 @@ struct MainHomeView: View {
             .background(isSelected ? AppTheme.gold.opacity(0.12) : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
     }
 
     private func gridColumns(hSize: UserInterfaceSizeClass?) -> [GridItem] {
@@ -529,7 +531,7 @@ struct ChannelCardView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(red: 0.2, green: 0.2, blue: 0.2), lineWidth: 1))
                 .contentShape(RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
     }
 }
 
@@ -548,7 +550,7 @@ struct SubChannelsView: View {
             .padding(12)
         }
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .apixInlineNavigationTitle()
         .background(AppTheme.background.ignoresSafeArea())
     }
 }
@@ -607,7 +609,7 @@ struct SettingsView: View {
         .padding(20)
         .background(AppTheme.background.ignoresSafeArea())
         .navigationTitle("SETTINGS")
-        .navigationBarTitleDisplayMode(.inline)
+        .apixInlineNavigationTitle()
     }
 }
 
@@ -630,7 +632,7 @@ struct SettingsRow: View {
             .background(AppTheme.surface)
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
     }
 }
 
@@ -822,7 +824,7 @@ struct BlockedView: View {
                 .background(AppTheme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             Button("نسخ ID الحظر") {
-                UIPasteboard.general.string = KeychainDeviceID.get()
+                ApixPlatform.copyToClipboard(KeychainDeviceID.get())
             }
             .foregroundStyle(.black)
             .padding(.horizontal, 18)
@@ -845,8 +847,19 @@ struct WebPlayerView: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
+            #if os(tvOS)
+            VStack(spacing: 14) {
+                Image(systemName: "tv.slash").font(.system(size: 44)).foregroundStyle(AppTheme.gold)
+                Text("هذا المصدر يعمل عبر متصفح ويب غير متاح على Apple TV.")
+                    .foregroundStyle(.white).multilineTextAlignment(.center)
+                Text("جرّب سيرفراً آخر أو شاهده على iPhone أو iPad أو Mac.")
+                    .foregroundStyle(AppTheme.muted).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #else
             PlayerWebView(channel: channel)
                 .ignoresSafeArea()
+            #endif
             Button {
                 dismiss()
             } label: {
@@ -860,10 +873,11 @@ struct WebPlayerView: View {
             }
         }
         .background(.black)
-        .statusBarHidden(true)
+        .apixStatusBarHidden()
     }
 }
 
+#if !os(tvOS)
 struct PlayerWebView: UIViewRepresentable {
     let channel: Channel
 
@@ -998,6 +1012,7 @@ struct PlayerWebView: UIViewRepresentable {
         """
     }
 }
+#endif
 
 extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }

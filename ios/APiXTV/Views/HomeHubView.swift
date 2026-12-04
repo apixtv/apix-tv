@@ -216,6 +216,7 @@ private struct HubPressStyle: ButtonStyle {
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(HomeHubView.gold, lineWidth: configuration.isPressed ? 3 : 0))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .apixFocusEffect(cornerRadius: 22)
     }
 }
 
@@ -231,7 +232,7 @@ private struct HubRoundIcon: View {
                 .background(Circle().fill(Color.black.opacity(0.67)))
                 .overlay(Circle().stroke(HomeHubView.gold.opacity(0.5), lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .apixPlainButton()
     }
 }
 

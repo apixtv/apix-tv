@@ -1,5 +1,6 @@
-name: Build iOS IPA
+name: Build Apple (iOS · macOS · tvOS)
 
+# One workflow, one commit, one shared Swift codebase -> three build outputs.
 on:
   push:
     paths:
@@ -7,127 +8,166 @@ on:
       - '.github/workflows/ios-build.yml'
   workflow_dispatch:
 
+env:
+  EXTERNAL_KEY: ${{ secrets.EXTERNAL_PANEL_DECRYPTION_KEY }}
+  INTERNAL_KEY: ${{ secrets.ENCRYPTION_SECRET_KEY }}
+  CLOUD_URL: ${{ secrets.CLOUD_URL }}
+  CLOUD_ANON_KEY: ${{ secrets.CLOUD_ANON_KEY }}
+  WORKER_URL: ${{ secrets.WORKER_URL }}
+  NO_SIGN: CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY=
+
 jobs:
-  build-ios:
+  # ---------------------------------------------------------------- Build 1: iPhone + iPad
+  ios:
+    name: APiX iOS (iPhone + iPad IPA)
     runs-on: macos-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate Xcode project
-        working-directory: ios
-        run: xcodegen generate
-
-      - name: Inject Secure Keys into Source Code
-        working-directory: ios
-        env:
-          EXTERNAL_KEY: ${{ secrets.EXTERNAL_PANEL_DECRYPTION_KEY }}
-          INTERNAL_KEY: ${{ secrets.ENCRYPTION_SECRET_KEY }}
-        run: |
-          echo "Injecting encryption secrets directly into Swift source code..."
-          mkdir -p APiXTV/Services
-          SECRETS_FILE="APiXTV/Services/AppSecrets.swift"
-          
-          cat <<EOF > $SECRETS_FILE
-          import Foundation
-
-          enum AppSecrets {
-              static let externalKey = "$EXTERNAL_KEY"
-              static let internalKey = "$INTERNAL_KEY"
-          }
-          EOF
-          echo "Secrets successfully embedded into AppSecrets.swift"
-
-      - name: Inject Cloud settings into Info.plist
-        working-directory: ios
-        env:
-          CLOUD_URL: ${{ secrets.CLOUD_URL }}
-          CLOUD_ANON_KEY: ${{ secrets.CLOUD_ANON_KEY }}
-          # White-label gateway: route ALL iOS traffic through the Cloudflare
-          # Worker (hides Supabase). CloudConfig prefers APIX_WORKER_URL.
-          WORKER_URL: ${{ secrets.WORKER_URL }}
-        run: |
-          PLIST="APiXTV/Info.plist"
-          if [ ! -f "$PLIST" ]; then
-            echo "Info.plist not found at $PLIST"; exit 1;
-          fi
-          set_or_add() {
-            local key="$1"; local val="$2"
-            if [ -z "$val" ]; then echo "Skipping $key (empty)"; return; fi
-            /usr/libexec/PlistBuddy -c "Set :$key $val" "$PLIST" 2>/dev/null \
-              || /usr/libexec/PlistBuddy -c "Add :$key string $val" "$PLIST"
-            echo "Injected $key"
-          }
-          set_or_add APIX_CLOUD_URL "$CLOUD_URL"
-          set_or_add APIX_CLOUD_ANON_KEY "$CLOUD_ANON_KEY"
-          # Worker origin takes priority when present.
-          set_or_add APIX_WORKER_URL "$WORKER_URL"
-
-      - name: Build app without signing
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project + inject config
+        run: bash ios/scripts/prepare.sh
+      - name: Build iOS device app (unsigned)
         working-directory: ios
         run: |
-          xcodebuild \
-            -project APiXTV.xcodeproj \
-            -scheme APiXTV \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath build \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGN_IDENTITY="" \
-            clean build
-
+          xcodebuild -project APiXTV.xcodeproj -scheme APiXTV -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build $NO_SIGN clean build
       - name: Package unsigned IPA
         working-directory: ios
         run: |
-          mkdir -p Payload
+          mkdir -p Payload artifacts
           APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           cp -R "$APP_PATH" Payload/APiXTV.app
-          mkdir -p artifacts
           /usr/bin/zip -qry artifacts/APiXTV-unsigned.ipa Payload
-
-      - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: APiXTV-unsigned-ipa
           path: ios/artifacts/APiXTV-unsigned.ipa
           if-no-files-found: error
           retention-days: 30
-
-      # ---------------------------------------------------------------------
-      # Simulator build (.app) — drop into Appetize.io / BrowserStack / iOS
-      # simulator. Faster than IPA, no signing or device required.
-      # ---------------------------------------------------------------------
-      - name: Build Simulator .app
+      - name: Build iOS Simulator app
         working-directory: ios
         run: |
-          xcodebuild \
-            -project APiXTV.xcodeproj \
-            -scheme APiXTV \
-            -configuration Debug \
-            -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build-sim \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGN_IDENTITY="" \
-            clean build
-
-      - name: Package Simulator app as ZIP
-        working-directory: ios
-        run: |
+          xcodebuild -project APiXTV.xcodeproj -scheme APiXTV -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-sim $NO_SIGN build
           APP_PATH=$(find build-sim/Build/Products/Debug-iphonesimulator -maxdepth 1 -name "*.app" | head -n 1)
-          mkdir -p artifacts
-          cd "$(dirname "$APP_PATH")"
-          /usr/bin/zip -qry "$GITHUB_WORKSPACE/ios/artifacts/APiXTV-simulator.zip" "$(basename "$APP_PATH")"
-
-      - name: Upload Simulator artifact
-        uses: actions/upload-artifact@v4
+          echo "SIM_APP=$PWD/$APP_PATH" >> "$GITHUB_ENV"
+          cd "$(dirname "$APP_PATH")" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/ios/artifacts/APiXTV-simulator.zip" "$(basename "$APP_PATH")"
+      - uses: actions/upload-artifact@v4
         with:
           name: APiXTV-simulator-app
           path: ios/artifacts/APiXTV-simulator.zip
+          retention-days: 30
+      - name: Smoke test - launch on iPhone and iPad simulators (portrait + iPad landscape)
+        run: |
+          set -e
+          run_on() {
+            local pattern="$1"; local label="$2"
+            UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys,re;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if re.search('$pattern',x['name'])))")
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl install "$UDID" "$SIM_APP"
+            xcrun simctl launch "$UDID" com.apix.app.ios
+            sleep 12
+            xcrun simctl io "$UDID" screenshot "ios/artifacts/${label}.png"
+            if ! xcrun simctl spawn "$UDID" launchctl list | grep -q "com.apix.app.ios"; then echo "::error::$label: app is not running after launch"; exit 1; fi
+            echo "$label: app launched and still running"
+            xcrun simctl shutdown "$UDID"
+          }
+          run_on '^iPhone' iphone-portrait
+          run_on '^iPad' ipad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: APiX-iOS-screenshots
+          path: ios/artifacts/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # ---------------------------------------------------------------- Build 2: Mac (Catalyst)
+  macos:
+    name: APiX macOS (Mac Catalyst)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project + inject config
+        run: bash ios/scripts/prepare.sh
+      - name: Build Mac Catalyst app
+        working-directory: ios
+        run: |
+          xcodebuild -project APiXTV.xcodeproj -scheme APiXTV -configuration Release \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath build-mac $NO_SIGN clean build
+      - name: Ad-hoc sign + package
+        working-directory: ios
+        run: |
+          APP_PATH=$(find build-mac/Build/Products/Release-maccatalyst -maxdepth 1 -name "*.app" | head -n 1)
+          codesign --force --deep --sign - "$APP_PATH"
+          echo "MAC_APP=$PWD/$APP_PATH" >> "$GITHUB_ENV"
+          mkdir -p artifacts
+          ditto -c -k --keepParent "$APP_PATH" artifacts/APiXTV-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: APiX-macOS-app
+          path: ios/artifacts/APiXTV-macOS.zip
           if-no-files-found: error
           retention-days: 30
+      - name: Smoke test - launch the Mac app
+        run: |
+          "$MAC_APP/Contents/MacOS/APiXTV" > /tmp/mac.log 2>&1 &
+          PID=$!
+          sleep 12
+          if kill -0 $PID 2>/dev/null; then echo "Mac app launched and still running"; kill $PID; else echo "::error::Mac app exited early"; cat /tmp/mac.log; exit 1; fi
+
+  # ---------------------------------------------------------------- Build 3: Apple TV
+  tvos:
+    name: APiX tvOS (Apple TV)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project + inject config
+        run: bash ios/scripts/prepare.sh
+      - name: Build tvOS device app (unsigned)
+        working-directory: ios
+        run: |
+          xcodebuild -project APiXTV.xcodeproj -scheme APiXTV-tvOS -configuration Release \
+            -sdk appletvos -destination 'generic/platform=tvOS' -derivedDataPath build-tv $NO_SIGN clean build
+          mkdir -p Payload artifacts
+          APP_PATH=$(find build-tv/Build/Products/Release-appletvos -maxdepth 1 -name "*.app" | head -n 1)
+          cp -R "$APP_PATH" Payload/APiXTV.app
+          /usr/bin/zip -qry artifacts/APiXTV-tvOS-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: APiX-tvOS-unsigned-ipa
+          path: ios/artifacts/APiXTV-tvOS-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
+      - name: Build tvOS Simulator app
+        working-directory: ios
+        run: |
+          xcodebuild -project APiXTV.xcodeproj -scheme APiXTV-tvOS -configuration Debug \
+            -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' -derivedDataPath build-tvsim $NO_SIGN build
+          APP_PATH=$(find build-tvsim/Build/Products/Debug-appletvsimulator -maxdepth 1 -name "*.app" | head -n 1)
+          echo "TV_APP=$PWD/$APP_PATH" >> "$GITHUB_ENV"
+          cd "$(dirname "$APP_PATH")" && /usr/bin/zip -qry "$GITHUB_WORKSPACE/ios/artifacts/APiXTV-tvOS-simulator.zip" "$(basename "$APP_PATH")"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: APiX-tvOS-simulator-app
+          path: ios/artifacts/APiXTV-tvOS-simulator.zip
+          retention-days: 30
+      - name: Smoke test - launch on the Apple TV simulator
+        run: |
+          set -e
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for k,v in d.items() if 'tvOS' in k for x in v))")
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$TV_APP"
+          xcrun simctl launch "$UDID" com.apix.app.tvos
+          sleep 12
+          xcrun simctl io "$UDID" screenshot ios/artifacts/appletv.png
+          if ! xcrun simctl spawn "$UDID" launchctl list | grep -q "com.apix.app.tvos"; then echo "::error::Apple TV: app is not running after launch"; exit 1; fi
+          echo "Apple TV: app launched and still running"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: APiX-tvOS-screenshot
+          path: ios/artifacts/appletv.png
+          if-no-files-found: ignore
+          retention-days: 14

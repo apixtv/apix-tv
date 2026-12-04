@@ -1,5 +1,7 @@
 import Foundation
+#if !os(tvOS)
 import WebKit
+#endif
 import UIKit
 
 struct WebSourceResolution {
@@ -7,6 +9,28 @@ struct WebSourceResolution {
     var subtitles: [PlayerSubtitleTrack] = []
 }
 
+#if os(tvOS)
+/// tvOS has no WKWebView: the web-page extractors (VixSrc, CinemaOS, anime embeds) are not
+/// available there. Every other playback engine is shared and works unchanged.
+@MainActor
+enum WebSourceResolverIOS {
+    enum Source: Equatable {
+        case vixSrc
+        case cinemaOS
+        case aniEmbed
+        case animeEmbed
+    }
+
+    static func resolve(
+        source: Source,
+        item: MediaItem,
+        season: Int?,
+        episode: MediaEpisode?
+    ) async -> WebSourceResolution {
+        WebSourceResolution()
+    }
+}
+#else
 @MainActor
 enum WebSourceResolverIOS {
     enum Source: Equatable {
@@ -594,3 +618,5 @@ private final class WebSourceCapture: NSObject, WKNavigationDelegate, WKScriptMe
 
     private static let scanScript = "try { if (window.__apixMediaCapture) { (performance.getEntriesByType('resource') || []).forEach(() => {}); } } catch (_) {}"
 }
+
+#endif
