@@ -995,6 +995,23 @@ class ApixRepository(private val context: Context) {
                         aniListEpisode = resolvedEp.takeIf { it > 0 },
                     )
                 }.getOrNull()
+                // Remembered for the 3-second Arabic safety check that runs after playback starts.
+                arabicRescuePlan = ArabicRescuePlan(
+                    key = arabicRescueKey(item, season, episode),
+                    item = item.copy(tmdbId = subTmdb),
+                    tmdbId = subTmdb,
+                    imdbId = item.imdbId,
+                    isMovie = isMovie,
+                    season = if (isMovie) null else targetSeasonNum,
+                    episode = if (isMovie) null else targetEp,
+                    title = engTitle.ifBlank { item.originalTitle.ifBlank { item.title } },
+                    year = tmdbYear,
+                    isAnime = !isMovie,
+                    aniListId = targetAniListId,
+                    aniListEpisode = if (isMovie) null else resolvedEp,
+                    absoluteEpisode = if (isMovie) null else animeAbsolute.takeIf { it > 0 },
+                    seriesIdentity = seriesIdentity,
+                )
                 if (seriesIdentity != null) {
                     Log.i(TAG, "Anime series subtitle identity: tmdb=${seriesIdentity.tmdbId}, imdb=${seriesIdentity.imdbId}, S${seriesIdentity.tmdbSeason}E${seriesIdentity.tmdbEpisode}, absolute=${seriesIdentity.absoluteEpisode}, aniList=${seriesIdentity.aniListId} S${seriesIdentity.aniListSeason}E${seriesIdentity.aniListEpisode}")
                 }
@@ -1098,6 +1115,22 @@ class ApixRepository(private val context: Context) {
             }
         }
 
+        arabicRescuePlan = ArabicRescuePlan(
+            key = arabicRescueKey(item, season, episode),
+            item = item.copy(tmdbId = tmdb),
+            tmdbId = tmdb,
+            imdbId = item.imdbId,
+            isMovie = movieLike,
+            season = if (movieLike) null else (season ?: 1),
+            episode = if (movieLike) null else (episode ?: 1),
+            title = item.originalTitle.ifBlank { item.title },
+            year = item.year,
+            isAnime = isAnime && !movieLike,
+            aniListId = if (isAnime && !movieLike) subtitleAniListId else 0,
+            aniListEpisode = if (isAnime && !movieLike) subtitleAniListEpisode else null,
+            absoluteEpisode = if (isAnime && !movieLike) subtitleAbsoluteEpisode else null,
+            seriesIdentity = null,
+        )
         // SubDL/Wyzie only when no Arabic came from the normal engines. VixSrc and CinemaOS
         // also carry subtitles, so give them a short window first. Never blocks the video.
         if (!arabicDelivered.get()) launch(Dispatchers.IO) {
@@ -1390,6 +1423,103 @@ class ApixRepository(private val context: Context) {
             subs.sortedByDescending { SubtitleApiFallback.isArabic(it) }.forEach(onSub)
             if (arabic > 0) return
         }
+    }
+
+    /** Everything the post-start Arabic safety check needs, captured during resolution. */
+    private data class ArabicRescuePlan(
+        val key: String,
+        val item: ApixItem,
+        val tmdbId: Int,
+        val imdbId: String?,
+        val isMovie: Boolean,
+        val season: Int?,
+        val episode: Int?,
+        val title: String,
+        val year: String,
+        val isAnime: Boolean,
+        val aniListId: Int,
+        val aniListEpisode: Int?,
+        val absoluteEpisode: Int?,
+        val seriesIdentity: SubtitleProviderEngine.AnimeSeriesIdentity?,
+    )
+
+    @Volatile private var arabicRescuePlan: ArabicRescuePlan? = null
+
+    private fun arabicRescueKey(item: ApixItem, season: Int?, episode: Int?) =
+        "${item.id}|${season ?: 0}|${episode ?: 0}"
+
+    /**
+     * Safety net, called 3 s after playback started and every check finished, only when the
+     * player still has no Arabic subtitle. Runs the free subtitle engines and the paid APIs
+     * (Wyzie/SubDL) again in parallel and delivers ARABIC tracks only. Never touches video.
+     * Returns how many Arabic tracks were delivered.
+     */
+    suspend fun rescueArabicSubtitles(
+        item: ApixItem, season: Int?, episode: Int?,
+        onSub: (SubtitleData) -> Unit,
+    ): Int = coroutineScope {
+        val plan = arabicRescuePlan?.takeIf { it.key == arabicRescueKey(item, season, episode) }
+        if (plan == null) {
+            Log.i(TAG, "Arabic safety check: no lookup context for this playback")
+            return@coroutineScope 0
+        }
+        Log.i(TAG, "Arabic safety check: no Arabic after start, searching free engines and subtitle APIs")
+        val delivered = java.util.concurrent.atomic.AtomicInteger(0)
+        val seen = Collections.synchronizedSet(mutableSetOf<String>())
+        val emit: (SubtitleData) -> Unit = { sub ->
+            if (SubtitleApiFallback.isArabic(sub) && seen.add(sub.url)) {
+                delivered.incrementAndGet()
+                onSub(sub)
+            }
+        }
+        val free = async(Dispatchers.IO) {
+            try {
+                val found = withTimeoutOrNull(45_000L) {
+                    val identity = plan.seriesIdentity
+                    if (identity != null) {
+                        SubtitleProviderEngine.resolveAnimeSeriesStaged(subtitleSettings(), identity) { _, stage ->
+                            stage.forEach(emit)
+                        }
+                    } else resolveSubtitles(
+                        plan.item, plan.season, plan.episode,
+                        absoluteEpisode = plan.absoluteEpisode,
+                        aniListId = plan.aniListId,
+                        aniListEpisode = plan.aniListEpisode,
+                    )
+                }.orEmpty()
+                found.forEach(emit)
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { Log.w(TAG, "Arabic safety check (free engines) failed: ${e.message}") }
+        }
+        val paid = async(Dispatchers.IO) {
+            try {
+                // A fresh flag: this check runs precisely because the first pass found no Arabic.
+                val notYet = java.util.concurrent.atomic.AtomicBoolean(false)
+                val identity = plan.seriesIdentity
+                if (identity != null) runAnimeSeriesApiFallbackStaged(
+                    arabicDelivered = notYet, identity = identity,
+                    title = plan.title, year = plan.year, onSub = emit,
+                ) else runSubtitleApiFallback(
+                    arabicDelivered = notYet,
+                    tmdbId = plan.tmdbId,
+                    imdbId = plan.imdbId,
+                    isMovie = plan.isMovie,
+                    season = plan.season,
+                    episode = plan.episode,
+                    title = plan.title,
+                    year = plan.year,
+                    isAnime = plan.isAnime,
+                    aniListId = plan.aniListId,
+                    aniListEpisode = plan.aniListEpisode,
+                    absoluteEpisode = plan.absoluteEpisode,
+                    onSub = emit,
+                )
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { Log.w(TAG, "Arabic safety check (APIs) failed: ${e.message}") }
+        }
+        free.await(); paid.await()
+        Log.i(TAG, "Arabic safety check delivered ${delivered.get()} Arabic tracks")
+        delivered.get()
     }
 
     /** TMDB id of an AniList-only anime, for subtitle lookups only (never for streams). */

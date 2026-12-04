@@ -273,6 +273,12 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    /** Arabic-only safety check after playback started; see ApixRepository.rescueArabicSubtitles. */
+    suspend fun rescueArabicSubtitles(
+        item: ApixItem, season: Int?, episode: Int?,
+        onSub: (com.apix.app.ui.Home.Movies.data.SubtitleData) -> Unit,
+    ): Int = withContext(Dispatchers.IO) { repo.rescueArabicSubtitles(item, season, episode, onSub) }
+
     fun toggleFavorite(id: String) {
         val item = state.value.catalog.itemById(id)
             ?: state.value.searchResults.firstOrNull { it.id == id }

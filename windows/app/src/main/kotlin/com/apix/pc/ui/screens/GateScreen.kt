@@ -23,6 +23,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apix.pc.data.StreamConfig
+import com.apix.pc.data.SupabaseClient
+import com.apix.pc.security.HardwareId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.apix.pc.ui.AppViewModel
 import com.apix.pc.ui.components.ApixLogo
 import com.apix.pc.ui.theme.Gold
@@ -47,6 +52,8 @@ fun GateScreen(
     var userAgent by remember { mutableStateOf("") }
     var referer by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var verifying by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val expected = vm.bypassCode.value
 
@@ -70,15 +77,34 @@ fun GateScreen(
 
             // ─── Bypass code ─────────────────────────────────────────────
             GateField(
-                value = code, onValueChange = { code = it.filter { c -> c.isDigit() }.take(8) },
-                placeholder = "كود الدخول (مثال 2026)",
-                isPassword = true, keyboardType = KeyboardType.NumberPassword,
+                // Activation / VIP codes contain letters and digits (Android accepts up to 16
+                // chars). Keep every letter/digit so a pasted code arrives whole; only spaces,
+                // line breaks and invisible characters copied with it are dropped.
+                value = code, onValueChange = { code = normalizeAccessCode(it); error = null },
+                placeholder = "كود الدخول أو كود التفعيل",
+                isPassword = true, keyboardType = KeyboardType.Password,
             )
             Spacer(Modifier.height(8.dp))
             Button(
+                enabled = !verifying,
                 onClick = {
-                    if (expected.isNotBlank() && code.trim() == expected.trim()) onUnlock()
-                    else error = "كود غير صحيح"
+                    val entered = code.trim()
+                    if (entered.isEmpty()) { error = "أدخل كود الدخول"; return@Button }
+                    if (expected.isNotBlank() && entered.equals(expected.trim(), ignoreCase = true)) {
+                        onUnlock(); return@Button
+                    }
+                    // Same server check as Android GateActivity (VIP accounts + device limits).
+                    verifying = true
+                    error = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            SupabaseClient.verifyAccessCode(entered, HardwareId.get(), "Windows PC")
+                        }
+                        verifying = false
+                        if (result?.optBoolean("success", false) == true) onUnlock()
+                        else error = result?.optString("message")?.takeIf { it.isNotBlank() }
+                            ?: if (result == null) "تعذر الاتصال بالسيرفر" else "كود غير صحيح"
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color.Black),
                 shape = RoundedCornerShape(10.dp),
@@ -86,7 +112,7 @@ fun GateScreen(
             ) {
                 Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("فتح التطبيق", fontWeight = FontWeight.Bold)
+                Text(if (verifying) "جاري التحقق…" else "فتح التطبيق", fontWeight = FontWeight.Bold)
             }
 
             HorizontalDivider(
@@ -173,3 +199,6 @@ private fun GateField(
         )
     }
 }
+/** Keeps letters and digits of a typed or pasted code; drops spaces, newlines and hidden marks. */
+internal fun normalizeAccessCode(raw: String): String =
+    raw.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(32)

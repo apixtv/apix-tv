@@ -1,6 +1,8 @@
 package com.apix.pc.data
 
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,6 +42,31 @@ object SupabaseClient {
         http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) null
             else r.body?.string()?.let { PayloadCipher.decryptIfNeeded(it) }
+        }
+    }.getOrNull()
+
+    /**
+     * Same contract as Android `SupabaseDataManager.verifyAccessCode`: VIP / activation
+     * codes (letters and digits) are checked by the `verify-access-code` edge function,
+     * bound to this PC's hardware id. Returns null when the server could not be reached.
+     */
+    fun verifyAccessCode(code: String, deviceId: String, model: String): JSONObject? = runCatching {
+        val body = JSONObject().apply {
+            put("code", code)
+            put("device_id", deviceId)
+            put("model", model)
+        }.toString()
+        val req = Request.Builder()
+            .url("$baseUrl/functions/v1/verify-access-code")
+            .header("apikey", anonKey)
+            .header("Authorization", "Bearer $anonKey")
+            .header("Accept", "application/json")
+            .post(body.toRequestBody("application/json".toMediaTypeOrNull()))
+            .build()
+        http.newCall(req).execute().use { r ->
+            val raw = r.body?.string().orEmpty()
+            if (raw.isBlank()) null
+            else JSONObject(runCatching { PayloadCipher.decryptIfNeeded(raw) }.getOrDefault(raw))
         }
     }.getOrNull()
 

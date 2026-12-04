@@ -293,6 +293,34 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String) {
                     Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                 }
             }
+
+            // Arabic safety check: every lookup has finished and the player is running. Wait
+            // 3 s; if no Arabic subtitle reached the player for any reason, search again for
+            // Arabic only (free engines + paid APIs) in the background and hand it to the player.
+            if (launched) {
+                kotlinx.coroutines.delay(3_000L)
+                val hasArabicNow = SubtitleApiFallback.hasArabic(synchronized(subs) { subs.toList() })
+                if (generation == requestGeneration && !hasArabicNow) {
+                    var relaunchJob: kotlinx.coroutines.Job? = null
+                    try {
+                        vm.rescueArabicSubtitles(item, season, episode) { sub ->
+                            subs.add(sub)
+                            requestScope.launch(Dispatchers.Main) {
+                                if (generation != requestGeneration) return@launch
+                                // Several tracks can arrive together: refresh the player once.
+                                relaunchJob?.cancel()
+                                relaunchJob = requestScope.launch(Dispatchers.Main) {
+                                    kotlinx.coroutines.delay(400L)
+                                    doLaunch()
+                                }
+                            }
+                        }
+                    } catch (e: CancellationException) { throw e
+                    } catch (e: Exception) {
+                        Log.w("Movies", "Arabic safety check failed", e)
+                    }
+                }
+            }
         }
     }
 
