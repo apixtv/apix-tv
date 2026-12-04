@@ -334,10 +334,10 @@ final class MediaAPI {
         let id = row["id"] as? Int ?? 0
         guard id > 0 else { return nil }
         let title = row["title"] as? [String: Any] ?? [:]
-        let display = (title["english"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            ?? (title["romaji"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            ?? (title["native"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            ?? "Anime #\(id)"
+        let english: String = (title["english"] as? String) ?? ""
+        let romaji: String = (title["romaji"] as? String) ?? ""
+        let native: String = (title["native"] as? String) ?? ""
+        let display: String = [english, romaji, native].first(where: { !$0.isEmpty }) ?? "Anime #\(id)"
         let cover = row["coverImage"] as? [String: Any] ?? [:]
         let year = (row["startDate"] as? [String: Any])?["year"] as? Int ?? 0
         let format = row["format"] as? String ?? "TV"
@@ -348,8 +348,8 @@ final class MediaAPI {
             aniListId: id,
             kind: .anime,
             title: display,
-            originalTitle: title["native"] as? String ?? title["romaji"] as? String ?? "",
-            alternativeTitles: [title["romaji"] as? String, title["native"] as? String].compactMap { $0 }.filter { $0 != display },
+            originalTitle: native.isEmpty ? romaji : native,
+            alternativeTitles: [romaji, native].filter { !$0.isEmpty && $0 != display },
             overview: stripHTML(row["description"] as? String ?? ""),
             posterURL: (cover["extraLarge"] as? String) ?? (cover["large"] as? String) ?? "",
             backdropURL: row["bannerImage"] as? String ?? "",
