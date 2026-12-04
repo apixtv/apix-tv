@@ -19,9 +19,7 @@ data class StreamSpec(
     val drmScheme: String?,
     val drmKeyId: String?,
     val drmKey: String?,
-    val drmLicenseUrl: String?,
-    val subtitleUrl: String? = null,
-    val subtitleLanguage: String? = null,
+    val drmLicenseUrl: String?
 ) {
     companion object {
         fun fromJson(o: JSONObject?): StreamSpec? {
@@ -40,9 +38,7 @@ data class StreamSpec(
                 drmScheme = drm?.optString("scheme")?.takeIf { it.isNotBlank() },
                 drmKeyId = drm?.optString("keyId")?.takeIf { it.isNotBlank() },
                 drmKey = drm?.optString("key")?.takeIf { it.isNotBlank() },
-                drmLicenseUrl = drm?.optString("licenseUrl")?.takeIf { it.isNotBlank() },
-                subtitleUrl = o.optString("subtitleUrl").takeIf { it.isNotBlank() },
-                subtitleLanguage = o.optString("subtitleLanguage").takeIf { it.isNotBlank() }
+                drmLicenseUrl = drm?.optString("licenseUrl")?.takeIf { it.isNotBlank() }
             )
         }
     }
@@ -68,16 +64,7 @@ data class Channel(
     /** Per-channel PIN — when set, prompt the user before opening the player. */
     val pinCode: String? = null
 ) {
-    // The panel may create a windows_stream object before its URL is filled.
-    // An incomplete override must never shadow a working web_stream.
-    val effectiveStream: StreamSpec? get() =
-        windowsStream?.takeIf { isPlayableUrl(it.url) } ?: webStream?.takeIf { isPlayableUrl(it.url) }
-
-    private fun isPlayableUrl(value: String?): Boolean =
-        !value.isNullOrBlank() && runCatching {
-            val uri = java.net.URI(value.trim())
-            uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank()
-        }.getOrDefault(false)
+    val effectiveStream: StreamSpec? get() = windowsStream ?: webStream
     val effectivePlayer: String get() = (windowsActionType ?: "native")
 
     companion object {
@@ -144,7 +131,5 @@ data class StreamConfig(
     val drmLicenseUrl: String?,
     val userAgent: String?,
     val referer: String?,
-    val customHeaders: Map<String, String>?,
-    val subtitleUrl: String? = null,
-    val subtitleLanguage: String? = null,
+    val customHeaders: Map<String, String>?
 )

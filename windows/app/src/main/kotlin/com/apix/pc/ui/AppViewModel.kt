@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import com.apix.pc.data.Category
 import com.apix.pc.data.Channel
 import com.apix.pc.data.SecureCache
-import com.apix.pc.data.ExternalStreamResolver
 import com.apix.pc.data.SideMenu
 import com.apix.pc.data.SupabaseClient
 import com.apix.pc.data.StreamConfig
@@ -115,25 +114,21 @@ class AppViewModel(private val scope: CoroutineScope) {
 
     fun sideMenuById(id: String?): SideMenu? = sideMenus.firstOrNull { it.id == id }
 
-    fun openChannel(c: Channel, onReady: (StreamConfig) -> Unit, onError: (String) -> Unit = {}) {
-        val spec = c.effectiveStream
-        if (spec == null) {
-            onError("لا يوجد رابط صالح لهذه القناة في windows_stream أو web_stream")
-            return
-        }
-        scope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    ExternalStreamResolver.resolve(spec, c.name, c.effectivePlayer)
-                }
-            }
-            result.onSuccess { stream ->
-                activeStream.value = stream
-                onReady(stream)
-            }.onFailure { error ->
-                onError(error.message ?: "تعذر تجهيز رابط القناة")
-            }
-        }
+    fun openChannel(c: Channel) {
+        val s = c.effectiveStream ?: return
+        val url = s.url ?: return
+        activeStream.value = StreamConfig(
+            url = url,
+            title = c.name,
+            playerType = c.effectivePlayer,
+            drmScheme = s.drmScheme,
+            drmKeyId = s.drmKeyId,
+            drmKey = s.drmKey,
+            drmLicenseUrl = s.drmLicenseUrl,
+            userAgent = s.userAgent,
+            referer = s.referer,
+            customHeaders = s.customHeaders
+        )
     }
 
     fun openStream(s: StreamConfig) { activeStream.value = s }

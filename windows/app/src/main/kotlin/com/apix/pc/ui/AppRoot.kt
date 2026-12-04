@@ -8,18 +8,13 @@ import com.apix.pc.data.Channel
 import com.apix.pc.data.StreamConfig
 import com.apix.pc.player.PlayerHost
 import com.apix.pc.ui.screens.GateScreen
-import com.apix.pc.ui.screens.TvHomeScreen
-import com.apix.pc.data.WindowsApixClient
-import com.apix.pc.security.WindowsVault
+import com.apix.pc.ui.screens.HomeScreen
 import com.apix.pc.ui.screens.PinLockScreen
 import com.apix.pc.ui.screens.SplashScreen
 import com.apix.pc.ui.screens.SubChannelsScreen
 import com.apix.pc.util.DeepLinkArgs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * 4-layer navigation, matching Android:
@@ -40,7 +35,7 @@ sealed interface Screen {
 
 @Composable
 fun AppRoot(initialDeepLink: DeepLinkArgs.Parsed? = null) {
-    val scope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
+    val scope = remember { CoroutineScope(SupervisorJob()) }
     val vm = remember { AppViewModel(scope) }
     LaunchedEffect(Unit) { vm.load() }
 
@@ -105,10 +100,8 @@ fun AppRoot(initialDeepLink: DeepLinkArgs.Parsed? = null) {
                     }
                 }
                 else -> {
-                    vm.openChannel(ch,
-                        onReady = { stream -> navigate(Screen.Player(stream)) },
-                        onError = { error -> vm.errorMsg.value = error }
-                    )
+                    vm.openChannel(ch)
+                    vm.activeStream.value?.let { navigate(Screen.Player(it)) }
                 }
             }
         }
@@ -125,35 +118,15 @@ fun AppRoot(initialDeepLink: DeepLinkArgs.Parsed? = null) {
 
     Surface(modifier = Modifier.fillMaxSize()) {
         when (val s = screen) {
-            is Screen.Splash -> SplashScreen(onDone = {
-                if (!vm.gateEnabled.value) {
-                    screen = Screen.Home
-                } else {
-                    val savedCode = WindowsVault.get("vip_code")
-                    if (savedCode.isNullOrBlank()) {
-                        screen = Screen.Gate
-                    } else {
-                        scope.launch {
-                            val valid = withContext(Dispatchers.IO) {
-                                runCatching { WindowsApixClient().verifyVip(savedCode) }.isSuccess
-                            }
-                            vm.unlocked.value = valid
-                            screen = if (valid) Screen.Home else Screen.Gate
-                        }
-                    }
-                }
+            is Screen.Splash      -> SplashScreen(onDone = {
+                screen = if (vm.gateEnabled.value && !vm.unlocked.value) Screen.Gate else Screen.Home
             })
             is Screen.Gate        -> GateScreen(
                 vm = vm,
                 onUnlock = { vm.unlocked.value = true; screen = Screen.Home },
                 onDirectPlay = { stream -> screen = Screen.Player(stream) }
             )
-            is Screen.Home -> TvHomeScreen(
-                vm = vm,
-                onChannelClick = openChannel,
-                onPlayStream = { stream -> navigate(Screen.Player(stream)) },
-                onLogout = { vm.unlocked.value = false; screen = Screen.Gate },
-            )
+            is Screen.Home        -> HomeScreen(vm = vm, onChannelClick = openChannel)
             is Screen.SubChannels -> SubChannelsScreen(
                 menuName = s.menuName,
                 channels = s.channels,

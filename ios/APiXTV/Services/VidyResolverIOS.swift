@@ -279,7 +279,8 @@ enum VidyResolverIOS {
         return ""
     }
 
-    private static func getJSONText(_ url: URL) async throws -> String {
+    private static func getJSONText(_ rawURL: String) async throws -> String {
+        guard let url = URL(string: rawURL) else { throw URLError(.badURL) }
         var request = URLRequest(url: url, timeoutInterval: 18)
         request.httpMethod = "GET"
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")

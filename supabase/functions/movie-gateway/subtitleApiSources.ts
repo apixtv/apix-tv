@@ -21,14 +21,9 @@ export interface FallbackRequest {
   type: "movie" | "tv";
   season: number;
   episode: number;
-  /** IMDb season/episode after Cinemeta cross-numbering, when available. */
-  imdbSeason: number;
-  imdbEpisode: number;
   title: string;
   year: string;
   isAnime: boolean;
-  /** Explicit opt-in from Android; legacy/iOS anime fallback retains its established behavior. */
-  animeSeriesPriority: boolean;
   aniListId: number;
   aniListEpisode: number;
   absoluteEpisode: number;
@@ -90,11 +85,8 @@ export const parseFallbackRequest = (body: any): FallbackRequest | null => {
   const year = typeof body.year === "string" && /^\d{4}$/.test(body.year) ? body.year : "";
   const req: FallbackRequest = {
     tmdbId: int(body.tmdbId), imdbId: imdb, type,
-    season: int(body.season), episode: int(body.episode),
-    imdbSeason: int(body.imdbSeason), imdbEpisode: int(body.imdbEpisode),
-    title, year,
+    season: int(body.season), episode: int(body.episode), title, year,
     isAnime: body.isAnime === true || int(body.aniListId) > 0,
-    animeSeriesPriority: body.animeSeriesPriority === true,
     aniListId: int(body.aniListId),
     aniListEpisode: int(body.aniListEpisode),
     absoluteEpisode: int(body.absoluteEpisode),
@@ -366,65 +358,6 @@ export async function searchSubdl(cfg: ApiSourceConfig, req: FallbackRequest): P
 
 export async function resolveFallback(rawConfig: any, req: FallbackRequest): Promise<FallbackSubtitle[]> {
   const cfg = normalizeApiSources(rawConfig);
-
-  // Only anime TV episodes use identity-priority lookup. Movies and regular series retain
-  // the established parallel provider behavior below.
-  if (req.isAnime && req.type === "tv" && req.animeSeriesPriority) {
-    const stages: Array<{ name: string; request: FallbackRequest }> = [];
-    if (req.tmdbId > 0) {
-      stages.push({
-        name: "TMDB",
-        request: { ...req, imdbId: "", aniListId: 0, aniListEpisode: 0,
-          imdbSeason: 0, imdbEpisode: 0, absoluteEpisode: 0 },
-      });
-    }
-    if (req.imdbId) {
-      stages.push({
-        name: "IMDb",
-        request: {
-          ...req, tmdbId: 0, aniListId: 0, aniListEpisode: 0,
-          season: req.imdbSeason > 0 ? req.imdbSeason : req.season,
-          episode: req.imdbEpisode > 0 ? req.imdbEpisode : req.episode,
-          absoluteEpisode: (req.imdbSeason > 0 && req.imdbEpisode > 0 &&
-            (req.imdbSeason !== req.season || req.imdbEpisode !== req.episode))
-            ? 0 : req.absoluteEpisode,
-        },
-      });
-    }
-    if (req.aniListId > 0 && req.aniListEpisode > 0) {
-      stages.push({
-        name: "AniList",
-        request: { ...req, tmdbId: 0, imdbId: "", absoluteEpisode: 0 },
-      });
-    }
-
-    const collected: FallbackSubtitle[] = [];
-    const hasArabic = () => collected.some(item => item.language === "ar");
-    for (const stage of stages) {
-      const [wyzie, subdl] = await Promise.all([
-        searchWyzie(cfg.wyzie, stage.request).catch(() => []),
-        searchSubdl(cfg.subdl, stage.request).catch(() => []),
-      ]);
-      collected.push(...wyzie, ...subdl);
-      console.log("Anime subtitle API stage", stage.name, {
-        tmdb: stage.request.tmdbId > 0,
-        imdb: Boolean(stage.request.imdbId),
-        aniList: stage.request.aniListId > 0,
-        results: wyzie.length + subdl.length,
-        arabic: hasArabic(),
-      });
-      if (hasArabic()) break;
-    }
-
-    const unique = new Map<string, FallbackSubtitle>();
-    for (const item of collected) unique.set(`${item.provider}|${item.language}|${item.url}`, item);
-    const values = [...unique.values()];
-    return [
-      ...capPerLanguage(values.filter(item => item.provider === "wyzie"), cfg.wyzie.languages),
-      ...capPerLanguage(values.filter(item => item.provider === "subdl"), cfg.subdl.languages),
-    ];
-  }
-
   const [w, s] = await Promise.all([
     searchWyzie(cfg.wyzie, req).catch(() => []),
     searchSubdl(cfg.subdl, req).catch(() => []),

@@ -16,13 +16,11 @@
 
 | الاسم | مطلوب | الوصف |
 |---|---|---|
-| `imdbId` | عادةً نعم | IMDb ID مثل `tt0111161`، أو رقم TMDB عند عدم توفر IMDb؛ يمكن تركه فارغاً عند إرسال AniList ID + الحلقة المحلية |
+| `imdbId` | نعم | IMDb ID مثل `tt0111161`، أو رقم TMDB عند عدم توفر IMDb |
 | `type` | نعم | `movie` أو `series`؛ الأنمي يرسل `series` |
-| `season` | للحلقات | رقم الموسم؛ مطلوب مع IMDb/TMDB، واختياري عند إرسال AniList ID + الحلقة المحلية |
-| `episode` | للحلقات | رقم الحلقة داخل الموسم؛ مطلوب مع IMDb/TMDB، واختياري عند إرسال AniList ID + الحلقة المحلية |
+| `season` | للحلقات | رقم الموسم في TMDB |
+| `episode` | للحلقات | رقم الحلقة داخل الموسم |
 | `absoluteEpisode` | اختياري للأنمي | رقم الحلقة المتسلسل عبر المواسم؛ يسمح للعامل بتجربة `S01E<absoluteEpisode>` أيضاً |
-| `aniListId` | اختياري لمسلسلات الأنمي | رقم إدخال AniList الخاص بالموسم/الجزء المحدد |
-| `aniListEpisode` | اختياري لمسلسلات الأنمي | رقم الحلقة المحلي داخل إدخال AniList المحدد |
 | `languages` | لا | افتراضي `ar,en` |
 | `maxPerLanguage` | لا | عدد أقصى لكل لغة؛ الافتراضي 20 والحد الأعلى 40 |
 
@@ -32,7 +30,7 @@
 GET https://YOUR-WORKER.workers.dev/v1/subtitles?imdbId=tt0111161&type=movie&languages=ar,en&maxPerLanguage=20
 GET https://YOUR-WORKER.workers.dev/v1/subtitles?imdbId=tt0903747&type=series&season=1&episode=1&languages=ar,en&maxPerLanguage=20
 GET https://YOUR-WORKER.workers.dev/v1/subtitles?imdbId=tt2560140&type=series&season=1&episode=1&languages=ar,en&maxPerLanguage=20
-GET https://YOUR-WORKER.workers.dev/v1/subtitles?type=series&aniListId=21&aniListEpisode=5&languages=ar,en
+GET https://YOUR-WORKER.workers.dev/v1/subtitles?imdbId=16498&type=series&season=2&episode=8&absoluteEpisode=56&languages=ar,en
 ```
 
 ## استجابة موحدة إلزامية
@@ -92,28 +90,15 @@ GET https://YOUR-WORKER.workers.dev/v1/subtitles?type=series&aniListId=21&aniLis
 
 ## مصادر Worker الخلفية
 
-- OpenSubtitles v3 Stremio addon: يستقبل IMDb ID ورقم الموسم/الحلقة المطابقين لـ IMDb.
-- Vidy: `https://subtitles.vidy.st/search?id=...` ويستخدم IMDb أو TMDB ID بحسب مرحلة البحث.
-- Wyzie: يستخدم AniList ID ورقم الحلقة المحلي مباشرة لمسلسلات الأنمي. يتطلب مفتاح API محفوظاً كسِرّ في Cloudflare باسم `WYZIE_API_KEY`.
-- SubDL Stremio addon اختياري. عنوان الـ manifest الخاص به قد يحتوي إعداداً/مفتاح API؛ خزّنه كـ Cloudflare Secret باسم `SUBDL_STREMIO_MANIFEST_URL` ولا تضعه في APK أو في إعدادات التطبيق العامة.
-
-## ترتيب هويات مسلسل الأنمي
-
-يستقبل الـ Worker هوية واحدة في كل طلب حسب مرحلة محرك Android:
-1. TMDB ID + TMDB S/E (ومعامل absolute اختياري).
-2. IMDb ID + IMDb S/E بعد تحويل ترقيم الحلقة.
-3. AniList ID + AniList episode المحلي.
-
-في طلب AniList يمكن ترك `imdbId` و`tmdbId` فارغين، بشرط إرسال `aniListId` و`aniListEpisode` مع `type=series`، والموسم/الحلقة القياسيين لأغراض التوافق مع عقد v1.
+- OpenSubtitles v3 Stremio addon: مصدر أول. يرد كائن `subtitles` يحتوي `url` و`lang` و`id`/`label` وفق بروتوكول Stremio.
+- Vidy: `https://subtitles.vidy.st/search?id=...` وهو متوافق مع سجل HAR المرسل سابقاً.
+- SubDL Stremio addon اختياري. عنوان الـ manifest الخاص به قد يحتوي إعداداً/مفتاح API؛ خزّنه في Cloudflare Worker Secret باسم `SUBDL_STREMIO_MANIFEST_URL` ولا تضعه في APK أو في إعدادات التطبيق العامة.
 
 ## إعداد Worker
 
-تُضبط الأسرار لكل Worker deployment بشكل مستقل:
-
 ```bash
-npx wrangler secret put WYZIE_API_KEY
 npx wrangler secret put SUBDL_STREMIO_MANIFEST_URL
 npx wrangler deploy
 ```
 
-يجب ضبط `WYZIE_API_KEY` في Worker 1 وWorker 2 كليهما حتى تتوفر مرحلة AniList المجانية في كليهما. عند عدم ضبطه، سيستمر الـ Worker في العمل مع هويات TMDB/IMDb ومصادرها المتاحة، لكنه لن ينفذ بحث Wyzie بالـ AniList.
+عند عدم ضبط سر SubDL، يعمل Worker مع OpenSubtitles v3 وVidy فقط.

@@ -50,20 +50,6 @@ jobs:
           echo "WORKER_URL=$WORKER_URL"         >> $GITHUB_ENV
           echo "ENCRYPTION_SECRET_KEY=$ENCRYPTION_SECRET_KEY" >> $GITHUB_ENV
           echo "X_DP_K=$X_DP_K"                 >> $GITHUB_ENV
-
-          # Fail early with actionable messages; never print secret values.
-          if [ -z "$WORKER_URL" ] && [ -z "$CLOUD_URL" ]; then
-            echo "::error::Set WORKER_URL or CLOUD_URL in GitHub Actions secrets."
-            exit 1
-          fi
-          if [ -z "$CLOUD_ANON_KEY" ] || [ -z "$ENCRYPTION_SECRET_KEY" ]; then
-            echo "::error::CLOUD_ANON_KEY and ENCRYPTION_SECRET_KEY are required for the Windows app."
-            exit 1
-          fi
-          if [ -z "$X_DP_K" ]; then
-            echo "::error::Set EXTERNAL_PANEL_DECRYPTION_KEY (or legacy X_DP_K) to enable apix.png channel links."
-            exit 1
-          fi
           
           # التحقق من وجود البصمة وتمريرها
           if [ -n "$APP_FINGERPRINT" ]; then
@@ -79,10 +65,6 @@ jobs:
           Copy-Item -Path "android\gradlew.bat" -Destination "windows\" -Force
           Copy-Item -Path "android\gradlew" -Destination "windows\" -Force
           Copy-Item -Path "android\gradle" -Destination "windows\" -Recurse -Force
-
-      - name: Run Windows unit tests
-        working-directory: windows
-        run: .\gradlew.bat :app:test --no-daemon --stacktrace
 
       - name: Build MSI + EXE
         working-directory: windows

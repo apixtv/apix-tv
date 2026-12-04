@@ -22,7 +22,6 @@ fun PlayerHost(stream: StreamConfig, onClose: () -> Unit) {
         stream.playerType.equals("jw_web", true) ||
         !stream.drmKey.isNullOrBlank() ||
         !stream.drmLicenseUrl.isNullOrBlank() ||
-        !stream.subtitleUrl.isNullOrBlank() ||
         stream.url.endsWith(".mpd", true)
     }
     var resizeMode by remember { mutableStateOf(0) } // 0 contain, 1 fill, 2 cover

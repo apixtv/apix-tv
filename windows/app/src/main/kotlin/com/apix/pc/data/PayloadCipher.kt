@@ -64,29 +64,6 @@ object PayloadCipher {
         return String(cipher.doFinal(ct), Charsets.UTF_8)
     }
 
-    /**
-     * Decrypt panel-generated apix.png stream envelopes. This key is EXTERNAL_PANEL_DECRYPTION_KEY
-     * (baked as X_DP_K), intentionally separate from the backend payload key above.
-     */
-    fun decryptExternal(envelope: String): String {
-        val raw = ApixConfig.externalDecryptKey.trim()
-        require(raw.isNotBlank()) { "EXTERNAL_PANEL_DECRYPTION_KEY is missing (X_DP_K)" }
-        val key = decodeKey(raw)
-        val obj = JSONObject(envelope)
-        val iv = decodeBase64(obj.getString("iv"))
-        val data = decodeBase64(obj.getString("data"))
-        require(iv.size == IV_LEN) { "bad external IV length" }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, iv))
-        return String(cipher.doFinal(data), Charsets.UTF_8)
-    }
-
-    private fun decodeBase64(raw: String): ByteArray {
-        val normalized = raw.trim().replace('-', '+').replace('_', '/')
-        val padded = normalized + "=".repeat((4 - normalized.length % 4) % 4)
-        return Base64.getDecoder().decode(padded)
-    }
-
     /** Accept both encrypted gateway envelopes and legacy/plain JSON. */
     fun decryptIfNeeded(payload: String): String {
         val obj = runCatching { JSONObject(payload) }.getOrNull() ?: return payload
