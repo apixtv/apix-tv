@@ -6,6 +6,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import com.apix.pc.data.StreamConfig
 
 /**
@@ -15,6 +16,42 @@ import com.apix.pc.data.StreamConfig
  */
 @Composable
 fun PlayerHost(stream: StreamConfig, onClose: () -> Unit, onSwitchChannel: ((com.apix.pc.data.Channel) -> Unit)? = null) {
+    // ok.ru live links are first turned into their HLS playlist (Android OkRuExtractor).
+    if (OkRuResolver.isLiveUrl(stream.url)) {
+        var resolved by remember(stream) { mutableStateOf<StreamConfig?>(null) }
+        var failed by remember(stream) { mutableStateOf(false) }
+        var attempt by remember(stream) { mutableStateOf(0) }
+        LaunchedEffect(stream, attempt) {
+            val hls = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { OkRuResolver.resolve(stream.url) }
+            if (hls == null) failed = true
+            else resolved = stream.copy(
+                url = hls,
+                userAgent = stream.userAgent ?: OkRuResolver.UA,
+                referer = stream.referer ?: "https://ok.ru/",
+                origin = stream.origin ?: "https://ok.ru",
+            )
+        }
+        val ready = resolved
+        if (ready != null) { PlayerHost(ready, onClose, onSwitchChannel); return }
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                if (failed) {
+                    Text("تعذر تشغيل بث ok.ru", color = Color.White)
+                    Spacer(Modifier.height(12.dp))
+                    Row {
+                        Button(onClick = { OkRuResolver.clearCache(stream.url); failed = false; resolved = null; attempt++ }) { Text("إعادة المحاولة") }
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(onClick = onClose) { Text("رجوع") }
+                    }
+                } else {
+                    CircularProgressIndicator(color = Color(0xFFFFD24A))
+                    Spacer(Modifier.height(12.dp))
+                    Text("جارٍ تجهيز البث…", color = Color.White)
+                }
+            }
+        }
+        return
+    }
     val useJcef = remember(stream) {
         stream.playerType.equals("webview", true) ||
         stream.playerType.equals("shaka_web", true) ||

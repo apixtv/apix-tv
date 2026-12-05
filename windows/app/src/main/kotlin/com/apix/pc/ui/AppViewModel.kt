@@ -121,7 +121,11 @@ class AppViewModel(private val scope: CoroutineScope) {
     /** Builds the player config for a channel exactly like Android's PlayerConfig mapping. */
     fun streamFor(c: Channel, packageChannels: List<Channel> = emptyList()): StreamConfig? {
         val s = c.effectiveStream ?: return null
-        val url = s.url ?: return null
+        val url = s.url?.takeIf { it.isNotBlank() }
+            ?: s.servers.firstOrNull()?.url
+            ?: s.fallbackServers.firstOrNull()?.url
+            ?: s.backupUrl?.takeIf { it.isNotBlank() }
+            ?: return null
         val subs = listOfNotNull(s.subtitleUrl?.let { com.apix.pc.data.SubtitleTrack(url = it, label = "ترجمة", source = "embedded") })
         return StreamConfig(
             url = url,

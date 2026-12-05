@@ -88,6 +88,8 @@ compose.desktop {
                 shortcut = true
                 dirChooser = true
                 perUserInstall = true
+                // Installer, Start-menu shortcut and .exe use the Android launcher icon.
+                iconFile.set(project.file("icons/apix.ico"))
             }
 
             modules("java.sql", "jdk.unsupported", "java.naming", "jdk.httpserver")

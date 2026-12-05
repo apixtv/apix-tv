@@ -28,6 +28,10 @@ data class StreamSpec(
     val subtitleUrl: String? = null,
     val logoOverlay: LogoOverlay? = null,
 ) {
+    /** Has something the player can open (a link, a server list or fallback servers). */
+    val isPlayable: Boolean get() =
+        !url.isNullOrBlank() || servers.isNotEmpty() || fallbackServers.isNotEmpty() || !backupUrl.isNullOrBlank()
+
     companion object {
         /**
          * Accepts both shapes the admin panel has shipped for desktop streams:
@@ -171,6 +175,8 @@ data class Channel(
     val windowsActionType: String?,
     val windowsStream: StreamSpec?,
     val webStream: StreamSpec?,
+    /** The panel's Android stream; Windows falls back to it like iOS does (ServerSchemaExporter). */
+    val androidStream: StreamSpec? = null,
     val offlineCacheEnabled: Boolean,
     val cacheVersion: Long = 1L,
     val forcedAspectRatio: String? = null,
@@ -178,8 +184,15 @@ data class Channel(
     /** Per-channel PIN — when set, prompt the user before opening the player. */
     val pinCode: String? = null
 ) {
-    val effectiveStream: StreamSpec? get() = windowsStream ?: webStream
-    val effectivePlayer: String get() = (windowsActionType ?: "native")
+    /**
+     * The panel saves an EMPTY Windows stream (`{url:""}`) for channels configured only for
+     * Android/web. That empty object used to win over the real link, so the channel opened
+     * nothing. Pick the first stream that actually has a link: Windows → Android → web.
+     */
+    val effectiveStream: StreamSpec? get() =
+        listOfNotNull(windowsStream, androidStream, webStream).firstOrNull { it.isPlayable }
+    private val usesWindowsStream: Boolean get() = windowsStream?.isPlayable == true
+    val effectivePlayer: String get() = if (usesWindowsStream) (windowsActionType ?: "native") else "native"
 
     companion object {
         fun fromJson(o: JSONObject): Channel {
@@ -197,6 +210,7 @@ data class Channel(
                 windowsActionType = o.optString("windows_action_type").takeIf { it.isNotBlank() },
                 windowsStream = StreamSpec.fromJson(ws),
                 webStream = StreamSpec.fromJson(o.optJSONObject("web_stream")),
+                androidStream = StreamSpec.fromJson(o.optJSONObject("android_stream")),
                 offlineCacheEnabled = o.optBoolean("offline_cache_enabled", false),
                 cacheVersion = o.optLong("cache_version", 1L),
                 forcedAspectRatio = ws?.optString("forcedAspectRatio")?.takeIf { it.isNotBlank() },

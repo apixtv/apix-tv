@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -24,11 +25,13 @@ fun main(args: Array<String>) {
     val deepLink = DeepLinkArgs.parse(args)
 
     application {
-        val windowState = rememberWindowState()
+        val windowState = rememberWindowState(size = androidx.compose.ui.unit.DpSize(1280.dp, 800.dp))
         Window(
             onCloseRequest = ::exitApplication,
             state = windowState,
-            title = "APiX TV"
+            title = "APiX TV",
+            // Same launcher artwork as the Android app (taskbar + title bar).
+            icon = androidx.compose.ui.res.painterResource("apix_icon.png")
         ) {
             CompositionLocalProvider(
                 com.apix.pc.ui.LocalAppWindow provides window,
