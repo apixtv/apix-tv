@@ -14,6 +14,22 @@ export type Database = {
   }
   public: {
     Tables: {
+      admin_users: {
+        Row: {
+          created_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       app_notifications: {
         Row: {
           action: Json | null
@@ -767,7 +783,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      check_vip_device: {
+        Args: { p_code: string; p_device_id: string }
+        Returns: Json
+      }
+      get_public_gate_config: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
     }
     Enums: {
       [_ in never]: never
