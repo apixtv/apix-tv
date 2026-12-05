@@ -8,6 +8,7 @@ import NotificationManager from '@/components/admin/NotificationManager';
 import AdConfigManager from '@/components/admin/AdConfigManager';
 import SecurityConfigManager from '@/components/admin/SecurityConfigManager';
 import AppUpdateManager from '@/components/admin/AppUpdateManager';
+import IosUpdateManager from '@/components/admin/IosUpdateManager';
 import GateConfigManager from '@/components/admin/GateConfigManager';
 import AdminUsersManager from '@/components/admin/AdminUsersManager';
 import BanConfigManager from '@/components/admin/BanConfigManager';
@@ -281,6 +282,7 @@ const AdminDashboard: React.FC = () => {
               {/* Full system settings: Import JSON + Bulk offline cache + Encrypt + GitHub + behavior */}
               <SystemSettingsManager />
               <AppUpdateManager />
+              <IosUpdateManager />
 
               <div className="bg-card rounded-2xl p-6 border border-border space-y-6">
                 <h3 className="text-lg font-bold text-foreground">إعدادات عامة</h3>

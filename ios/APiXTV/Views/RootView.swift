@@ -11,6 +11,7 @@ struct RootView: View {
     @State private var playerChannel: Channel?
     @State private var showingSearch = false
     @State private var pinPrompt: PinPromptContext?
+    @State private var showingCodeEntry = false
 
     var body: some View {
         Group {
@@ -30,9 +31,22 @@ struct RootView: View {
                     HomeHubView(
                         onLive: { navigationPath.append(.live) },
                         onMovies: { navigationPath.append(.media) },
-                        onSettings: { navigationPath.append(.settings) }
+                        onSettings: { navigationPath.append(.settings) },
+                        onCode: { showingCodeEntry = true }
                     )
                     .toolbar(.hidden, for: .navigationBar)
+                    .sheet(isPresented: $showingCodeEntry) {
+                        // Same screen as the gate: channel name, link, User-Agent, Referer,
+                        // Origin, play and Telegram; a VIP/activation code typed in the link
+                        // field is verified for this device.
+                        GateView(onSubmitCode: { code in
+                            let failure = await viewModel.verifyAccessCode(code)
+                            if failure == nil { showingCodeEntry = false }
+                            return failure
+                        }, onClose: { showingCodeEntry = false })
+                        .environmentObject(viewModel)
+                        .preferredColorScheme(.dark)
+                    }
                     .navigationDestination(for: Route.self) { route in
                         switch route {
                         case .live:
@@ -73,6 +87,12 @@ struct RootView: View {
                         )
                     }
                 }
+            }
+        }
+        .overlay {
+            // Update from the admin panel: forced updates block the whole app.
+            if let update = viewModel.iosUpdate, update.mustForce || !viewModel.iosUpdateDismissed {
+                IosUpdateView(update: update) { viewModel.iosUpdateDismissed = true }
             }
         }
         .task { await viewModel.bootstrap() }
@@ -319,6 +339,37 @@ struct MainHomeView: View {
     // ── iPad / Landscape layout (مطابق للأندرويد Landscape) ──────────
     private var iPadLayout: some View {
         HStack(spacing: 0) {
+            // Content first and the category rail LAST, in a fixed left-to-right order, so the
+            // Live sidebar sits on the RIGHT like the Android landscape/TV layout.
+            // المحتوى الرئيسي
+            VStack(spacing: 0) {
+                HStack {
+                    if let name = categories.first(where: { $0.id == selectedCategoryID })?.name {
+                        Text(name.uppercased())
+                            .font(.system(size: 20, weight: .heavy))
+                            .foregroundStyle(.white)
+                    }
+                    Spacer()
+                    Button(action: onOpenSearch) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.white)
+                            .font(.system(size: 20, weight: .bold))
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+
+                ScrollView {
+                    // Adaptive columns: 3 in iPad portrait, 4-5 in landscape, never squeezed.
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 240), spacing: 12)], spacing: 12) {
+                        ForEach(channels) { ch in
+                            ChannelCardView(channel: ch, onTap: { onSelectChannel(ch) })
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+            .background(AppTheme.background)
             // القائمة الجانبية
             VStack(alignment: .center, spacing: 24) {
                 VStack(spacing: 2) {
@@ -361,39 +412,13 @@ struct MainHomeView: View {
                 }
                 Spacer()
             }
-            .frame(width: 200)
+            .frame(width: 210)
             .background(Color(red: 0.07, green: 0.07, blue: 0.07))
+            // Arabic category names read right-to-left inside the rail.
+            .environment(\.layoutDirection, .rightToLeft)
 
-            // المحتوى الرئيسي
-            VStack(spacing: 0) {
-                HStack {
-                    if let name = categories.first(where: { $0.id == selectedCategoryID })?.name {
-                        Text(name.uppercased())
-                            .font(.system(size: 20, weight: .heavy))
-                            .foregroundStyle(.white)
-                    }
-                    Spacer()
-                    Button(action: onOpenSearch) {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundStyle(.white)
-                            .font(.system(size: 20, weight: .bold))
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
-
-                let cols = gridColumns(hSize: hSize)
-                ScrollView {
-                    LazyVGrid(columns: cols, spacing: 12) {
-                        ForEach(channels) { ch in
-                            ChannelCardView(channel: ch, onTap: { onSelectChannel(ch) })
-                        }
-                    }
-                    .padding(16)
-                }
-            }
-            .background(AppTheme.background)
         }
+        .environment(\.layoutDirection, .leftToRight)
         .background(AppTheme.background.ignoresSafeArea())
     }
 
@@ -639,7 +664,10 @@ struct SettingsRow: View {
 struct GateView: View {
     /// Returns nil on success, otherwise the message to show (same flow as Android GateActivity).
     let onSubmitCode: (String) async -> String?
+    /// Set when shown as a sheet from the hub (adds a close button).
+    var onClose: (() -> Void)? = nil
     @EnvironmentObject private var viewModel: AppViewModel
+    @State private var origin = ""
     @State private var name = ""
     @State private var link = ""
     @State private var userAgent = ""
@@ -668,6 +696,7 @@ struct GateView: View {
                     GateField(title: "رابط القناة", text: $link, keyboard: .URL)
                     GateField(title: "يوزر ايجنت", text: $userAgent)
                     GateField(title: "ريفرر", text: $referer, keyboard: .URL)
+                    GateField(title: "Origin", text: $origin, keyboard: .URL)
                     GateField(title: "ClearKey", text: $clearKey)
                 }
 
@@ -712,6 +741,19 @@ struct GateView: View {
             .frame(maxWidth: .infinity)
         }
         .background(Color.black.ignoresSafeArea())
+        .overlay(alignment: .topLeading) {
+            if let onClose {
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(Color.white.opacity(0.12)))
+                }
+                .apixPlainButton()
+                .padding(16)
+            }
+        }
         .environment(\.layoutDirection, .rightToLeft)
         .fullScreenCover(item: $previewChannel) { channel in
             let externalURL = channel.playbackURL ?? channel.externalUrl ?? ""
@@ -771,7 +813,7 @@ struct GateView: View {
             externalUrl: nil,
             preferredPlayer: nil,
             iosActionType: input.lowercased().contains(".mpd") ? "webview" : "native",
-            webStream: StreamConfig(url: input, userAgent: userAgent.nilIfEmpty, referrer: referer.nilIfEmpty, cookies: nil, origin: nil, drm: drm),
+            webStream: StreamConfig(url: input, userAgent: userAgent.nilIfEmpty, referrer: referer.nilIfEmpty, cookies: nil, origin: origin.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty, drm: drm),
             androidStream: nil,
             iosStream: nil,
             androidActionType: nil,
@@ -1016,4 +1058,60 @@ struct PlayerWebView: UIViewRepresentable {
 
 extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+
+/// Update published for iOS from the admin panel. Forced: covers the app with no way out
+/// except updating. Optional: can be dismissed for this session.
+struct IosUpdateView: View {
+    let update: IosUpdateConfig
+    let onLater: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(update.mustForce ? 1 : 0.75).ignoresSafeArea()
+            VStack(spacing: 16) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 56))
+                    .foregroundStyle(AppTheme.gold)
+                Text(update.mustForce ? "تحديث إجباري" : "تحديث جديد متوفر")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.white)
+                if !update.versionName.isEmpty {
+                    Text("الإصدار \(update.versionName) • المثبت \(IosUpdateConfig.installedVersion)")
+                        .font(.system(size: 13))
+                        .foregroundStyle(AppTheme.muted)
+                }
+                Text(update.message.isEmpty ? "يرجى تحديث التطبيق للاستمرار." : update.message)
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                if let url = URL(string: update.downloadUrl), !update.downloadUrl.isEmpty {
+                    Button { UIApplication.shared.open(url) } label: {
+                        Text("تحديث الآن")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.black)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(AppTheme.gold)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .apixPlainButton()
+                }
+                if !update.mustForce {
+                    Button(action: onLater) {
+                        Text("لاحقاً")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(AppTheme.muted)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .apixPlainButton()
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 420)
+            .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.08, green: 0.08, blue: 0.08)))
+            .padding(24)
+        }
+        .environment(\.layoutDirection, .rightToLeft)
+    }
 }

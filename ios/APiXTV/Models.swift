@@ -307,6 +307,29 @@ struct GateConfig {
     var bypassCode: String = ""
 }
 
+/// Admin panel "تحديث iOS" (system_settings.iosAppUpdate).
+struct IosUpdateConfig: Equatable {
+    var isActive: Bool
+    var forceUpdate: Bool
+    var versionName: String
+    /// Builds (CFBundleVersion) below this are forced to update; 0 = compare versionName only.
+    var requiredBuild: Int
+    var message: String
+    var downloadUrl: String
+
+    static var installedVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+    static var installedBuild: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0 }
+
+    /// True when the installed app is older than the version the panel published.
+    var isNewerThanInstalled: Bool {
+        if requiredBuild > 0 && Self.installedBuild < requiredBuild { return true }
+        guard !versionName.isEmpty else { return false }
+        return versionName.compare(Self.installedVersion, options: .numeric) == .orderedDescending
+    }
+
+    var mustForce: Bool { forceUpdate && isNewerThanInstalled }
+}
+
 struct BanVerdict: Codable {
     let status: String
     let ban_until: String?

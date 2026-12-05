@@ -9,6 +9,8 @@ struct HomeHubView: View {
     let onLive: () -> Void
     let onMovies: () -> Void
     let onSettings: () -> Void
+    /// Opens the manual "code / link" screen (VIP code or a stream URL with headers).
+    var onCode: (() -> Void)? = nil
 
     @Environment(\.horizontalSizeClass) private var hSize
     @State private var now = Date()
@@ -31,8 +33,11 @@ struct HomeHubView: View {
 
     var body: some View {
         GeometryReader { geo in
-            // iPad behaves like the Android TV / landscape layout.
-            let tvLayout = hSize == .regular || geo.size.width > geo.size.height
+            // Landscape (iPhone or iPad) uses the three poster tiles side by side, like Android
+            // TV. iPad PORTRAIT is tall and narrow: three posters there were squeezed, so it uses
+            // the stacked wide tiles, larger and centred.
+            let tvLayout = geo.size.width > geo.size.height
+            let padPortrait = !tvLayout && hSize == .regular
             VStack(spacing: 0) {
                 topBar
                 Spacer().frame(height: tvLayout ? 8 : 28)
@@ -47,18 +52,19 @@ struct HomeHubView: View {
                     .padding(.vertical, geo.size.height * 0.02)
                     .frame(maxHeight: .infinity)
                 } else {
-                    VStack(spacing: 14) {
+                    VStack(spacing: padPortrait ? 22 : 14) {
                         ForEach(tiles) { tile in HubWideTile(tile: tile).frame(maxHeight: .infinity) }
                     }
-                    .frame(maxHeight: .infinity)
+                    .frame(maxWidth: padPortrait ? 640 : .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity)
                 }
                 Spacer().frame(height: 10)
                 Text("كل ما تحب .. في مكان واحد")
                     .font(.system(size: 12))
                     .foregroundStyle(Color(red: 0xBF / 255.0, green: 0xA9 / 255.0, blue: 0x78 / 255.0))
             }
-            .padding(.horizontal, tvLayout ? 40 : 16)
-            .padding(.vertical, tvLayout ? 20 : 18)
+            .padding(.horizontal, tvLayout ? 40 : (padPortrait ? 48 : 16))
+            .padding(.vertical, tvLayout ? 20 : (padPortrait ? 32 : 18))
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .background(
@@ -88,6 +94,10 @@ struct HomeHubView: View {
                     .foregroundStyle(Color(red: 0xD9 / 255.0, green: 0xC7 / 255.0, blue: 0x9B / 255.0))
             }
             Spacer()
+            if let onCode {
+                HubRoundIcon(systemName: "key.fill", action: onCode)
+                Spacer().frame(width: 12)
+            }
             HubRoundIcon(systemName: "bell.fill") { showNotifications = true }
             Spacer().frame(width: 12)
             HubRoundIcon(systemName: "person.fill") { showProfile = true }

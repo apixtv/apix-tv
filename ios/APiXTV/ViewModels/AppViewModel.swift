@@ -21,6 +21,9 @@ final class AppViewModel: ObservableObject {
     @Published var gateConfig = GateConfig()
     @Published var searchQuery = ""
     @Published var errorMessage: String?
+    /// Update published from the admin panel for iOS; RootView shows it (blocking when forced).
+    @Published var iosUpdate: IosUpdateConfig?
+    @Published var iosUpdateDismissed = false
 
     /// Set when an external `apix://` or `https://apix-panal.vercel.app/watch.html`
     /// link is opened. RootView observes this and presents the player full-screen.
@@ -87,7 +90,12 @@ final class AppViewModel: ObservableObject {
         async let verdict = handshake.validateCurrentDevice()
         async let bundle = api.fetchBundle()
         async let settings = api.fetchAppSettings()
-        async let gate = api.fetchGateConfig()
+        async let gate = gateConfigWithFallback()
+        Task {
+            let update = await api.fetchIosUpdate()
+            iosUpdate = (update?.isNewerThanInstalled == true) ? update : nil
+        }
+        await revalidateVipAccess()
 
         let currentVerdict = await verdict
         if currentVerdict.status == "PERMA_BAN" || currentVerdict.status == "TEMP_BAN" || currentVerdict.status == "TAMPERED_MOD" {
@@ -210,6 +218,41 @@ final class AppViewModel: ObservableObject {
         }
         return (result["message"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "كود غير صحيح"
     }
+
+    private let gateCacheKey = "ios_gate_config_cache_v1"
+
+    /// Gate settings from the server; when the server is unreachable, the last settings seen,
+    /// so an enabled gate is never skipped just because the request failed.
+    private func gateConfigWithFallback() async -> GateConfig {
+        let d = UserDefaults.standard
+        if let fresh = await api.fetchGateConfigIfReachable() {
+            d.set(["enabled": fresh.enabled, "title": fresh.title, "subtitle": fresh.subtitle,
+                   "telegramUrl": fresh.telegramURL, "bypassCode": fresh.bypassCode], forKey: gateCacheKey)
+            return fresh
+        }
+        guard let cached = d.dictionary(forKey: gateCacheKey) else { return GateConfig() }
+        return GateConfig(
+            enabled: cached["enabled"] as? Bool ?? false,
+            title: cached["title"] as? String ?? "APiX TV",
+            subtitle: cached["subtitle"] as? String ?? "",
+            telegramURL: cached["telegramUrl"] as? String ?? "https://t.me/apix_tv",
+            bypassCode: cached["bypassCode"] as? String ?? ""
+        )
+    }
+
+    /// Android `GateActivity.revalidateBypass`: a VIP code stays valid only while this device is
+    /// still linked to an active account. Removed/banned devices lose access at the next launch.
+    private func revalidateVipAccess() async {
+        let d = UserDefaults.standard
+        guard let code = d.string(forKey: vipCodeKey), !code.isEmpty else { return }
+        if let valid = await api.checkVipDevice(code: code, deviceId: KeychainDeviceID.get()), !valid {
+            d.removeObject(forKey: vipCodeKey)
+            d.removeObject(forKey: "ios_vip_username")
+            d.removeObject(forKey: "ios_vip_expires_at")
+        }
+    }
+
+    var isVipActive: Bool { hasVipAccess() }
 
     private let vipCodeKey = "ios_vip_access_code"
     private func hasVipAccess() -> Bool {

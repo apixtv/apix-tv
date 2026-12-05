@@ -170,6 +170,7 @@ final class MoviesStore: ObservableObject {
     @Published var searchResults: [MediaItem] = []
     @Published var searchLoading = false
     @Published var searchQuery = ""
+    @Published private(set) var history: [MoviesHistoryEntry] = MoviesHistoryStore.load()
 
     private let api = MediaAPI()
     private var loaded = false
@@ -222,6 +223,13 @@ final class MoviesStore: ObservableObject {
 
     func pathFor(browseKey: String) -> (String, MediaKind)? {
         if let section = MoviesSection(rawValue: browseKey) { return (section.path, section.kind) }
+        if browseKey.hasPrefix("genre:") {
+            let parts = browseKey.split(separator: ":").map(String.init)
+            guard parts.count == 3, let genre = moviesGenres.first(where: { $0.slug == parts[1] }) else { return nil }
+            let isMovie = parts[2] == "movie"
+            guard let path = genre.path(isMovie: isMovie) else { return nil }
+            return (path, isMovie ? .movie : .series)
+        }
         if browseKey.hasPrefix("studio:") {
             let parts = browseKey.split(separator: ":").map(String.init)
             guard parts.count == 3, let studio = moviesStudios.first(where: { $0.id == parts[1] }) else { return nil }
@@ -281,6 +289,36 @@ final class MoviesStore: ObservableObject {
 
     private func safeSearch(_ q: String, _ kind: MediaKind) async -> [MediaItem] {
         (try? await api.search(q, kind: kind)) ?? []
+    }
+
+    // MARK: Watch history ("آخر ما تم مشاهدته")
+
+    func recordHistory(_ request: MediaPlaybackRequest) {
+        let item = request.item
+        guard !item.id.isEmpty, !item.id.hasPrefix("collection:") else { return }
+        let entry = MoviesHistoryEntry(
+            item: item,
+            season: request.episode?.seasonNumber ?? request.season,
+            episodeNumber: request.episode?.number,
+            episodeTitle: request.episode?.title ?? "",
+            episodeAniListId: request.episode?.aniListId ?? 0,
+            episodeAniListEpisode: request.episode?.aniListEpisode ?? 0,
+            updatedAt: Date()
+        )
+        var list = history.filter { $0.id != item.id }
+        list.insert(entry, at: 0)
+        history = Array(list.prefix(MoviesHistoryStore.maxItems))
+        MoviesHistoryStore.save(history)
+    }
+
+    func removeHistory(_ id: String) {
+        history.removeAll { $0.id == id }
+        MoviesHistoryStore.save(history)
+    }
+
+    func clearHistory() {
+        history = []
+        MoviesHistoryStore.save(history)
     }
 
     // MARK: Favourites

@@ -130,7 +130,15 @@ final class CloudAPI {
     }
 
     func fetchGateConfig() async -> GateConfig {
-        guard let value = try? await fetchSettingValue(key: "gateConfig") as? [String: Any] else { return GateConfig() }
+        await fetchGateConfigIfReachable() ?? GateConfig()
+    }
+
+    /// nil when the server could not be reached (as opposed to "gate disabled"), so the app
+    /// can fall back to the last gate settings it saw instead of silently skipping the gate.
+    func fetchGateConfigIfReachable() async -> GateConfig? {
+        let raw: Any?
+        do { raw = try await fetchSettingValue(key: "gateConfig") } catch { return nil }
+        guard let value = raw as? [String: Any] else { return GateConfig() }
         return GateConfig(
             enabled: value["enabled"] as? Bool ?? false,
             title: value["title"] as? String ?? "APiX TV",
@@ -138,6 +146,36 @@ final class CloudAPI {
             telegramURL: value["telegramUrl"] as? String ?? "https://t.me/apix_tv",
             bypassCode: value["bypassCode"] as? String ?? ""
         )
+    }
+
+    /// Android `SupabaseDataManager.checkVipDeviceStatus`: is this device still linked to the
+    /// VIP code (account active, device not removed or banned)? nil = could not check.
+    func checkVipDevice(code: String, deviceId: String) async -> Bool? {
+        guard let raw = try? await fetchSettingValue(key: "vip_access_accounts") as? [String: Any] else { return nil }
+        let accounts = raw["accounts"] as? [[String: Any]] ?? []
+        guard let account = accounts.first(where: { ($0["code"] as? String ?? "").caseInsensitiveCompare(code) == .orderedSame }) else {
+            return false
+        }
+        if (account["active"] as? Bool) == false { return false }
+        let linked = account["linked_devices"] as? [[String: Any]] ?? []
+        guard let device = linked.first(where: { ($0["device_id"] as? String ?? "").caseInsensitiveCompare(deviceId) == .orderedSame }) else {
+            return false
+        }
+        return !((device["banned"] as? Bool) ?? false)
+    }
+
+    /// iOS update settings from the admin panel (`system_settings.iosAppUpdate`).
+    func fetchIosUpdate() async -> IosUpdateConfig? {
+        guard let value = try? await fetchSettingValue(key: "iosAppUpdate") as? [String: Any] else { return nil }
+        let config = IosUpdateConfig(
+            isActive: value["isActive"] as? Bool ?? false,
+            forceUpdate: value["forceUpdate"] as? Bool ?? false,
+            versionName: value["versionName"] as? String ?? "",
+            requiredBuild: (value["requiredBuild"] as? Int) ?? Int(value["requiredBuild"] as? String ?? "") ?? 0,
+            message: value["message"] as? String ?? "",
+            downloadUrl: value["downloadUrl"] as? String ?? ""
+        )
+        return config.isActive ? config : nil
     }
 
     private func fetchSettingValue(key: String) async throws -> Any? {

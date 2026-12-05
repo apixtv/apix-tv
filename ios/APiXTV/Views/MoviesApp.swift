@@ -55,6 +55,8 @@ enum MoviesRoute: Hashable {
     case detail(MediaItem)
     case search
     case favorites
+    case history
+    case genre(String)
 }
 
 struct MoviesAppView: View {
@@ -71,7 +73,7 @@ struct MoviesAppView: View {
             let wide = hSize == .regular || geo.size.width > geo.size.height
             let dedicated = stack.last.map { route -> Bool in
                 switch route {
-                case .detail, .search, .collection, .studio: return true
+                case .detail, .search, .collection, .studio, .genre: return true
                 default: return false
                 }
             } ?? false
@@ -123,7 +125,7 @@ struct MoviesAppView: View {
             open: { push(.detail($0)) },
             push: { push($0) },
             back: { pop() },
-            play: { playback = $0 },
+            play: { request in store.recordHistory(request); playback = request },
             exit: onExit
         )
         Group {
@@ -135,6 +137,10 @@ struct MoviesAppView: View {
                     MoviesSearchScreen(actions: actions)
                 case .favorites:
                     MoviesFavoritesScreen(actions: actions)
+                case .history:
+                    MoviesHistoryScreen(actions: actions)
+                case .genre(let slug):
+                    MoviesGenreScreen(slug: slug, actions: actions).id(slug)
                 case .collection(let item):
                     MoviesCollectionScreen(collection: item, actions: actions).id(item.id)
                 case .studio(let id):
@@ -608,6 +614,7 @@ struct MoviesDashboardScreen: View {
                             .padding(.horizontal, 18)
                         }
                     }
+                    MoviesHistoryRail(actions: actions)
                     rail(.moviesForeign, title: "أفلام")
                     rail(.seriesForeign, title: "مسلسلات")
                     if !store.animeSeries.isEmpty {
@@ -626,6 +633,7 @@ struct MoviesDashboardScreen: View {
                             ApixPosterRail(items: Array(store.upcoming.prefix(18)), showDate: true) { actions.open($0) }
                         }
                     }
+                    MoviesGenreRail(actions: actions)
                     VStack(alignment: .leading, spacing: 14) {
                         ApixSectionHeader(title: "سلاسل الأفلام").padding(.horizontal, 18)
                         ScrollView(.horizontal, showsIndicators: false) {
