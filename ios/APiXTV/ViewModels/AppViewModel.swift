@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import CryptoKit
 import UIKit
 
 @MainActor
@@ -84,7 +85,7 @@ final class AppViewModel: ObservableObject {
                 }
             sideMenus = cachedSubs
             selectedCategoryID = selectedCategoryID ?? categories.first?.id
-            launchState = .ready
+            launchState = isAuthorized() ? .ready : .gate
         }
 
         async let verdict = handshake.validateCurrentDevice()
@@ -120,7 +121,7 @@ final class AppViewModel: ObservableObject {
                 // settings/gate and skip rebuilding the lists.
                 appSettings = await settings
                 gateConfig = await gate
-                if gateConfig.enabled && storedBypassCode() != gateConfig.bypassCode && !hasVipAccess() {
+                if !isAuthorized() {
                     launchState = .gate
                 } else {
                     launchState = .ready
@@ -172,7 +173,7 @@ final class AppViewModel: ObservableObject {
                 .mapValues { list in list.map { $0.asChannel() } }
             SecureCacheManager.reconcileSubChannels(remote: groupedSubsForCache)
 
-            if gateConfig.enabled && storedBypassCode() != gateConfig.bypassCode && !hasVipAccess() {
+            if !isAuthorized() {
                 launchState = .gate
             } else {
                 launchState = .ready
@@ -182,41 +183,39 @@ final class AppViewModel: ObservableObject {
             // Offline mode: if we have cached content, stay on .ready so the
             // user can still browse categories + images + channels.
             if case .loading = launchState {
-                launchState = cachedChannels.isEmpty ? .ready : .ready
+                launchState = isAuthorized() ? .ready : .gate
             }
         }
     }
 
-    func verifyGate(code: String) -> Bool {
-        guard !gateConfig.bypassCode.isEmpty, code == gateConfig.bypassCode else { return false }
-        UserDefaults.standard.set(code, forKey: bypassKey)
-        launchState = .ready
-        return true
-    }
-
-    /// Android GateActivity flow: the master code opens locally; any other code (VIP /
-    /// activation, letters and digits) is checked by `verify-access-code` for this device.
+    /// Android GateActivity flow: every code (master or VIP / activation) is checked by the
+    /// `verify-access-code` edge function for this device; the master code is never on the device.
     /// Returns nil on success, otherwise the message to show.
     func verifyAccessCode(_ raw: String) async -> String? {
         let code = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !code.isEmpty else { return "أدخل كود الدخول" }
-        if !gateConfig.bypassCode.isEmpty, code.caseInsensitiveCompare(gateConfig.bypassCode) == .orderedSame {
-            _ = verifyGate(code: gateConfig.bypassCode)
-            return nil
-        }
         let model = "Apple " + UIDevice.current.model
         guard let result = await api.verifyAccessCode(code: code, deviceId: KeychainDeviceID.get(), model: model) else {
             return "تعذر الاتصال بالسيرفر"
         }
         if result["success"] as? Bool == true {
             let d = UserDefaults.standard
-            d.set(code, forKey: vipCodeKey)
-            d.set(result["username"] as? String ?? "", forKey: "ios_vip_username")
-            d.set(result["expires_at"] as? String ?? "", forKey: "ios_vip_expires_at")
+            if result["is_master"] as? Bool == true {
+                d.set(code, forKey: bypassKey)
+            } else {
+                d.set(code, forKey: vipCodeKey)
+                d.set(result["username"] as? String ?? "", forKey: "ios_vip_username")
+                d.set(result["expires_at"] as? String ?? "", forKey: "ios_vip_expires_at")
+            }
             launchState = .ready
             return nil
         }
         return (result["message"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "كود غير صحيح"
+    }
+
+    private static func codeHash(_ code: String) -> String {
+        let normalized = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return SHA256.hash(data: Data(normalized.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     private let gateCacheKey = "ios_gate_config_cache_v1"
@@ -227,7 +226,7 @@ final class AppViewModel: ObservableObject {
         let d = UserDefaults.standard
         if let fresh = await api.fetchGateConfigIfReachable() {
             d.set(["enabled": fresh.enabled, "title": fresh.title, "subtitle": fresh.subtitle,
-                   "telegramUrl": fresh.telegramURL, "bypassCode": fresh.bypassCode], forKey: gateCacheKey)
+                   "telegramUrl": fresh.telegramURL, "bypassHash": fresh.bypassHash], forKey: gateCacheKey)
             return fresh
         }
         guard let cached = d.dictionary(forKey: gateCacheKey) else { return GateConfig() }
@@ -236,7 +235,7 @@ final class AppViewModel: ObservableObject {
             title: cached["title"] as? String ?? "APiX TV",
             subtitle: cached["subtitle"] as? String ?? "",
             telegramURL: cached["telegramUrl"] as? String ?? "https://t.me/apix_tv",
-            bypassCode: cached["bypassCode"] as? String ?? ""
+            bypassHash: cached["bypassHash"] as? String ?? ""
         )
     }
 
@@ -255,6 +254,15 @@ final class AppViewModel: ObservableObject {
     var isVipActive: Bool { hasVipAccess() }
 
     private let vipCodeKey = "ios_vip_access_code"
+    /// Same rule as Android (GateActivity.isBypassed || VIP): until this device has entered the
+    /// master code or a valid VIP / activation code, the app always opens on the gate screen.
+    private func isAuthorized() -> Bool {
+        if hasVipAccess() { return true }
+        let stored = storedBypassCode()
+        // The admin changing the master code revokes devices that entered the old one.
+        return !stored.isEmpty && (gateConfig.bypassHash.isEmpty || Self.codeHash(stored) == gateConfig.bypassHash)
+    }
+
     private func hasVipAccess() -> Bool {
         !(UserDefaults.standard.string(forKey: vipCodeKey) ?? "").isEmpty
     }

@@ -283,14 +283,27 @@ public class GateActivity extends AppCompatActivity {
         return ctx.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_BYPASS_OK, false);
     }
 
-    /** Re-validate bypass code against current dashboard value. */
-    public static void revalidateBypass(android.content.Context ctx, String currentCode) {
+    /** SHA-256 hex of the trimmed, lower-cased code (matches get_public_gate_config's bypassHash). */
+    private static String codeHash(String code) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] h = md.digest(code.trim().toLowerCase(java.util.Locale.ROOT).getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder(h.length * 2);
+            for (byte b : h) sb.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Re-validate the saved code against the dashboard's current master-code hash / VIP list. */
+    public static void revalidateBypass(android.content.Context ctx, String currentHash) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, MODE_PRIVATE);
         String stored = sp.getString(KEY_BYPASS_CODE, null);
         if (stored == null) return;
 
         // If master code matches
-        if (!TextUtils.isEmpty(currentCode) && stored.equals(currentCode)) {
+        if (!TextUtils.isEmpty(currentHash) && currentHash.equalsIgnoreCase(codeHash(stored))) {
             return;
         }
 

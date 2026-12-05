@@ -91,61 +91,83 @@ fun ContinueWatchingCard(
     onResume: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
-    width: androidx.compose.ui.unit.Dp = 230.dp,
+    width: androidx.compose.ui.unit.Dp? = 300.dp,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val keyState = remember { mutableStateOf(0) }
-    val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "history_scale")
-    val border by animateColorAsState(if (focused) ApixGold else Color(0xFF2A2A2A), label = "history_border")
+    val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "history_scale")
+    val border by animateColorAsState(
+        if (focused) ApixGold else Color.White.copy(alpha = 0.10f), label = "history_border",
+    )
     val item = entry.item
-    Column(
-        modifier = modifier.width(width)
-            .historyClicks(interaction, onResume, onLongPress, keyState)
-            .scale(scale),
-    ) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF202020)).border(if (focused) 3.dp else 1.dp, border, RoundedCornerShape(16.dp)),
-        ) {
-            val art = item.backdropUrl.ifBlank { item.posterUrl }
-            if (art.isNotBlank()) {
-                AsyncImage(model = art, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))))
-            // Resume button
-            Row(
-                Modifier.align(Alignment.Center)
-                    .background(if (focused) ApixGold else Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.PlayArrow, null, tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("استكمال المشاهدة", color = if (focused) Color.Black else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-            entry.episodeLabel()?.let { label ->
-                Text(
-                    label, color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
-                        .background(ApixGold, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+    val shape = RoundedCornerShape(22.dp)
+    val sub = when {
+        entry.isEpisode -> "S${entry.season ?: 1} • E${entry.episode}"
+        item.kind == ApixKind.MOVIE || item.isAnimeMovie() -> "فيلم"
+        else -> item.subtitle.ifBlank { "مسلسل" }
+    }
+    // Glass card: thumbnail on the left, title / episode / progress, round play button on the right.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            modifier = modifier
+                .then(if (width != null) Modifier.width(width) else Modifier)
+                .height(104.dp)
+                .historyClicks(interaction, onResume, onLongPress, keyState)
+                .scale(scale)
+                .clip(shape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.03f), Color.White.copy(alpha = 0.06f)),
+                    ),
                 )
-            }
-            // Watched-progress bar
-            entry.progress?.let { p ->
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(5.dp).background(Color.White.copy(alpha = 0.25f))) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(ApixGold))
+                .border(if (focused) 2.5.dp else 1.dp, border, shape)
+                .padding(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.fillMaxHeight().aspectRatio(1.25f).clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF1E1E1E))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp)),
+            ) {
+                val art = item.posterUrl.ifBlank { item.backdropUrl }
+                if (art.isNotBlank()) {
+                    AsyncImage(model = art, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
             }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Text(
+                    item.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(sub, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1)
+                Spacer(Modifier.height(10.dp))
+                val p = (entry.progress ?: 0f).coerceIn(0f, 1f)
+                Box(
+                    Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.12f)),
+                ) {
+                    if (p > 0f) {
+                        Box(
+                            Modifier.fillMaxHeight().fillMaxWidth(p.coerceAtLeast(0.03f)).clip(RoundedCornerShape(50))
+                                .background(Brush.horizontalGradient(listOf(Color(0xFFB8860B), ApixGold))),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Box(
+                Modifier.size(44.dp).clip(CircleShape)
+                    .background(if (focused) ApixGold else Color.White.copy(alpha = 0.10f))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.PlayArrow, "استكمال المشاهدة", tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(8.dp))
         }
-        Spacer(Modifier.height(8.dp))
-        Text(item.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val sub = when {
-            entry.progress != null -> "شاهدت ${(entry.progress * 100).toInt()}%"
-            item.kind == ApixKind.MOVIE || item.isAnimeMovie() -> "فيلم"
-            else -> item.subtitle.ifBlank { "مسلسل" }
-        }
-        Text(sub, color = ApixGray, fontSize = 12.sp, maxLines = 1)
     }
 }
 
@@ -214,9 +236,11 @@ fun WatchHistoryRail(
     var options by remember { mutableStateOf<WatchHistoryEntry?>(null) }
     Column {
         SectionHeader("آخر ما تم مشاهدته", onMore = onMore)
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        val cardW = if (screenW < 600) (screenW - 56).dp else 360.dp
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(entries.take(15), key = { it.id }) { e ->
-                ContinueWatchingCard(e, onResume = { onResume(e) }, onLongPress = { options = e })
+                ContinueWatchingCard(e, onResume = { onResume(e) }, onLongPress = { options = e }, width = cardW)
             }
         }
     }
@@ -265,14 +289,14 @@ fun WatchHistoryScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = if (isTv) GridCells.Adaptive(240.dp) else GridCells.Fixed(2),
+                columns = if (isTv) GridCells.Adaptive(380.dp) else GridCells.Adaptive(340.dp),
                 contentPadding = PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(entries, key = { it.id }) { e ->
-                    ContinueWatchingCard(e, onResume = { onResume(e) }, onLongPress = { options = e }, width = if (isTv) 240.dp else 400.dp)
+                    ContinueWatchingCard(e, onResume = { onResume(e) }, onLongPress = { options = e }, modifier = Modifier.fillMaxWidth(), width = null)
                 }
             }
         }

@@ -8,6 +8,7 @@ import {
   deriveMasterKey,
 } from '../_shared/crypto.ts';
 import { uploadToGithub } from '../_shared/github.ts';
+import { publicSettings } from '../_shared/public-settings.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -52,7 +53,7 @@ Deno.serve(async (req) => {
       channels: chans.data ?? [],
       sideMenus: menus.data ?? [],
       subChannels: subs.data ?? [],
-      systemSettings: sets.data ?? [],
+      systemSettings: await publicSettings(sets.data ?? []),
     });
 
     // 3) Get the active hybrid key parts.

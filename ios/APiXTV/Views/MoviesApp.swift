@@ -320,14 +320,22 @@ struct ApixHeroCard: View {
     var height: CGFloat = 430
     let onClick: () -> Void
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            ApixRemoteImage(url: item.backdropURL.isEmpty ? item.posterURL : item.backdropURL)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-                .allowsHitTesting(false)
-            LinearGradient(colors: [.clear, Color.black.opacity(0.55), Color.black.opacity(0.94)],
-                           startPoint: .top, endPoint: .bottom)
-                .allowsHitTesting(false)
+        // The card's size comes only from the fixed height and the available width: the artwork
+        // is an overlay, so a wide backdrop can never stretch the card past the screen and push
+        // the title or the watch button out of view (iPhone / iPad portrait).
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .overlay {
+                ApixRemoteImage(url: item.backdropURL.isEmpty ? item.posterURL : item.backdropURL)
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                LinearGradient(colors: [.clear, Color.black.opacity(0.55), Color.black.opacity(0.94)],
+                               startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .bottomLeading) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 8) {
                     if !item.rating.isEmpty && item.rating != "0.0" { ApixMetaPill(text: "★ \(item.rating)") }
@@ -338,6 +346,7 @@ struct ApixHeroCard: View {
                     .font(.system(size: 30, weight: .black))
                     .foregroundStyle(.white)
                     .lineLimit(2)
+                    .minimumScaleFactor(0.7)
                 if !item.overview.isEmpty {
                     Text(item.overview)
                         .font(.system(size: 14))
@@ -346,11 +355,11 @@ struct ApixHeroCard: View {
                 }
                 ApixActionButton(text: actionText, action: onClick)
                     .padding(.top, 4)
+                    .fixedSize()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(22)
-        }
-        .frame(height: height)
-        .frame(maxWidth: .infinity)
+            }
         .clipShape(RoundedRectangle(cornerRadius: 30))
         .contentShape(RoundedRectangle(cornerRadius: 30))
         .onTapGesture(perform: onClick)
@@ -996,13 +1005,20 @@ struct MoviesDetailScreen: View {
     private var isEpisodic: Bool { current.kind != .movie && !current.isMovieFormat }
 
     private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            ApixRemoteImage(url: current.backdropURL.isEmpty ? current.posterURL : current.backdropURL)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-                .allowsHitTesting(false)
-            LinearGradient(colors: [.clear, Color.black.opacity(0.92)], startPoint: .center, endPoint: .bottom)
-                .allowsHitTesting(false)
+        // Fixed-size card (Android HeroCard): artwork is an overlay so its aspect ratio never
+        // changes the card or hides the watch / favourite buttons on iPad portrait.
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: wide ? 420 : 400)
+            .overlay {
+                ApixRemoteImage(url: current.backdropURL.isEmpty ? current.posterURL : current.backdropURL)
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                LinearGradient(colors: [.clear, Color.black.opacity(0.92)], startPoint: .center, endPoint: .bottom)
+                    .allowsHitTesting(false)
+            }
+            .overlay(alignment: .bottomLeading) {
             HStack(alignment: .bottom, spacing: 16) {
                 ApixRemoteImage(url: current.posterURL)
                     .frame(width: wide ? 150 : 104, height: wide ? 225 : 156)
@@ -1012,12 +1028,14 @@ struct MoviesDetailScreen: View {
                         .font(.system(size: wide ? 30 : 22, weight: .black))
                         .foregroundStyle(.white)
                         .lineLimit(2)
+                        .minimumScaleFactor(0.7)
                     HStack(spacing: 8) {
                         if !current.rating.isEmpty && current.rating != "0.0" { ApixMetaPill(text: "★ \(current.rating)") }
                         if !current.year.isEmpty { ApixMetaPill(text: current.year) }
                     }
                     HStack(spacing: 10) {
                         ApixActionButton(text: isEpisodic ? "شاهد الحلقة 1" : "شاهد الآن") { playFirst() }
+                            .fixedSize()
                         Button { store.toggleFavorite(current) } label: {
                             Image(systemName: store.isFavorite(item.id) ? "heart.fill" : "heart")
                                 .font(.system(size: 18, weight: .bold))
@@ -1029,12 +1047,10 @@ struct MoviesDetailScreen: View {
                         .apixPlainButton()
                     }
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(18)
-        }
-        .frame(height: wide ? 420 : 400)
-        .frame(maxWidth: .infinity)
+            }
         .clipShape(RoundedRectangle(cornerRadius: 30))
     }
 

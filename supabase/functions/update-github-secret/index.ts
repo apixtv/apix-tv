@@ -1,3 +1,4 @@
+import { requireAdmin } from '../_shared/admin-auth.ts';
 // Edge Function: update-github-secret
 // Saves AdMob App ID (or other allowed names) as a GitHub repository secret using the
 // existing GITHUB_TOKEN (PAT with `repo` + `admin:repo_hook`/`secrets` scopes).
@@ -58,6 +59,8 @@ async function putSecret(token: string, repo: string, name: string, encryptedVal
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  const denied = await requireAdmin(req, corsHeaders);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const { name, value, githubToken: bodyToken, githubRepo: bodyRepo } = body ?? {};

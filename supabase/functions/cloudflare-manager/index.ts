@@ -14,6 +14,7 @@
 // HTTPS and are NEVER stored in a public table.
 
 import { buildWorkerScript } from "../_shared/worker-template.ts";
+import { requireAdmin } from '../_shared/admin-auth.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -118,6 +119,8 @@ async function purgeCache(token: string, zoneId: string) {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  const denied = await requireAdmin(req, corsHeaders);
+  if (denied) return denied;
   try {
     const body = await req.json().catch(() => ({}));
     const { action, accountId, apiToken, scriptName, zoneId, secrets } = body ?? {};

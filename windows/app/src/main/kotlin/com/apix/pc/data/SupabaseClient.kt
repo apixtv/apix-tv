@@ -50,6 +50,13 @@ object SupabaseClient {
      * codes (letters and digits) are checked by the `verify-access-code` edge function,
      * bound to this PC's hardware id. Returns null when the server could not be reached.
      */
+    /** Gate screen settings without the master code (Supabase RPC get_public_gate_config). */
+    fun fetchGateConfig(): JSONObject? {
+        val raw = get("rpc/get_public_gate_config")?.trim() ?: return null
+        if (raw.isEmpty() || raw == "null") return null
+        return runCatching { JSONObject(raw) }.getOrNull()
+    }
+
     fun verifyAccessCode(code: String, deviceId: String, model: String): JSONObject? = runCatching {
         val body = JSONObject().apply {
             put("code", code)

@@ -32,7 +32,6 @@ class AppViewModel(private val scope: CoroutineScope) {
 
     // Gate / bypass settings (mirrors Android GateActivity)
     val gateEnabled = mutableStateOf(true)
-    val bypassCode = mutableStateOf("2026")
     val gateTitle = mutableStateOf("تشغيل يدوي")
     val gateSubtitle = mutableStateOf("أدخل بيانات البث")
     val unlocked = mutableStateOf(false)
@@ -80,9 +79,12 @@ class AppViewModel(private val scope: CoroutineScope) {
                 subs  = withContext(Dispatchers.IO) { SupabaseClient.fetchSubChannels() }
                 settings = withContext(Dispatchers.IO) { SupabaseClient.fetchSettings() }
             }
-            settings["gateConfig"]?.optJSONObject("value")?.let { v ->
+            // gateConfig is not readable through plain REST anymore (it held the master code):
+            // the bundle carries a sanitized copy, otherwise ask get_public_gate_config().
+            val gateValue = settings["gateConfig"]?.optJSONObject("value")
+                ?: withContext(Dispatchers.IO) { SupabaseClient.fetchGateConfig() }
+            gateValue?.let { v ->
                 gateEnabled.value = v.optBoolean("enabled", true)
-                bypassCode.value = v.optString("bypassCode", "2026")
                 gateTitle.value = v.optString("title", "تشغيل يدوي")
                 gateSubtitle.value = v.optString("subtitle", "أدخل بيانات البث")
             }

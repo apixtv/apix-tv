@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
+import { publicSettings } from '../_shared/public-settings.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -134,7 +135,7 @@ Deno.serve(async (req) => {
       channels: chans.data ?? [],
       sideMenus: menus.data ?? [],
       subChannels: subs.data ?? [],
-      systemSettings: sets.data ?? [],
+      systemSettings: await publicSettings(sets.data ?? []),
       generatedAt: new Date().toISOString(),
     };
 

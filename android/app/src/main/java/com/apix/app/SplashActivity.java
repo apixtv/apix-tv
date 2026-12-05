@@ -367,7 +367,7 @@ public class SplashActivity extends AppCompatActivity {
                 JSONObject gate = SupabaseDataManager.fetchGateConfig();
                 if (gate != null) {
                     gateEnabled = gate.optBoolean("enabled", false);
-                    currentCode = gate.optString("bypassCode", "");
+                    currentCode = gate.optString("bypassHash", "");
                 }
             } catch (Exception ignored) {}
 

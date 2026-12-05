@@ -31,22 +31,9 @@ struct RootView: View {
                     HomeHubView(
                         onLive: { navigationPath.append(.live) },
                         onMovies: { navigationPath.append(.media) },
-                        onSettings: { navigationPath.append(.settings) },
-                        onCode: { showingCodeEntry = true }
+                        onSettings: { navigationPath.append(.settings) }
                     )
                     .toolbar(.hidden, for: .navigationBar)
-                    .sheet(isPresented: $showingCodeEntry) {
-                        // Same screen as the gate: channel name, link, User-Agent, Referer,
-                        // Origin, play and Telegram; a VIP/activation code typed in the link
-                        // field is verified for this device.
-                        GateView(onSubmitCode: { code in
-                            let failure = await viewModel.verifyAccessCode(code)
-                            if failure == nil { showingCodeEntry = false }
-                            return failure
-                        }, onClose: { showingCodeEntry = false })
-                        .environmentObject(viewModel)
-                        .preferredColorScheme(.dark)
-                    }
                     .navigationDestination(for: Route.self) { route in
                         switch route {
                         case .live:
@@ -370,50 +357,39 @@ struct MainHomeView: View {
                 }
             }
             .background(AppTheme.background)
-            // القائمة الجانبية
-            VStack(alignment: .center, spacing: 24) {
-                VStack(spacing: 2) {
-                    Rectangle()
-                        .fill(AppTheme.gold)
-                        .frame(width: 4, height: 36)
-                        .clipShape(RoundedRectangle(cornerRadius: 2))
-                    Text("APiX")
-                        .font(.system(size: 22, weight: .heavy))
-                        .foregroundStyle(.white)
-                    Text("TV")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(AppTheme.gold)
+            // Android LandscapeLayout right sidebar: 220pt, #111111, gold bar + APiX logo,
+            // SidebarCategoryItem rows (icon + bold uppercase name, gold fill when selected).
+            VStack(alignment: .center, spacing: 0) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(AppTheme.gold)
+                    .frame(width: 4, height: 40)
+                Spacer().frame(height: 4)
+                HStack(spacing: 0) {
+                    Text("AP").foregroundStyle(.white)
+                    Text("i").foregroundStyle(AppTheme.gold)
+                    Text("X").foregroundStyle(.white)
                 }
-                .padding(.top, 24)
-
-                Divider().background(AppTheme.muted.opacity(0.3))
-
-                ScrollView {
+                .font(.system(size: 24, weight: .black))
+                .environment(\.layoutDirection, .leftToRight)
+                Spacer().frame(height: 24)
+                ScrollView(showsIndicators: false) {
                     VStack(spacing: 6) {
                         ForEach(categories) { cat in
-                            iPadCatRow(cat)
-                        }
-                        if showSettingsSection {
-                            Button(action: onOpenSettings) {
-                                HStack {
-                                    Image(systemName: "gearshape.fill")
-                                        .foregroundStyle(AppTheme.muted)
-                                    Text("الإعدادات")
-                                        .foregroundStyle(AppTheme.muted)
-                                        .font(.system(size: 14, weight: .semibold))
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
+                            LiveSidebarCategoryItem(title: cat.name, isSelected: cat.id == selectedCategoryID) {
+                                onSelectCategory(cat.id)
                             }
                         }
+                        if showSettingsSection {
+                            LiveSidebarCategoryItem(title: "الإعدادات", isSelected: false, action: onOpenSettings)
+                        }
                     }
-                    .padding(.horizontal, 8)
                 }
-                Spacer()
             }
-            .frame(width: 210)
-            .background(Color(red: 0.07, green: 0.07, blue: 0.07))
+            .padding(.vertical, 16)
+            .padding(.horizontal, 12)
+            .frame(width: 220)
+            .frame(maxHeight: .infinity)
+            .background(Color(red: 0x11 / 255.0, green: 0x11 / 255.0, blue: 0x11 / 255.0).ignoresSafeArea())
             // Arabic category names read right-to-left inside the rail.
             .environment(\.layoutDirection, .rightToLeft)
 
@@ -486,23 +462,89 @@ struct MainHomeView: View {
                 .padding(12)
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(categories) { category in
-                        CategoryChip(title: category.name, isSelected: category.id == selectedCategoryID) {
-                            onSelectCategory(category.id)
-                        }
-                    }
-                    if showSettingsSection {
-                        CategoryChip(title: "الإعدادات", isSelected: false, action: onOpenSettings)
+            // Android MainScreen bottom navigation: equal-width items, 22pt icon over a 10pt
+            // label, gold when selected and #888888 otherwise, on #111111.
+            HStack(spacing: 0) {
+                ForEach(categories) { category in
+                    LiveBottomCategoryItem(title: category.name, isSelected: category.id == selectedCategoryID) {
+                        onSelectCategory(category.id)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                if showSettingsSection {
+                    LiveBottomCategoryItem(title: "الإعدادات", isSelected: false, action: onOpenSettings)
+                }
             }
-            .background(AppTheme.surface)
+            .padding(.vertical, 4)
+            .background(Color(red: 0x11 / 255.0, green: 0x11 / 255.0, blue: 0x11 / 255.0).ignoresSafeArea(edges: .bottom))
         }
         .background(AppTheme.background.ignoresSafeArea())
+    }
+}
+
+/// Android CategoryItems.getCategoryIcon, mapped to SF Symbols.
+func liveCategoryIcon(_ name: String) -> String {
+    let lower = name.lowercased()
+    if lower.contains("sport") || lower.contains("رياض") { return "sportscourt.fill" }
+    if lower.contains("movie") || lower.contains("film") || lower.contains("أفلام") { return "film.fill" }
+    if lower.contains("net") || lower.contains("شبك") { return "globe" }
+    if lower.contains("relig") || lower.contains("دين") || lower.contains("إسلام") { return "moon.stars.fill" }
+    if lower.contains("setting") || lower.contains("إعدادات") { return "gearshape.fill" }
+    return "play.tv.fill"
+}
+
+/// Android BottomNavCategoryItem.
+struct LiveBottomCategoryItem: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: liveCategoryIcon(title))
+                    .font(.system(size: 19))
+                    .frame(width: 22, height: 22)
+                Text(title)
+                    .font(.system(size: 10, weight: isSelected ? .bold : .regular))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .foregroundStyle(isSelected ? AppTheme.gold : Color(red: 0x88 / 255.0, green: 0x88 / 255.0, blue: 0x88 / 255.0))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .animation(.easeInOut(duration: 0.2), value: isSelected)
+        }
+        .apixPlainButton()
+    }
+}
+
+/// Android SidebarCategoryItem.
+struct LiveSidebarCategoryItem: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: liveCategoryIcon(title))
+                    .font(.system(size: 19))
+                    .frame(width: 22, height: 22)
+                Text(title.uppercased())
+                    .font(.system(size: 14, weight: .bold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(isSelected ? Color.black : Color(red: 0xCC / 255.0, green: 0xCC / 255.0, blue: 0xCC / 255.0))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity)
+            .background(isSelected ? AppTheme.gold : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+            .animation(.easeInOut(duration: 0.2), value: isSelected)
+        }
+        .apixPlainButton()
     }
 }
 

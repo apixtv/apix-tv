@@ -5,6 +5,7 @@
 // decrypt to read channels/DRM keys. ETag still works for 304s.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { publicSettings } from '../_shared/public-settings.ts';
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -143,7 +144,7 @@ async function buildBundle(): Promise<{ etag: string; encrypted: string }> {
     channels: chans.data ?? [],
     side_menus: menus.data ?? [],
     sub_channels: subs.data ?? [],
-    system_settings: settings.data ?? [],
+    system_settings: await publicSettings(settings.data ?? []),
     bundle_version: bundleVersion,
     generated_at: Date.now(),
   };

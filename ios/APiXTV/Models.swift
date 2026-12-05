@@ -304,7 +304,8 @@ struct GateConfig {
     var title: String = "APiX TV"
     var subtitle: String = ""
     var telegramURL: String = "https://t.me/apix_tv"
-    var bypassCode: String = ""
+    /// SHA-256 (hex) of the lower-cased master code. The code itself is never sent to the apps.
+    var bypassHash: String = ""
 }
 
 /// Admin panel "تحديث iOS" (system_settings.iosAppUpdate).

@@ -489,7 +489,7 @@ fun SettingsRow(title: String, subtitle: String, trailing: @Composable () -> Uni
 
 private val NAV_TABS = listOf(
     NavSpec(ApixTab.HOME, "الرئيسية", Icons.Filled.Home),
-    NavSpec(ApixTab.MOVIES, "الأفلام", Icons.Outlined.Theaters),
+    NavSpec(ApixTab.MOVIES, "الأفلام", Icons.Outlined.LocalMovies),
     NavSpec(ApixTab.SERIES, "المسلسلات", Icons.Outlined.Tv),
     NavSpec(ApixTab.ANIME, "الأنمي", Icons.Filled.PlayCircle),
     NavSpec(ApixTab.SETTINGS, "الإعدادات", Icons.Filled.Settings),
@@ -501,6 +501,10 @@ private val NAV_TABS = listOf(
  */
 @Composable
 fun BottomNav(current: ApixTab, onTab: (ApixTab) -> Unit, isTv: Boolean = false, modifier: Modifier = Modifier) {
+    // iOS keeps the tab bar at a fixed 11pt label / 20pt glyph regardless of system font size,
+    // so the bar never grows like it did on phones with a large font scale.
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val labelSize = (11f / fontScale).sp
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -528,7 +532,8 @@ fun BottomNav(current: ApixTab, onTab: (ApixTab) -> Unit, isTv: Boolean = false,
                 Text(
                     spec.label,
                     color = tint,
-                    fontSize = 11.sp,
+                    fontSize = labelSize,
+                    lineHeight = labelSize,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

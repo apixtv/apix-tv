@@ -12,6 +12,7 @@
 
 import { uploadToGithub, readGithubFile } from "../_shared/github.ts";
 import { getGithubCreds } from "../_shared/github-creds.ts";
+import { requireAdmin } from '../_shared/admin-auth.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -34,6 +35,8 @@ async function patchFile(
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  const denied = await requireAdmin(req, corsHeaders);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const {

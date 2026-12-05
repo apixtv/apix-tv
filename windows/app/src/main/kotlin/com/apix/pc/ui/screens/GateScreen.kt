@@ -35,8 +35,8 @@ import com.apix.pc.ui.theme.Gold
 /**
  * Manual stream gate — equivalent of `GateActivity` on Android.
  * Two modes:
- *   1. Bypass: type the panel `bypassCode` (default 2026) → unlocks the app and
- *      jumps straight to the Home screen.
+ *   1. Access code: the master code or a VIP / activation code, verified by the
+ *      verify-access-code edge function (the master code is never on the device).
  *   2. Direct play: paste a stream URL + (optional) DRM ClearKey to test a
  *      single channel without browsing the catalogue.
  */
@@ -54,8 +54,6 @@ fun GateScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var verifying by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-
-    val expected = vm.bypassCode.value
 
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         Column(
@@ -90,10 +88,7 @@ fun GateScreen(
                 onClick = {
                     val entered = code.trim()
                     if (entered.isEmpty()) { error = "أدخل كود الدخول"; return@Button }
-                    if (expected.isNotBlank() && entered.equals(expected.trim(), ignoreCase = true)) {
-                        onUnlock(); return@Button
-                    }
-                    // Same server check as Android GateActivity (VIP accounts + device limits).
+                    // Same server check as Android GateActivity (master code, VIP accounts, device limits).
                     verifying = true
                     error = null
                     scope.launch {

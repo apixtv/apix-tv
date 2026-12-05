@@ -136,32 +136,32 @@ final class CloudAPI {
     /// nil when the server could not be reached (as opposed to "gate disabled"), so the app
     /// can fall back to the last gate settings it saw instead of silently skipping the gate.
     func fetchGateConfigIfReachable() async -> GateConfig? {
+        // get_public_gate_config() returns the gate settings without the master code.
         let raw: Any?
-        do { raw = try await fetchSettingValue(key: "gateConfig") } catch { return nil }
+        do {
+            let data = try await request(path: "/rest/v1/rpc/get_public_gate_config")
+            raw = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        } catch { return nil }
         guard let value = raw as? [String: Any] else { return GateConfig() }
         return GateConfig(
             enabled: value["enabled"] as? Bool ?? false,
             title: value["title"] as? String ?? "APiX TV",
             subtitle: value["subtitle"] as? String ?? "",
             telegramURL: value["telegramUrl"] as? String ?? "https://t.me/apix_tv",
-            bypassCode: value["bypassCode"] as? String ?? ""
+            bypassHash: value["bypassHash"] as? String ?? ""
         )
     }
 
-    /// Android `SupabaseDataManager.checkVipDeviceStatus`: is this device still linked to the
-    /// VIP code (account active, device not removed or banned)? nil = could not check.
+    /// Android `checkVipDeviceStatus`: is this device still linked to the VIP code (account
+    /// active, not expired, device not removed or banned)? Asked through check_vip_device(),
+    /// so the VIP accounts list never leaves the server. nil = could not check.
     func checkVipDevice(code: String, deviceId: String) async -> Bool? {
-        guard let raw = try? await fetchSettingValue(key: "vip_access_accounts") as? [String: Any] else { return nil }
-        let accounts = raw["accounts"] as? [[String: Any]] ?? []
-        guard let account = accounts.first(where: { ($0["code"] as? String ?? "").caseInsensitiveCompare(code) == .orderedSame }) else {
-            return false
-        }
-        if (account["active"] as? Bool) == false { return false }
-        let linked = account["linked_devices"] as? [[String: Any]] ?? []
-        guard let device = linked.first(where: { ($0["device_id"] as? String ?? "").caseInsensitiveCompare(deviceId) == .orderedSame }) else {
-            return false
-        }
-        return !((device["banned"] as? Bool) ?? false)
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
+        let c = code.addingPercentEncoding(withAllowedCharacters: allowed) ?? code
+        let d = deviceId.addingPercentEncoding(withAllowedCharacters: allowed) ?? deviceId
+        guard let data = try? await request(path: "/rest/v1/rpc/check_vip_device?p_code=\(c)&p_device_id=\(d)"),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        return obj["valid"] as? Bool
     }
 
     /// iOS update settings from the admin panel (`system_settings.iosAppUpdate`).
