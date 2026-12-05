@@ -343,15 +343,8 @@ private fun LandscapeLayout(
                     .padding(vertical = 16.dp, horizontal = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Gold bar + APiX
-                Box(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .height(40.dp)
-                        .background(Gold, RoundedCornerShape(2.dp))
-                )
-                Spacer(Modifier.height(4.dp))
-                ApixLogo(fontSize = 24)
+                // Landscape-only header: APi + gold X with a light arc (same 76dp block as before).
+                LandscapeSidebarLogo()
 
                 Spacer(Modifier.height(24.dp))
 

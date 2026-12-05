@@ -39,6 +39,14 @@ fun AppRoot(initialDeepLink: DeepLinkArgs.Parsed? = null) {
     val vm = remember { AppViewModel(scope) }
     LaunchedEffect(Unit) { vm.load() }
 
+    // In-app updater (panel → تحديث ويندوز). A forced update blocks the whole app like Android.
+    var pendingUpdate by remember { mutableStateOf<com.apix.pc.update.WindowsUpdate?>(null) }
+    LaunchedEffect(Unit) {
+        pendingUpdate = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.apix.pc.update.WindowsUpdater.check() }.getOrNull()
+        }
+    }
+
     val backStack = remember { mutableStateListOf<Screen>() }
     var screen by remember { mutableStateOf<Screen>(Screen.Splash) }
 
@@ -119,6 +127,10 @@ fun AppRoot(initialDeepLink: DeepLinkArgs.Parsed? = null) {
     }
 
     Surface(modifier = Modifier.fillMaxSize()) {
+        pendingUpdate?.let { upd ->
+            com.apix.pc.update.UpdateScreen(update = upd, onLater = { pendingUpdate = null })
+            return@Surface
+        }
         when (val s = screen) {
             is Screen.Splash      -> SplashScreen(onDone = {
                 screen = if (vm.gateEnabled.value && !vm.unlocked.value) Screen.Gate else Screen.Home

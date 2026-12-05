@@ -51,6 +51,8 @@ fun HomeScreen(vm: AppViewModel, onChannelClick: (Channel) -> Unit) {
         return
     }
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val landscape = maxWidth >= maxHeight
     Row(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         // ─── Main content area ───────────────────────────────────────────
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -83,14 +85,19 @@ fun HomeScreen(vm: AppViewModel, onChannelClick: (Channel) -> Unit) {
                 .padding(vertical = 16.dp, horizontal = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Gold accent bar
-            Box(
-                modifier = Modifier
-                    .width(4.dp).height(40.dp)
-                    .background(Gold, RoundedCornerShape(2.dp))
-            )
-            Spacer(Modifier.height(4.dp))
-            ApixLogo(fontSize = 24)
+            if (landscape) {
+                // Landscape window: APi + gold X with the light arc (same 76dp block).
+                com.apix.pc.ui.components.LandscapeSidebarLogo()
+            } else {
+                // Portrait window keeps the original gold bar + wordmark.
+                Box(
+                    modifier = Modifier
+                        .width(4.dp).height(40.dp)
+                        .background(Gold, RoundedCornerShape(2.dp))
+                )
+                Spacer(Modifier.height(4.dp))
+                ApixLogo(fontSize = 24)
+            }
 
             Spacer(Modifier.height(24.dp))
 
@@ -107,6 +114,7 @@ fun HomeScreen(vm: AppViewModel, onChannelClick: (Channel) -> Unit) {
                 }
             }
         }
+    }
     }
 }
 

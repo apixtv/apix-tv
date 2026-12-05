@@ -279,7 +279,11 @@ struct MainHomeView: View {
             Group {
                 switch selectedSection {
                 case .live:
-                    if hSize == .regular { iPadLayout } else { phoneLayout }
+                    if hSize == .regular {
+                        GeometryReader { geo in
+                            iPadLayout(isLandscape: geo.size.width > geo.size.height)
+                        }
+                    } else { phoneLayout }
                 case .movies:
                     MediaCatalogScreen(kind: .movie)
                 case .series:
@@ -324,7 +328,7 @@ struct MainHomeView: View {
     }
 
     // ── iPad / Landscape layout (مطابق للأندرويد Landscape) ──────────
-    private var iPadLayout: some View {
+    private func iPadLayout(isLandscape: Bool) -> some View {
         HStack(spacing: 0) {
             // Content first and the category rail LAST, in a fixed left-to-right order, so the
             // Live sidebar sits on the RIGHT like the Android landscape/TV layout.
@@ -360,17 +364,22 @@ struct MainHomeView: View {
             // Android LandscapeLayout right sidebar: 220pt, #111111, gold bar + APiX logo,
             // SidebarCategoryItem rows (icon + bold uppercase name, gold fill when selected).
             VStack(alignment: .center, spacing: 0) {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(AppTheme.gold)
-                    .frame(width: 4, height: 40)
-                Spacer().frame(height: 4)
-                HStack(spacing: 0) {
-                    Text("AP").foregroundStyle(.white)
-                    Text("i").foregroundStyle(AppTheme.gold)
-                    Text("X").foregroundStyle(.white)
+                if isLandscape {
+                    // Landscape only: APi + gold X with a thin golden light arc (same 72pt block).
+                    LandscapeSidebarLogo()
+                } else {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(AppTheme.gold)
+                        .frame(width: 4, height: 40)
+                    Spacer().frame(height: 4)
+                    HStack(spacing: 0) {
+                        Text("AP").foregroundStyle(.white)
+                        Text("i").foregroundStyle(AppTheme.gold)
+                        Text("X").foregroundStyle(.white)
+                    }
+                    .font(.system(size: 24, weight: .black))
+                    .environment(\.layoutDirection, .leftToRight)
                 }
-                .font(.system(size: 24, weight: .black))
-                .environment(\.layoutDirection, .leftToRight)
                 Spacer().frame(height: 24)
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 6) {
@@ -1155,5 +1164,55 @@ struct IosUpdateView: View {
             .padding(24)
         }
         .environment(\.layoutDirection, .rightToLeft)
+    }
+}
+
+
+/// Landscape sidebar header: "APi" white + "X" gold over a thin golden light arc.
+/// Fills the same height as the old gold bar + wordmark so the category rail does not move.
+struct LandscapeSidebarLogo: View {
+    var body: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 0) {
+                Text("APi").foregroundStyle(.white)
+                Text("X").foregroundStyle(AppTheme.gold)
+            }
+            .font(.system(size: 30, weight: .heavy))
+            .kerning(0.5)
+            .lineLimit(1)
+            .environment(\.layoutDirection, .leftToRight)
+            ZStack {
+                LandscapeLogoArc()
+                    .stroke(LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: AppTheme.gold.opacity(0.28), location: 0.5),
+                        .init(color: .clear, location: 1),
+                    ], startPoint: .leading, endPoint: .trailing),
+                    style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                LandscapeLogoArc()
+                    .stroke(LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: AppTheme.gold.opacity(0.55), location: 0.25),
+                        .init(color: AppTheme.gold, location: 0.5),
+                        .init(color: AppTheme.gold.opacity(0.55), location: 0.75),
+                        .init(color: .clear, location: 1),
+                    ], startPoint: .leading, endPoint: .trailing),
+                    style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            }
+            .frame(height: 14)
+            .padding(.horizontal, 16)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 72)
+    }
+}
+
+private struct LandscapeLogoArc: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.85))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.85),
+                       control: CGPoint(x: rect.midX, y: rect.minY - rect.height * 0.35))
+        return p
     }
 }

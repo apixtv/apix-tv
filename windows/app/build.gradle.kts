@@ -46,8 +46,14 @@ dependencies {
 // we snapshot them from the CI env into a bundled resource at build time. The
 // runtime loader (ApixConfig) still lets a local env var override for testing.
 val apixConfigDir = layout.buildDirectory.dir("generated/apixConfig")
+// One version number for the installer and the in-app updater (Settings → Windows update in the panel).
+// CI can override it with APIX_VERSION; MSI needs MAJOR.MINOR.BUILD digits.
+val apixAppVersion: String = (System.getenv("APIX_VERSION")?.takeIf { it.matches(Regex("""\d+\.\d+\.\d+""")) }
+    ?: (findProperty("apixVersion") as String?) ?: "1.0.0")
 val generateApixConfig by tasks.registering {
     outputs.dir(apixConfigDir)
+    inputs.property("appVersion", apixAppVersion)
+    outputs.upToDateWhen { false }
     doLast {
         val f = apixConfigDir.get().file("apix_config.properties").asFile
         f.parentFile.mkdirs()
@@ -57,7 +63,8 @@ val generateApixConfig by tasks.registering {
             "CLOUD_URL=${env("CLOUD_URL")}\n" +
             "CLOUD_ANON_KEY=${env("CLOUD_ANON_KEY")}\n" +
             "ENCRYPTION_SECRET_KEY=${env("ENCRYPTION_SECRET_KEY")}\n" +
-            "X_DP_K=${env("X_DP_K")}\n"
+            "X_DP_K=${env("X_DP_K")}\n" +
+            "APP_VERSION=$apixAppVersion\n"
         )
     }
 }
@@ -71,7 +78,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "APiX TV"
-            packageVersion = "1.0.0"
+            packageVersion = apixAppVersion
             description = "APiX TV — Official Windows Desktop client for streaming live channels."
             copyright = "© 2026 APiX. All rights reserved."
             vendor = "APiX Media"

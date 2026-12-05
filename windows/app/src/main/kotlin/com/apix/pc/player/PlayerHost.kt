@@ -59,7 +59,10 @@ fun PlayerHost(stream: StreamConfig, onClose: () -> Unit, onSwitchChannel: ((com
         stream.playerType.equals("jw_web", true) ||
         !stream.drmKey.isNullOrBlank() ||
         !stream.drmLicenseUrl.isNullOrBlank() ||
-        stream.url.endsWith(".mpd", true)
+        !stream.drmKeyId.isNullOrBlank() ||
+        stream.drmScheme?.let { it.isNotBlank() && !it.equals("none", true) } == true ||
+        stream.url.substringBefore('?').endsWith(".mpd", true) ||
+        stream.url.contains("/dash/", true) || stream.url.contains("format=mpd", true)
     }
     var resizeMode by remember { mutableStateOf(0) } // 0 contain, 1 fill, 2 cover
     var showQualityDialog by remember { mutableStateOf(false) }

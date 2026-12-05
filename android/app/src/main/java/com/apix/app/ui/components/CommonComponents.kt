@@ -63,3 +63,52 @@ fun ApixLogo(fontSize: Int = 28, modifier: Modifier = Modifier) {
         modifier = modifier
     )
 }
+
+/**
+ * Landscape-only sidebar header: "APi" white + "X" gold with a thin golden light arc under
+ * the word. Occupies the same 76dp block the old gold bar + wordmark used, so nothing else
+ * in the sidebar moves. Portrait layouts keep using [ApixLogo].
+ */
+@Composable
+fun LandscapeSidebarLogo(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.fillMaxWidth().height(76.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) { append("APi") }
+                    withStyle(SpanStyle(color = Gold, fontWeight = FontWeight.ExtraBold)) { append("X") }
+                },
+                fontSize = 30.sp,
+                letterSpacing = 0.5.sp,
+                maxLines = 1
+            )
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier.fillMaxWidth(0.82f).height(14.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                val arc = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(0f, h * 0.85f)
+                    quadraticBezierTo(w / 2f, -h * 0.35f, w, h * 0.85f)
+                }
+                val glow = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    0f to Color.Transparent,
+                    0.5f to Gold.copy(alpha = 0.28f),
+                    1f to Color.Transparent
+                )
+                val line = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    0f to Color.Transparent,
+                    0.25f to Gold.copy(alpha = 0.55f),
+                    0.5f to Gold,
+                    0.75f to Gold.copy(alpha = 0.55f),
+                    1f to Color.Transparent
+                )
+                drawPath(arc, glow, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                drawPath(arc, line, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            }
+        }
+    }
+}

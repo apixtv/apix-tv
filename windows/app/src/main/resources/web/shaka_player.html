@@ -57,20 +57,32 @@
         shaka.polyfill.installAll();
         player = new shaka.Player(video);
 
-        // كسر حماية القنوات وعكس مفاتيح MBC
-        const drmConfig = { clearKeys: {} };
-        if (ck && ck.includes(':')) {
-            const parts = ck.split(':');
-            const kid = parts[0].replace(/[^a-fA-F0-9]/g, '');
-            const key = parts[1].replace(/[^a-fA-F0-9]/g, '');
-            drmConfig.clearKeys[kid] = key;
-            if (kid.length === 32) {
-                const rKid = kid.substring(6,8) + kid.substring(4,6) + kid.substring(2,4) + kid.substring(0,2) + 
-                             kid.substring(10,12) + kid.substring(8,10) + kid.substring(14,16) + kid.substring(12,14) + kid.substring(16);
-                drmConfig.clearKeys[rKid] = key;
-            }
+        // ClearKey: every kid:key pair (comma separated) + the byte-swapped KID variant,
+        // and an optional licence server (Widevine / PlayReady / ClearKey) — Android parity.
+        const drmConfig = { clearKeys: {}, servers: {} };
+        const swapKid = (kid) => kid.substring(6,8) + kid.substring(4,6) + kid.substring(2,4) + kid.substring(0,2) +
+                                 kid.substring(10,12) + kid.substring(8,10) + kid.substring(14,16) + kid.substring(12,14) + kid.substring(16);
+        if (ck) {
+            ck.split(',').forEach(pair => {
+                if (!pair.includes(':')) return;
+                const parts = pair.split(':');
+                const kid = parts[0].replace(/[^a-fA-F0-9]/g, '').toLowerCase();
+                const key = parts[1].replace(/[^a-fA-F0-9]/g, '').toLowerCase();
+                if (kid.length !== 32 || key.length !== 32) return;
+                drmConfig.clearKeys[kid] = key;
+                drmConfig.clearKeys[swapKid(kid)] = key;
+            });
         }
-        player.configure({ drm: drmConfig });
+        const lic = p.get('lic');
+        if (lic) {
+            const scheme = (p.get('scheme') || 'widevine').toLowerCase();
+            const ks = scheme.includes('playready') ? 'com.microsoft.playready'
+                     : scheme.includes('clearkey') ? 'org.w3.clearkey' : 'com.widevine.alpha';
+            drmConfig.servers[ks] = lic;
+        }
+        if (Object.keys(drmConfig.clearKeys).length === 0) delete drmConfig.clearKeys;
+        if (Object.keys(drmConfig.servers).length === 0) delete drmConfig.servers;
+        player.configure({ drm: drmConfig, streaming: { retryParameters: { maxAttempts: 4, timeout: 20000 } } });
 
         player.addEventListener('error', (e) => {
             if(window.AndroidHybrid) window.AndroidHybrid.error(e.detail?.message || "خطأ في تشغيل البث");

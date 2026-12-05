@@ -36,7 +36,15 @@ object JcefRuntime {
             cefSettings.windowless_rendering_enabled = false
             cefSettings.cache_path = System.getenv("APPDATA")?.let { "$it/APiXTV/jcef-cache" }
             // Add Widevine CDM auto-install args
-            addJcefArgs("--enable-features=WidevineL1", "--autoplay-policy=no-user-gesture-required")
+            addJcefArgs(
+                "--enable-features=WidevineL1",
+                "--autoplay-policy=no-user-gesture-required",
+                // The player page is a local file that streams from any CDN: without these the
+                // stream/licence requests fail CORS exactly where Android's ExoPlayer has no CORS.
+                "--disable-web-security",
+                "--allow-file-access-from-files",
+                "--allow-running-insecure-content",
+            )
         }.build().also { cefApp = it }
     }
 }
@@ -64,16 +72,22 @@ fun JcefPlayer(stream: StreamConfig, bridge: ShakaBridge, modifier: Modifier = M
     val cefApp = remember { JcefRuntime.ensure() }
     val client: CefClient = remember { cefApp.createClient() }
 
-    // Resolve the bundled HTML (Android-equivalent shaka_player.html) and pass
-    // url + clearkey via query params, exactly like the Android WebView does.
+    // Resolve the bundled HTML (Android-equivalent shaka_player.html) and pass url, every
+    // ClearKey pair and the licence server via query params. A jar: URL cannot be opened by
+    // Chromium, so the page is copied to a real file first.
     val pageUrl = remember(stream) {
-        val html = Thread.currentThread().contextClassLoader.getResource("web/shaka_player.html")
-            ?: error("shaka_player.html missing from resources")
-        val ck = if (!stream.drmKeyId.isNullOrBlank() && !stream.drmKey.isNullOrBlank())
-            "${stream.drmKeyId}:${stream.drmKey}" else ""
-        val q = "?url=${URLEncoder.encode(stream.url, "UTF-8")}" +
-                if (ck.isNotEmpty()) "&ck=${URLEncoder.encode(ck, "UTF-8")}" else ""
-        html.toString() + q
+        val page = ShakaPage.file()
+        val ck = DrmKeys.clearKeyParam(stream)
+        val q = buildString {
+            append("?url=").append(URLEncoder.encode(stream.url, "UTF-8"))
+            if (ck.isNotEmpty()) append("&ck=").append(URLEncoder.encode(ck, "UTF-8"))
+            stream.drmLicenseUrl?.takeIf { it.isNotBlank() && !it.startsWith("data:") }?.let {
+                append("&lic=").append(URLEncoder.encode(it, "UTF-8"))
+                append("&scheme=").append(URLEncoder.encode(stream.drmScheme?.lowercase().orEmpty().ifBlank {
+                    if (ck.isEmpty()) "widevine" else "clearkey" }, "UTF-8"))
+            }
+        }
+        page.toURI().toString() + q
     }
     val browser: CefBrowser = remember(pageUrl) { client.createBrowser(pageUrl, false, false) }
 
@@ -139,16 +153,24 @@ fun JcefPlayer(stream: StreamConfig, bridge: ShakaBridge, modifier: Modifier = M
         browser.executeJavaScript(shim, browser.url, 0)
     }
 
-    // Inject custom headers on every request the browser makes for the stream URL.
+    // Inject the stream's headers (User-Agent, Referer, Origin, Cookie, custom) on EVERY request
+    // the page makes — manifest, segments, keys and licence — like Android's DataSource does.
     DisposableEffect(stream) {
-        val handler = object : CefRequestHandlerAdapter() {
-            override fun onBeforeBrowse(
-                browser: CefBrowser?, frame: org.cef.browser.CefFrame?,
-                request: CefRequest?, user_gesture: Boolean, is_redirect: Boolean
+        val resourceHandler = object : org.cef.handler.CefResourceRequestHandlerAdapter() {
+            override fun onBeforeResourceLoad(
+                browser: CefBrowser?, frame: org.cef.browser.CefFrame?, request: CefRequest?
             ): Boolean {
-                applyHeaders(request, stream)
+                val u = request?.url.orEmpty()
+                if (u.startsWith("http://") || u.startsWith("https://")) applyHeaders(request, stream)
                 return false
             }
+        }
+        val handler = object : CefRequestHandlerAdapter() {
+            override fun getResourceRequestHandler(
+                browser: CefBrowser?, frame: org.cef.browser.CefFrame?, request: CefRequest?,
+                isNavigation: Boolean, isDownload: Boolean, requestInitiator: String?,
+                disableDefaultHandling: org.cef.misc.BoolRef?
+            ): org.cef.handler.CefResourceRequestHandler = resourceHandler
         }
         client.addRequestHandler(handler)
         onDispose { client.removeRequestHandler() }
@@ -164,9 +186,80 @@ fun JcefPlayer(stream: StreamConfig, bridge: ShakaBridge, modifier: Modifier = M
 
 private fun applyHeaders(req: CefRequest?, s: StreamConfig) {
     req ?: return
+    val extra = s.allHeaders()
+    if (extra.isEmpty()) return
     val map = HashMap<String, String>()
-    s.userAgent?.takeIf { it.isNotBlank() }?.let { map["User-Agent"] = it }
-    s.referer?.takeIf { it.isNotBlank() }?.let { map["Referer"] = it }
-    s.customHeaders?.forEach { (k, v) -> map[k] = v }
-    if (map.isNotEmpty()) req.setHeaderMap(map)
+    req.getHeaderMap(map)
+    extra.forEach { (k, v) ->
+        map.keys.firstOrNull { it.equals(k, true) }?.let { map.remove(it) }
+        map[k] = v
+    }
+    req.setHeaderMap(map)
+}
+
+/** Copies the bundled player page out of the jar once per run (Chromium cannot open jar: URLs). */
+internal object ShakaPage {
+    @Volatile private var cached: java.io.File? = null
+    fun file(): java.io.File = cached ?: synchronized(this) {
+        cached ?: run {
+            val dir = java.io.File(System.getProperty("java.io.tmpdir"), "apix-web").apply { mkdirs() }
+            val out = java.io.File(dir, "shaka_player.html")
+            val stream = ShakaPage::class.java.getResourceAsStream("/web/shaka_player.html")
+                ?: error("shaka_player.html missing from resources")
+            stream.use { input -> out.outputStream().use { input.copyTo(it) } }
+            out.also { cached = it }
+        }
+    }
+}
+
+/**
+ * Same key formats the Android player accepts: separate KID + KEY, `kid:key` in either field,
+ * several pairs separated by commas/new lines, a ClearKey JSON `{keys:[{kid,k}]}` (base64url)
+ * or a `data:` licence URI holding that JSON. Output: `kid:key,kid:key` in hex.
+ */
+internal object DrmKeys {
+    private fun hex(raw: String): String = raw.replace(Regex("[^a-fA-F0-9]"), "").lowercase()
+    private fun b64urlToHex(raw: String): String = runCatching {
+        val pad = raw.replace('-', '+').replace('_', '/').let { it + "=".repeat((4 - it.length % 4) % 4) }
+        java.util.Base64.getDecoder().decode(pad).joinToString("") { "%02x".format(it) }
+    }.getOrDefault("")
+
+    private fun fromJson(raw: String): List<Pair<String, String>> = runCatching {
+        val o = org.json.JSONObject(raw)
+        val arr = o.optJSONArray("keys") ?: return@runCatching emptyList()
+        (0 until arr.length()).mapNotNull { i ->
+            val k = arr.optJSONObject(i) ?: return@mapNotNull null
+            val kid = k.optString("kid"); val key = k.optString("k")
+            if (kid.isBlank() || key.isBlank()) null
+            else (if (kid.length == 32 && hex(kid).length == 32) hex(kid) else b64urlToHex(kid)) to
+                 (if (key.length == 32 && hex(key).length == 32) hex(key) else b64urlToHex(key))
+        }
+    }.getOrDefault(emptyList())
+
+    fun pairs(s: StreamConfig): List<Pair<String, String>> {
+        val out = LinkedHashSet<Pair<String, String>>()
+        val kid = s.drmKeyId?.trim().orEmpty()
+        val key = s.drmKey?.trim().orEmpty()
+        fun parseList(text: String) {
+            if (text.trimStart().startsWith("{")) { out += fromJson(text); return }
+            text.split(',', '\n', ';', ' ').map { it.trim() }.filter { it.contains(':') }.forEach { pair ->
+                val (a, b) = pair.split(':', limit = 2)
+                if (hex(a).length == 32 && hex(b).length == 32) out += hex(a) to hex(b)
+            }
+        }
+        if (kid.isNotEmpty() && key.isNotEmpty() && !kid.contains(':') && !key.contains(':') && !key.startsWith("{")) {
+            if (hex(kid).length == 32 && hex(key).length == 32) out += hex(kid) to hex(key)
+        }
+        parseList(key); parseList(kid)
+        s.drmLicenseUrl?.takeIf { it.startsWith("data:") }?.let { uri ->
+            val body = uri.substringAfter(",")
+            val json = if (uri.substringBefore(",").contains("base64"))
+                runCatching { String(java.util.Base64.getDecoder().decode(body)) }.getOrDefault("")
+            else java.net.URLDecoder.decode(body, "UTF-8")
+            out += fromJson(json)
+        }
+        return out.toList()
+    }
+
+    fun clearKeyParam(s: StreamConfig): String = pairs(s).joinToString(",") { "${it.first}:${it.second}" }
 }
