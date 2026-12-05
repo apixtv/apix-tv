@@ -3,6 +3,7 @@ import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 plugins {
     kotlin("jvm")
     id("org.jetbrains.compose")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 kotlin {
@@ -20,6 +21,11 @@ dependencies {
 
     // JSON
     implementation("org.json:json:20240303")
+    // Same parsing libs as the Android movie engines (shared code in com.apix.app.ui.Home)
+    implementation("com.google.code.gson:gson:2.10.1")
+    implementation("org.jsoup:jsoup:1.17.2")
+    // androidx.lifecycle.ViewModel / viewModelScope for the shared movie ViewModel
+    implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel:2.8.4")
 
     // Image loading for Compose Desktop
     implementation("io.coil-kt.coil3:coil-compose:3.0.4")

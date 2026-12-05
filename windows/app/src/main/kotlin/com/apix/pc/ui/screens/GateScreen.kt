@@ -96,7 +96,12 @@ fun GateScreen(
                             SupabaseClient.verifyAccessCode(entered, HardwareId.get(), "Windows PC")
                         }
                         verifying = false
-                        if (result?.optBoolean("success", false) == true) onUnlock()
+                        if (result?.optBoolean("success", false) == true) {
+                            // Same key Android uses: the movies gateway signs its requests with it.
+                            android.content.DesktopApp.getSharedPreferences("gate_prefs", 0).edit()
+                                .putString("bypass_code_used", entered).apply()
+                            onUnlock()
+                        }
                         else error = result?.optString("message")?.takeIf { it.isNotBlank() }
                             ?: if (result == null) "تعذر الاتصال بالسيرفر" else "كود غير صحيح"
                     }

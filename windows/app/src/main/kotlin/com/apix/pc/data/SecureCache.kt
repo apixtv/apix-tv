@@ -57,4 +57,7 @@ object SecureCache {
         }
         String(c.doFinal(ct), Charsets.UTF_8)
     }.getOrNull()
+
+    /** Logout: forget the cached channel bundle. */
+    fun clear() { runCatching { cacheFile.delete() } }
 }

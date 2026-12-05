@@ -1,0 +1,143 @@
+package com.apix.app.ui.Home.Movies.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.apix.desktop.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.apix.app.ui.Home.Movies.ApixRoute
+import com.apix.app.ui.Home.Movies.data.*
+import com.apix.app.ui.Home.Movies.ui.components.*
+import com.apix.app.ui.Home.Movies.ui.theme.*
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.*
+
+@Composable
+fun DashboardScreen(
+    state: ApixUiState,
+    isTv: Boolean,
+    onOpen: (ApixRoute) -> Unit,
+    onPlay: (ApixItem) -> Unit,
+    onFavorite: (String) -> Unit,
+    onSearch: () -> Unit,
+    onResumeHistory: (WatchHistoryEntry) -> Unit = {},
+    onRemoveHistory: (WatchHistoryEntry) -> Unit = {},
+) {
+    val isForeignMovie: (ApixItem) -> Boolean = { item ->
+        item.kind == ApixKind.MOVIE && item.originalLanguage !in setOf("ar", "ko") &&
+            item.tags.none { it.contains("عربي", ignoreCase = true) }
+    }
+    val featured = state.catalog.featuredItems().filter(isForeignMovie)
+        .ifEmpty { state.catalog.itemsOf(ApixKind.MOVIE).filter(isForeignMovie).take(6) }
+    val recentForeignMovies = state.catalog.itemsOf(ApixKind.MOVIE).filter(isForeignMovie)
+    var index by remember(featured) { mutableIntStateOf(0) }
+    LaunchedEffect(featured) {
+        while (true) {
+            delay(4200)
+            if (featured.isNotEmpty()) index = (index + 1) % featured.size
+        }
+    }
+    val now = remember { Date() }
+    val dateText = remember(now) { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(now) }
+
+    Column(modifier = Modifier.fillMaxSize().background(ApixBackground).verticalScroll(rememberScrollState())) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Default.CalendarMonth, null, tint = ApixGold)
+                Text("$dateText", color = ApixGold, fontWeight = FontWeight.Bold)
+            }
+            TextButton(onClick = onSearch) { Icon(Icons.Default.Search, null, tint = Color.White); Spacer(Modifier.width(8.dp)); Text("بحث", color = Color.White) }
+        }
+        if (featured.isNotEmpty()) {
+            val featuredItem = featured[index.coerceIn(0, featured.lastIndex)]
+            HeroCard(item = featuredItem, favorite = state.favorites.contains(featuredItem.id), onPlay = { onPlay(featuredItem) }, onFav = { onFavorite(featuredItem.id) }, modifier = Modifier.padding(horizontal = 18.dp))
+        }
+        Spacer(Modifier.height(18.dp))
+        SectionHeader("الشركات والشبكات")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
+            items(state.catalog.studios) { studio ->
+                StudioCard(studio = studio, onClick = { onOpen(ApixRoute.Browse("studio:${studio.id}")) })
+            }
+        }
+        // "آخر ما تم مشاهدته" — local history; hidden entirely until something has been watched.
+        if (state.watchHistory.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            com.apix.app.ui.Home.Movies.ui.history.WatchHistoryRail(
+                entries = state.watchHistory,
+                onResume = onResumeHistory,
+                onOpenDetails = { onOpen(ApixRoute.Detail(it.id)) },
+                onRemove = onRemoveHistory,
+                onMore = { onOpen(ApixRoute.History) },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        SectionHeader("أفلام حديثة", onMore = { onOpen(ApixRoute.Movies) })
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
+            items(recentForeignMovies.take(10)) { item ->
+                PosterCard(item = item, onClick = { onOpen(ApixRoute.Detail(item.id)) })
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        SectionHeader("مسلسلات رائعة", onMore = { onOpen(ApixRoute.Series) })
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
+            val allSeries = state.catalog.itemsOf(ApixKind.SERIES)
+            val foreignSeries = state.catalog.sectionById(ApixSectionCategory.SERIES_FOREIGN.key)?.items.orEmpty()
+                .ifEmpty { allSeries.filter { it.originalLanguage != "ar" && !it.tags.contains("عربي") } }
+            items(foreignSeries.take(10)) { item ->
+                PosterCard(item = item, onClick = { onOpen(ApixRoute.Detail(item.id)) })
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        SectionHeader("أنمي مختار", onMore = { onOpen(ApixRoute.Anime) })
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
+            items(state.catalog.itemsOf(ApixKind.ANIME).take(10)) { item ->
+                PosterCard(item = item, onClick = { onOpen(ApixRoute.Detail(item.id)) })
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        val upcoming = state.catalog.upcoming.filter { "upcoming" in it.tags && it.isUnreleased() }
+        if (upcoming.isNotEmpty()) {
+            SectionHeader("سينزل قريباً")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
+                items(upcoming) { item ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        PosterCard(item = item, onClick = { onOpen(ApixRoute.Detail(item.id)) })
+                        Text(ReleaseDates.display(item.releaseDate), color = ApixGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+        SectionHeader("استكشف حسب التصنيف")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
+            items(ApixGenres.all, key = { it.slug }) { genre ->
+                GenreCard(genre = genre, onClick = { onOpen(ApixRoute.Browse("genre:${genre.slug}")) })
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        SectionHeader("سلاسل الأفلام", onMore = { onOpen(ApixRoute.Browse(ApixSectionCategory.MOVIE_COLLECTIONS.key)) })
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
+            val collections = state.catalog.sectionById(ApixSectionCategory.MOVIE_COLLECTIONS.key)?.items.orEmpty().ifEmpty { com.apix.app.ui.Home.Movies.data.FAMOUS_COLLECTIONS }
+            itemsIndexed(collections.take(10)) { idx, item ->
+                CollectionCard(item = item, index = idx + 1, onClick = { onOpen(ApixRoute.Browse("collection:${item.id.removePrefix("collection:")}")) })
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        if (!isTv) Spacer(Modifier.height(18.dp))
+    }
+}
