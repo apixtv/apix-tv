@@ -23,6 +23,7 @@ export type Database = {
           id: string
           title: string
         }
+        ComputedFields: never
         Insert: {
           action?: Json | null
           body: string
@@ -62,6 +63,7 @@ export type Database = {
           strike_count: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           app_version?: string | null
           ban_reason?: string | null
@@ -113,6 +115,7 @@ export type Database = {
           source: string
           storage_path: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -141,6 +144,7 @@ export type Database = {
           reason: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           ban_until?: string | null
           created_at?: string
@@ -167,6 +171,7 @@ export type Database = {
           device_id: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           device_id: string
@@ -189,6 +194,7 @@ export type Database = {
           sort_order: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           hidden?: boolean
@@ -241,6 +247,7 @@ export type Database = {
           windows_action_type: string | null
           windows_stream: Json | null
         }
+        ComputedFields: never
         Insert: {
           action_type?: string
           android_action_type?: string | null
@@ -325,7 +332,7 @@ export type Database = {
           backdrop: string | null
           created_at: string
           description: string | null
-          extra: Json
+          extra: NonNullable<Json>
           id: string
           is_hero: boolean
           popularity: number
@@ -340,11 +347,12 @@ export type Database = {
           updated_at: string
           year: string | null
         }
+        ComputedFields: never
         Insert: {
           backdrop?: string | null
           created_at?: string
           description?: string | null
-          extra?: Json
+          extra?: NonNullable<Json>
           id?: string
           is_hero?: boolean
           popularity?: number
@@ -363,7 +371,7 @@ export type Database = {
           backdrop?: string | null
           created_at?: string
           description?: string | null
-          extra?: Json
+          extra?: NonNullable<Json>
           id?: string
           is_hero?: boolean
           popularity?: number
@@ -400,6 +408,7 @@ export type Database = {
           username: string | null
           vod_enabled: boolean
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           anime_enabled?: boolean
@@ -450,6 +459,7 @@ export type Database = {
           updated_at: string
           video_url: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           hidden?: boolean
@@ -481,6 +491,7 @@ export type Database = {
           key_version: number
           rotated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           activated_at?: string | null
           algorithm?: string
@@ -514,6 +525,7 @@ export type Database = {
           signature_hash: string | null
           threat_type: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           details?: Json | null
@@ -546,6 +558,7 @@ export type Database = {
           sort_order: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -594,6 +607,7 @@ export type Database = {
           windows_action_type: string | null
           windows_stream: Json | null
         }
+        ComputedFields: never
         Insert: {
           android_action_type?: string | null
           android_stream?: Json | null
@@ -667,6 +681,7 @@ export type Database = {
           updated_at: string
           value: Json | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -688,21 +703,22 @@ export type Database = {
       vip_movie_favorites: {
         Row: {
           account_key: string
-          item: Json
+          item: NonNullable<Json>
           item_id: string
           kind: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           account_key: string
-          item?: Json
+          item?: NonNullable<Json>
           item_id: string
           kind: string
           updated_at?: string
         }
         Update: {
           account_key?: string
-          item?: Json
+          item?: NonNullable<Json>
           item_id?: string
           kind?: string
           updated_at?: string
@@ -721,6 +737,7 @@ export type Database = {
           updated_at: string
           username: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
