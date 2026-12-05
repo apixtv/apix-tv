@@ -332,7 +332,7 @@ object SubtitleProviderEngine {
         val imdb = identity.imdbId.takeIf { SubtitleLookupRules.isImdb(it) }.orEmpty()
         val tmdbKey = imdb.ifBlank { identity.tmdbId.takeIf { it > 0 }?.toString().orEmpty() }
 
-        suspend fun stage(name: String, id: String, season: Int, episode: Int, aniListId: Int = 0, aniListEpisode: Int? = null): Boolean {
+        suspend fun stage(name: String, id: String, season: Int, episode: Int, aniListId: Int = 0, aniListEpisode: Int? = null, absoluteEpisode: Int? = null): Boolean {
             if (season <= 0 || episode <= 0) return false
             if (id.isBlank() && aniListId <= 0) return false
             if (!tried.add("$id|$season|$episode|$aniListId")) {
@@ -343,7 +343,7 @@ object SubtitleProviderEngine {
                 resolveDetailed(
                     settings = settings, imdbId = id, isMovie = false,
                     season = season, episode = episode,
-                    absoluteEpisode = null, aniListId = aniListId, aniListEpisode = aniListEpisode,
+                    absoluteEpisode = absoluteEpisode, aniListId = aniListId, aniListEpisode = aniListEpisode,
                 ).subtitles
             }.onFailure { if (it is CancellationException) throw it; Log.w(TAG, "anime stage $name failed: ${it.message}") }
                 .getOrDefault(emptyList())
@@ -353,6 +353,16 @@ object SubtitleProviderEngine {
             return hasArabic(found)
         }
 
+        // 0) Full identity in ONE lookup, exactly like the iOS app (which finds Arabic for anime
+        // series from these same sources): IMDb/TMDB id + TMDB numbering + absolute episode +
+        // AniList id/episode together, so every engine can pick the numbering it understands.
+        // Splitting the identity into separate stages starved each engine of the fields it needs.
+        if (stage(
+                "full", tmdbKey, identity.tmdbSeason, identity.tmdbEpisode,
+                aniListId = identity.aniListId,
+                aniListEpisode = identity.aniListEpisode?.takeIf { it > 0 },
+                absoluteEpisode = identity.absoluteEpisode?.takeIf { it > 0 },
+            )) return merged.values.toList()
         // 1) AniList FIRST: the exact AniList entry + episode the anime players (main 1, main 2
         // and CinemaOS) resolved for this episode. This is the most precise identity for anime;
         // TMDB/IMDb numbering often disagrees with it on long or split-cour series.

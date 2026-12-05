@@ -151,10 +151,14 @@ val GLOBAL_STUDIOS = listOf(
     ApixStudio("prime", "Prime Video", logo = "https://image.tmdb.org/t/p/w500/w7HfLNm9CWwRmAMU58udl2L7We7.png", accent = "#00A8E1", overview = "أعمال برايم فيديو الحصرية"),
     ApixStudio("disney", "Disney+", logo = "https://image.tmdb.org/t/p/w500/1edZOYAfoyZyZ3rklNSiUpXX30Q.png", accent = "#113CCF", overview = "ديزني ومارفل وستار وورز"),
     ApixStudio("hbo", "HBO Max", logo = "https://image.tmdb.org/t/p/w500/tuomPhY2UtuPTqqFnKMVHvSb724.png", accent = "#9900FF", overview = "مسلسلات وأفلام HBO الأصلية"),
-    ApixStudio("apple", "Apple TV+", logo = "https://image.tmdb.org/t/p/w500/bngHRFi794mnMq34gfVcm9nDxN1.png", accent = "#FFFFFF", overview = "إنتاجات آبل الأصلية"),
-    ApixStudio("osn", "OSN+", logo = "https://image.tmdb.org/t/p/w500/fjK6FNOciAA7UnDE5ANaGzCSpGT.png", accent = "#E31B23", overview = "محتوى OSN الحصري"),
-    ApixStudio("shahid", "Shahid", logo = "https://image.tmdb.org/t/p/w500/9WNCdYfkJYs4Yjv2i4ElcoazDly.png", accent = "#23B878", overview = "عالم شاهد VIP العربي")
+    ApixStudio("apple", "Apple TV+", logo = "https://image.tmdb.org/t/p/w500/bngHRFi794mnMq34gfVcm9nDxN1.png", accent = "#FFFFFF", overview = "إنتاجات آبل الأصلية") 
 )
+
+/** OSN and Shahid were removed from the app; also drop them if a server catalogue still sends them. */
+fun List<ApixStudio>.withoutRemovedStudios(): List<ApixStudio> = filterNot { s ->
+    val key = "${s.id} ${s.name}".lowercase(java.util.Locale.ROOT)
+    key.contains("osn") || key.contains("shahid") || key.contains("شاهد")
+}
 
 /** Result of a full playback resolution: every server found across every installed extension. */
 data class ApixPlayback(
@@ -236,7 +240,7 @@ class ApixRepository(private val context: Context) {
                 upcoming = (upcoming + discovery.filter { it.isUnreleased() })
                     .distinctBy { contentIdentity(it) }
                     .take(60),
-                studios = if (catalog.studios.isEmpty() || catalog.studios.all { it.id == "tmdb" }) GLOBAL_STUDIOS else catalog.studios,
+                studios = (if (catalog.studios.isEmpty() || catalog.studios.all { it.id == "tmdb" }) GLOBAL_STUDIOS else catalog.studios).withoutRemovedStudios(),
                 featuredIds = (featuredPool.take(8).map { it.id } + fetched.flatMap { it.items }.take(4).map { it.id })
                     .distinct().take(8).ifEmpty { catalog.featuredIds },
                 tmdbToken = token,
@@ -1077,7 +1081,9 @@ class ApixRepository(private val context: Context) {
                 } finally { internalDone.complete(Unit) } }
                 // The anime embeds deliver their own Arabic/English tracks; wait for them and the
                 // internal engines before deciding that no Arabic subtitle exists.
-                withTimeoutOrNull(if (seriesIdentity != null) 75_000L else 15_000L) {
+                // The staged free lookup keeps running in the background and still delivers late
+                // tracks; the paid APIs no longer wait the whole 70 s for it (iOS does not either).
+                withTimeoutOrNull(if (seriesIdentity != null) 20_000L else 15_000L) {
                     while (!arabicDelivered.get() && !internalDone.isCompleted) delay(300L)
                 }
                 // The embeds may still bring their own Arabic track; give them a short grace
@@ -1429,8 +1435,19 @@ class ApixRepository(private val context: Context) {
         }
         val cleanYear = year.take(4)
         val stages = mutableListOf<Pair<String, SubtitleApiFallback.Request>>()
-        // 1) AniList FIRST: the same AniList entry + episode the anime players resolved.
         val aniEp = identity.aniListEpisode?.takeIf { it > 0 }
+        // 0) The full identity in one request, byte-for-byte what the iOS app sends (and iOS gets
+        // Arabic anime subtitles from the same Wyzie/SubDL keys): TMDB + IMDb + TMDB numbering +
+        // AniList id/episode + absolute episode with isAnime=true. The gateway then searches every
+        // identity itself. The partial stages below only run when this one finds no Arabic.
+        stages += "full" to SubtitleApiFallback.Request(
+            tmdbId = identity.tmdbId, imdbId = imdb, isMovie = false,
+            season = identity.tmdbSeason, episode = identity.tmdbEpisode,
+            title = title, year = cleanYear, isAnime = true,
+            aniListId = identity.aniListId, aniListEpisode = aniEp,
+            absoluteEpisode = identity.absoluteEpisode?.takeIf { it > 0 },
+        )
+        // 1) AniList: the same AniList entry + episode the anime players resolved.
         if (identity.aniListId > 0 && aniEp != null) {
             val aniSeason = identity.aniListSeason?.takeIf { it > 0 }
             stages += "anilist" to SubtitleApiFallback.Request(
@@ -1719,7 +1736,7 @@ class ApixRepository(private val context: Context) {
                 overview = obj.optString("overview"),
             )
         }
-        val studios = if (rawStudios.isEmpty() || rawStudios.all { it.id == "tmdb" }) GLOBAL_STUDIOS else rawStudios
+        val studios = (if (rawStudios.isEmpty() || rawStudios.all { it.id == "tmdb" }) GLOBAL_STUDIOS else rawStudios).withoutRemovedStudios()
         val sections = root.optJSONArray("sections").orEmpty().objList { obj ->
             ApixSection(
                 id = obj.optString("id"),

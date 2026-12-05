@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
@@ -300,58 +301,48 @@ fun StudioCard(studio: ApixStudio, onClick: () -> Unit, modifier: Modifier = Mod
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "studio_scale")
-    val borderColor by animateColorAsState(if (focused) ApixGold else Color(0xFF303030), label = "studio_border")
     val studioColor = remember(studio.accent) {
         runCatching { Color(android.graphics.Color.parseColor(studio.accent)) }.getOrDefault(ApixGold)
     }
-
-    Surface(
+    val shape = RoundedCornerShape(24.dp)
+    // Same card as the iOS app (ApixStudioCard): accent-tinted gradient, centred logo, the
+    // studio name under it and a thin accent border (gold and thicker when focused on TV).
+    Box(
         modifier = modifier
-            .size(width = 180.dp, height = 110.dp)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .focusable(interactionSource = interaction)
+            .size(width = 170.dp, height = 118.dp)
             .scale(scale)
-            .border(if (focused) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(20.dp)),
-        color = Color(0xFF1E1E1E),
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .background(studioColor)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(listOf(studioColor.copy(alpha = 0.35f), ApixSurface2))
             )
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                if (studio.logo.isNotBlank()) {
-                    AsyncImage(
-                        model = studio.logo,
-                        contentDescription = studio.name,
-                        modifier = Modifier.height(34.dp).fillMaxWidth(0.75f),
-                        contentScale = ContentScale.Fit,
-                        alignment = Alignment.CenterStart
-                    )
-                } else {
-                    Text(
-                        studio.name,
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 19.sp
-                    )
-                }
-                Text(
-                    studio.overview.ifBlank { studio.name },
-                    color = ApixGray,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontSize = 12.sp
+            .border(
+                if (focused) 2.5.dp else 1.dp,
+                if (focused) ApixGold else studioColor.copy(alpha = 0.45f),
+                shape,
+            )
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .focusable(interactionSource = interaction),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (studio.logo.isNotBlank()) {
+                AsyncImage(
+                    model = studio.logo,
+                    contentDescription = studio.name,
+                    modifier = Modifier.size(width = 110.dp, height = 44.dp),
+                    contentScale = ContentScale.Fit,
+                    alignment = Alignment.Center,
                 )
             }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                studio.name,
+                color = Color.White,
+                fontWeight = FontWeight.Black,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -497,30 +488,52 @@ fun SettingsRow(title: String, subtitle: String, trailing: @Composable () -> Uni
 }
 
 private val NAV_TABS = listOf(
-    NavSpec(ApixTab.HOME, "Home", Icons.Default.Home),
-    NavSpec(ApixTab.MOVIES, "Movies", Icons.Default.Movie),
-    NavSpec(ApixTab.SERIES, "Series", Icons.Default.Tv),
-    NavSpec(ApixTab.ANIME, "Anime", Icons.Default.PlayCircle),
-    NavSpec(ApixTab.SETTINGS, "Settings", Icons.Default.Settings),
+    NavSpec(ApixTab.HOME, "الرئيسية", Icons.Filled.Home),
+    NavSpec(ApixTab.MOVIES, "الأفلام", Icons.Outlined.Theaters),
+    NavSpec(ApixTab.SERIES, "المسلسلات", Icons.Outlined.Tv),
+    NavSpec(ApixTab.ANIME, "الأنمي", Icons.Filled.PlayCircle),
+    NavSpec(ApixTab.SETTINGS, "الإعدادات", Icons.Filled.Settings),
 )
 
+/**
+ * Bottom bar, same look as the iOS app (MoviesApp.swift bottomNav): #131313 bar, icon over a
+ * bold Arabic label, gold when selected and soft grey otherwise, no Material indicator pill.
+ */
 @Composable
 fun BottomNav(current: ApixTab, onTab: (ApixTab) -> Unit, isTv: Boolean = false, modifier: Modifier = Modifier) {
-    NavigationBar(modifier = modifier.fillMaxWidth().height(64.dp), containerColor = Color(0xFF0B0B0B)) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(ApixSurface)
+            .padding(bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         NAV_TABS.forEach { spec ->
             val selected = spec.tab == current
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onTab(spec.tab) },
-                icon = { Icon(spec.icon, null) },
-                label = { Text(spec.label, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                alwaysShowLabel = true,
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = ApixGold, selectedTextColor = ApixGold,
-                    unselectedIconColor = Color.Gray, unselectedTextColor = Color.Gray,
-                    indicatorColor = Color(0xFF1A1A1A),
-                ),
-            )
+            val interaction = remember { MutableInteractionSource() }
+            val focused by interaction.collectIsFocusedAsState()
+            val tint = if (selected || focused) ApixGold else ApixGray
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 64.dp)
+                    .clickable(interactionSource = interaction, indication = null) { onTab(spec.tab) }
+                    .focusable(interactionSource = interaction)
+                    .padding(top = 8.dp, bottom = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(spec.icon, contentDescription = spec.label, tint = tint, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    spec.label,
+                    color = tint,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
