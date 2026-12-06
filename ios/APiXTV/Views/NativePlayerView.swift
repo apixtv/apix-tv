@@ -316,7 +316,10 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
             guard let r = name.range(of: " · ", options: .backwards) else { return nil }
             let base = String(name[..<r.lowerBound]).trimmingCharacters(in: .whitespaces)
             let q = String(name[r.upperBound...]).trimmingCharacters(in: .whitespaces)
-            let isQuality = q.range(of: "^(\\d{3,4}p|[248]K|auto|hd|fhd|uhd|sd)$", options: [.regularExpression, .caseInsensitive]) != nil
+            // "Auto" is not a quality: CinemaOS & co. name every separate upstream stream
+            // "· Auto", so grouping them stacked unrelated streams into one server's quality
+            // list (Auto, Auto, Auto…) and broke playback. Those stay separate servers.
+            let isQuality = q.range(of: "^(\\d{3,4}p|[248]K|hd|fhd|uhd|sd)$", options: [.regularExpression, .caseInsensitive]) != nil
             return base.isEmpty || !isQuality ? nil : (base, q)
         }
         func height(_ label: String) -> Int {
@@ -333,6 +336,11 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
         var output: [Any] = []
         for server in input {
             guard let (base, q) = split(server.name) else { output.append(server); continue }
+            // One entry per quality label: a second "720p" from the same engine is a different
+            // stream, not a variant of the first, so it becomes its own server.
+            if groups[base]?.contains(where: { $0.1.caseInsensitiveCompare(q) == .orderedSame }) == true {
+                output.append(server); continue
+            }
             if groups[base] == nil { order.append(base); output.append(base) }
             groups[base, default: []].append((server, q))
         }

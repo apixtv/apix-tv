@@ -60,6 +60,7 @@ final class AppNotificationsIOS: NSObject, ObservableObject {
             await requestPermission()
             await refresh()
             await SeriesFollowStoreIOS.checkForNewEpisodes()
+            await ReleaseFollowStoreIOS.checkReleases()
         }
         pollTimer?.invalidate()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
@@ -74,6 +75,7 @@ final class AppNotificationsIOS: NSObject, ObservableObject {
         Task {
             await refresh()
             await SeriesFollowStoreIOS.checkForNewEpisodes()
+            await ReleaseFollowStoreIOS.checkReleases()
         }
     }
 
@@ -139,6 +141,7 @@ final class AppNotificationsIOS: NSObject, ObservableObject {
     static func backgroundCheck() async {
         await AppNotificationsIOS.shared.refresh()
         await SeriesFollowStoreIOS.checkForNewEpisodes()
+        await ReleaseFollowStoreIOS.checkReleases()
     }
 }
 
@@ -266,5 +269,104 @@ enum SeriesFollowStoreIOS {
             latest[id] = saved
             save(latest)
         }
+    }
+}
+
+// MARK: - Release reminders ("نبّهني عند النزول", Android ReleaseNotifications)
+
+/// Reminders for movies / series that are not out yet. iOS gets a local notification scheduled
+/// on the release date itself, so it fires even while the app is closed; the background check
+/// below is the safety net (and cleans up reminders whose date has passed).
+enum ReleaseFollowStoreIOS {
+    private static let key = "ios_release_follow_v1"
+
+    struct Entry: Codable {
+        let key: String
+        let tmdbId: Int
+        let title: String
+        let date: String      // yyyy-MM-dd
+        let movie: Bool
+        var scheduled: Bool
+    }
+
+    static func releaseKey(_ item: MediaItem) -> String {
+        (item.kind == .movie || item.isMovieFormat ? "movie:" : "tv:") + "\(item.tmdbId)"
+    }
+
+    static func entries() -> [String: Entry] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let value = try? JSONDecoder().decode([String: Entry].self, from: data) else { return [:] }
+        return value
+    }
+
+    private static func save(_ value: [String: Entry]) {
+        if let data = try? JSONEncoder().encode(value) { UserDefaults.standard.set(data, forKey: key) }
+    }
+
+    static func isFollowed(_ item: MediaItem) -> Bool {
+        item.tmdbId > 0 && entries()[releaseKey(item)] != nil
+    }
+
+    static func setFollowed(_ item: MediaItem, enabled: Bool) async {
+        guard item.tmdbId > 0 else { return }
+        let id = releaseKey(item)
+        var all = entries()
+        #if !os(tvOS)
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["release-\(id)"])
+        #endif
+        if enabled {
+            let movie = item.kind == .movie || item.isMovieFormat
+            let scheduled = await schedule(id: id, title: item.title, date: item.releaseDate, movie: movie)
+            all[id] = Entry(key: id, tmdbId: item.tmdbId, title: item.title, date: item.releaseDate,
+                            movie: movie, scheduled: scheduled)
+        } else {
+            all.removeValue(forKey: id)
+        }
+        save(all)
+    }
+
+    /// Local notification at 10:00 on the release day.
+    private static func schedule(id: String, title: String, date: String, movie: Bool) async -> Bool {
+        #if os(tvOS)
+        return false
+        #else
+        let parts = date.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return false }
+        var components = DateComponents()
+        components.year = parts[0]; components.month = parts[1]; components.day = parts[2]
+        components.hour = 10; components.minute = 0
+        guard let fire = Calendar.current.date(from: components), fire > Date() else { return false }
+        let content = UNMutableNotificationContent()
+        content.title = "\(title) نزل الآن!"
+        content.body = "\(movie ? "الفيلم" : "المسلسل") متاح الآن، يمكنك مشاهدته"
+        content.sound = .default
+        let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+        do {
+            try await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: "release-\(id)", content: content, trigger: trigger))
+            return true
+        } catch {
+            return false
+        }
+        #endif
+    }
+
+    /// Releases whose date arrived: alert once (unless the scheduled notification already did) and forget them.
+    static func checkReleases() async {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let today = formatter.string(from: Date())
+        var all = entries()
+        let due = all.values.filter { $0.date.count >= 10 && $0.date <= today }
+        guard !due.isEmpty else { return }
+        for entry in due {
+            if !entry.scheduled {
+                AppNotificationsIOS.post(id: "release-\(entry.key)", title: "\(entry.title) نزل الآن!",
+                                         body: "\(entry.movie ? "الفيلم" : "المسلسل") متاح الآن، يمكنك مشاهدته")
+            }
+            all.removeValue(forKey: entry.key)
+        }
+        save(all)
     }
 }

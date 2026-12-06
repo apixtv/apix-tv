@@ -1,5 +1,7 @@
 package com.apix.pc.player
 
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -280,13 +282,16 @@ fun VlcPlayerScreen(
                 2 -> { val s = maxOf(size.width / sw, size.height / sh); sw * s to sh * s } // zoom
                 else -> { val s = minOf(size.width / sw, size.height / sh); sw * s to sh * s } // fit
             }
-            drawImage(
-                img,
-                srcOffset = IntOffset.Zero, srcSize = IntSize(img.width, img.height),
-                dstOffset = IntOffset(((size.width - dw) / 2).toInt(), ((size.height - dh) / 2).toInt()),
-                dstSize = IntSize(dw.toInt(), dh.toInt()),
-                filterQuality = FilterQuality.Medium,
-            )
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawImageRect(
+                    img,
+                    org.jetbrains.skia.Rect.makeWH(sw, sh),
+                    org.jetbrains.skia.Rect.makeXYWH((size.width - dw) / 2f, (size.height - dh) / 2f, dw, dh),
+                    org.jetbrains.skia.FilterMipmap(org.jetbrains.skia.FilterMode.LINEAR, org.jetbrains.skia.MipmapMode.NONE),
+                    null,
+                    true,
+                )
+            }
         }
 
         // ── External subtitles (Android-style appearance + delay) ──

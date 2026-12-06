@@ -982,15 +982,33 @@ struct MoviesDetailScreen: View {
     @State private var selectedSeason = 0
     @State private var reversed = false
     @State private var followingSeries = false
+    @State private var followingRelease = false
 
     private var current: MediaItem { detailed ?? item }
     private var canFollow: Bool { isEpisodic && current.tmdbId > 0 }
+    /// Android `ApixItem.isUnreleased`: a future TIMPD release date locks playback.
+    private var isUnreleased: Bool {
+        let date = current.releaseDate
+        if date.count >= 10 { return date > MoviesDates.today() }
+        return current.isUpcoming && date.isEmpty
+    }
+    /// Anime films never get notification buttons (Android DetailScreen).
+    private var isAnimeFilm: Bool { current.kind == .anime && current.isMovieFormat }
+    private var lockedText: String? {
+        guard isUnreleased else { return nil }
+        let kind = (current.kind == .movie || current.isMovieFormat) ? "الفيلم" : "المسلسل"
+        return current.releaseDate.count >= 10
+            ? "\(kind) سينزل بتاريخ \(MoviesDates.display(current.releaseDate))"
+            : "\(kind) سينزل قريباً"
+    }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
                 ApixTopBar(title: current.title, subtitle: kindLabel(current), onBack: actions.back)
                 hero
+                    .padding(.horizontal, 18)
+                notificationButton
                     .padding(.horizontal, 18)
                 infoBlock
                     .padding(.horizontal, 18)
@@ -1005,7 +1023,55 @@ struct MoviesDetailScreen: View {
             .padding(.bottom, 32)
         }
         .task { await load() }
-        .onAppear { followingSeries = SeriesFollowStoreIOS.isFollowed(item.tmdbId) }
+        .onAppear {
+            followingSeries = SeriesFollowStoreIOS.isFollowed(item.tmdbId)
+            followingRelease = ReleaseFollowStoreIOS.isFollowed(item)
+        }
+        .onChange(of: detailed?.releaseDate ?? "") { _ in
+            followingRelease = ReleaseFollowStoreIOS.isFollowed(current)
+        }
+    }
+
+    private func toggleReleaseFollow() {
+        let enable = !followingRelease
+        followingRelease = enable
+        let target = current
+        Task {
+            if enable { await AppNotificationsIOS.shared.requestPermission() }
+            await ReleaseFollowStoreIOS.setFollowed(target, enabled: enable)
+        }
+    }
+
+    /// Android DetailScreen: "نبّهني عند النزول" for titles not out yet, otherwise
+    /// "تفعيل إشعارات المسلسل" for series (new episodes). Anime films get neither.
+    @ViewBuilder
+    private var notificationButton: some View {
+        if isAnimeFilm {
+            EmptyView()
+        } else if isUnreleased && current.tmdbId > 0 {
+            wideBellButton(on: followingRelease,
+                           text: followingRelease ? "إيقاف تنبيه النزول" : "نبّهني عند النزول",
+                           action: toggleReleaseFollow)
+        } else if canFollow {
+            wideBellButton(on: followingSeries,
+                           text: followingSeries ? "إيقاف إشعارات المسلسل" : "تفعيل إشعارات المسلسل",
+                           action: toggleFollow)
+        }
+    }
+
+    private func wideBellButton(on: Bool, text: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: on ? "bell.slash.fill" : "bell.fill").font(.system(size: 15, weight: .bold))
+                Text(text).font(.system(size: 14, weight: .black)).lineLimit(1)
+            }
+            .foregroundStyle(on ? .black : .white)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(on ? ApixColors.gold : Color.white.opacity(0.14))
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+        }
+        .apixPlainButton()
     }
 
     private func toggleFollow() {
@@ -1019,6 +1085,7 @@ struct MoviesDetailScreen: View {
     }
 
     private var isEpisodic: Bool { current.kind != .movie && !current.isMovieFormat }
+    private var isFav: Bool { store.isFavorite(item) || store.isFavorite(current) }
 
     private var hero: some View {
         // Fixed-size card (Android HeroCard): artwork is an overlay so its aspect ratio never
@@ -1049,31 +1116,32 @@ struct MoviesDetailScreen: View {
                         if !current.rating.isEmpty && current.rating != "0.0" { ApixMetaPill(text: "★ \(current.rating)") }
                         if !current.year.isEmpty { ApixMetaPill(text: current.year) }
                     }
+                    if let lockedText {
+                        HStack(spacing: 5) {
+                            Image(systemName: "lock.fill").font(.system(size: 12, weight: .bold))
+                            Text(lockedText).font(.system(size: 13, weight: .bold)).lineLimit(1)
+                        }
+                        .foregroundStyle(ApixColors.gold)
+                    }
                     HStack(spacing: 10) {
-                        ApixActionButton(text: isEpisodic ? "شاهد الحلقة 1" : "شاهد الآن") { playFirst() }
-                            .fixedSize()
+                        if lockedText != nil {
+                            // Not out yet: the watch button is a lock (Android "مقفلة").
+                            ApixActionButton(text: "مقفل", icon: "lock.fill") {}
+                                .fixedSize()
+                                .allowsHitTesting(false)
+                        } else {
+                            ApixActionButton(text: isEpisodic ? "شاهد الحلقة 1" : "شاهد الآن") { playFirst() }
+                                .fixedSize()
+                        }
                         Button { store.toggleFavorite(current) } label: {
-                            Image(systemName: store.isFavorite(item.id) ? "heart.fill" : "heart")
+                            Image(systemName: isFav ? "heart.fill" : "heart")
                                 .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(store.isFavorite(item.id) ? ApixColors.gold : .white)
+                                .foregroundStyle(isFav ? ApixColors.gold : .white)
                                 .frame(width: 46, height: 46)
                                 .background(Color.white.opacity(0.14))
                                 .clipShape(Circle())
                         }
                         .apixPlainButton()
-                        if canFollow {
-                            // "تفعيل إشعارات المسلسل": alert when a new episode airs (Android parity).
-                            Button { toggleFollow() } label: {
-                                Image(systemName: followingSeries ? "bell.fill" : "bell")
-                                    .font(.system(size: 18, weight: .bold))
-                                    .foregroundStyle(followingSeries ? ApixColors.gold : .white)
-                                    .frame(width: 46, height: 46)
-                                    .background(Color.white.opacity(0.14))
-                                    .clipShape(Circle())
-                            }
-                            .apixPlainButton()
-                            .accessibilityLabel(followingSeries ? "إيقاف إشعارات المسلسل" : "تفعيل إشعارات المسلسل")
-                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1160,7 +1228,7 @@ struct MoviesDetailScreen: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("الحلقة \(episode.number)").font(.system(size: 12, weight: .bold)).foregroundStyle(ApixColors.gold)
                     Text(episode.title).font(.system(size: 14, weight: .bold)).foregroundStyle(.white).lineLimit(1)
-                    Text(episode.isLocked && !episode.airDate.isEmpty ? "تعرض في \(MoviesDates.display(episode.airDate))" : episode.overview)
+                    Text(episode.isLocked && !episode.airDate.isEmpty ? "تنزل بتاريخ \(MoviesDates.display(episode.airDate))" : episode.overview)
                         .font(.system(size: 12))
                         .foregroundStyle(ApixColors.gray)
                         .lineLimit(2)
@@ -1177,6 +1245,7 @@ struct MoviesDetailScreen: View {
     }
 
     private func playFirst() {
+        guard !isUnreleased else { return }
         if isEpisodic {
             let first = seasons.first?.episodes.first(where: { !$0.isLocked })
             actions.play(MediaPlaybackRequest(item: current, season: first?.seasonNumber ?? 1, episode: first))
@@ -1301,6 +1370,9 @@ struct MoviesFavoritesScreen: View {
             }
             .padding(.bottom, 28)
         }
+        // VIP code favourites come from the server every time the list opens (Android parity).
+        .task { await store.syncFavorites() }
+        .refreshable { await store.syncFavorites() }
     }
 }
 

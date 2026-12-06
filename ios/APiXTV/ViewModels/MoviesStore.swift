@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import SwiftUI
 
 /// Android `ApixSectionCategory` + TIMPD discover paths from ApixRepository.kt.
@@ -177,10 +178,8 @@ final class MoviesStore: ObservableObject {
     private static let favoritesKey = "ios_movies_favorites_v1"
 
     init() {
-        if let data = UserDefaults.standard.data(forKey: Self.favoritesKey),
-           let items = try? JSONDecoder().decode([MediaItem].self, from: data) {
-            favorites = items
-        }
+        favorites = Self.readFavorites(Self.favoritesStorageKey())
+        Task { await self.syncFavorites() }
     }
 
     func items(_ section: MoviesSection) -> [MediaItem] { rails[section.rawValue] ?? [] }
@@ -323,17 +322,209 @@ final class MoviesStore: ObservableObject {
 
     // MARK: Favourites
 
-    func isFavorite(_ id: String) -> Bool { favorites.contains { $0.id == id } }
+    func isFavorite(_ id: String) -> Bool {
+        let key = Self.canonicalKey(localId: id)
+        return favorites.contains { $0.id == id || (key != nil && Self.canonicalKey($0) == key) }
+    }
+
+    func isFavorite(_ item: MediaItem) -> Bool {
+        let key = Self.canonicalKey(item)
+        return favorites.contains { $0.id == item.id || (key != nil && Self.canonicalKey($0) == key) }
+    }
 
     func toggleFavorite(_ item: MediaItem) {
-        if let index = favorites.firstIndex(where: { $0.id == item.id }) {
-            favorites.remove(at: index)
+        let key = Self.canonicalKey(item)
+        let matches: (MediaItem) -> Bool = { $0.id == item.id || (key != nil && Self.canonicalKey($0) == key) }
+        let removing = favorites.contains(where: matches)
+        if removing {
+            favorites.removeAll(where: matches)
         } else {
             favorites.insert(item, at: 0)
         }
-        if let data = try? JSONEncoder().encode(favorites) {
-            UserDefaults.standard.set(data, forKey: Self.favoritesKey)
+        Self.writeFavorites(favorites, key: Self.favoritesStorageKey())
+        // VIP accounts keep favourites on the server (same list as Android / Windows).
+        if let payload = Self.serverItem(item) {
+            queuePending(id: payload["id"] as? String ?? "", action: removing ? "remove" : "add", item: payload)
+            Task { await self.syncFavorites() }
         }
+    }
+
+    // MARK: VIP favourites sync (Android FavoriteStore)
+
+    private static let vipCodeKey = "ios_vip_access_code"
+    private var syncingFavorites = false
+
+    private static func vipCode() -> String {
+        (UserDefaults.standard.string(forKey: vipCodeKey) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private static func sha256(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Cache partitioned by VIP code, like Android: switching accounts never mixes lists.
+    private static func favoritesStorageKey() -> String {
+        let code = vipCode()
+        return code.isEmpty ? favoritesKey : favoritesKey + "_" + sha256(code)
+    }
+
+    private static func readFavorites(_ key: String) -> [MediaItem] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let items = try? JSONDecoder().decode([MediaItem].self, from: data) else { return [] }
+        return items
+    }
+
+    private static func writeFavorites(_ items: [MediaItem], key: String) {
+        if let data = try? JSONEncoder().encode(items) { UserDefaults.standard.set(data, forKey: key) }
+    }
+
+    private static func androidKind(_ item: MediaItem) -> String {
+        switch item.kind {
+        case .movie: return "MOVIE"
+        case .series: return "SERIES"
+        case .anime: return "ANIME"
+        }
+    }
+
+    /// Android FavoriteIdentity.canonicalId: "tmdb:movie:123", collections keep their id.
+    static func canonicalKey(_ item: MediaItem) -> String? {
+        if item.id.hasPrefix("collection:") { return item.id }
+        let tmdb = item.tmdbId > 0 ? item.tmdbId : (canonicalKey(localId: item.id).flatMap { Int($0.split(separator: ":").last ?? "") } ?? 0)
+        guard tmdb > 0 else { return nil }
+        return "tmdb:\(androidKind(item).lowercased()):\(tmdb)"
+    }
+
+    static func canonicalKey(localId id: String) -> String? {
+        if id.hasPrefix("collection:") { return id }
+        if id.hasPrefix("tmdb:") { return id }
+        let parts = id.split(separator: "_")
+        guard parts.count == 3, parts[0] == "tmdb", let n = Int(parts[2]), n > 0,
+              let kind = MediaKind(rawValue: String(parts[1])) else { return nil }
+        return "tmdb:\(kind.rawValue):\(n)"
+    }
+
+    /// The item exactly as Android stores it on the server (vip_movie_favorites.item).
+    private static func serverItem(_ item: MediaItem) -> [String: Any]? {
+        guard let id = canonicalKey(item) else { return nil }
+        var tags: [String] = []
+        if item.kind == .anime {
+            tags.append("animation")
+            if item.isMovieFormat { tags.append("movie") }
+        }
+        let tmdb = Int(id.split(separator: ":").last ?? "") ?? item.tmdbId
+        return [
+            "id": id,
+            "tmdbId": id.hasPrefix("collection:") ? item.tmdbId : tmdb,
+            "kind": androidKind(item),
+            "title": item.title,
+            "posterUrl": item.posterURL,
+            "backdropUrl": item.backdropURL,
+            "year": item.year,
+            "rating": item.rating,
+            "genre": "",
+            "tags": tags
+        ]
+    }
+
+    /// A server (Android-format) favourite as an iOS item that opens the right detail page.
+    private static func localItem(_ raw: [String: Any]) -> MediaItem? {
+        let rawKind = (raw["kind"] as? String ?? "").uppercased()
+        let kind: MediaKind
+        switch rawKind {
+        case "MOVIE": kind = .movie
+        case "SERIES": kind = .series
+        case "ANIME": kind = .anime
+        default: return nil
+        }
+        let id = raw["id"] as? String ?? ""
+        guard !id.isEmpty else { return nil }
+        let tags = (raw["tags"] as? [String] ?? []).map { $0.lowercased() }
+        var tmdb = (raw["tmdbId"] as? Int) ?? Int((raw["tmdbId"] as? String) ?? "") ?? 0
+        if tmdb <= 0 { tmdb = Int(id.split(separator: ":").last.map(String.init)?.split(separator: "_").last ?? "") ?? 0 }
+        let isMovieFormat = kind == .movie || (kind == .anime && (tags.contains("movie") || id.contains(":movie:") || id.contains("anime_movie")))
+        let localId = id.hasPrefix("collection:") ? id : (tmdb > 0 ? "tmdb_\(kind.rawValue)_\(tmdb)" : id)
+        return MediaItem(
+            id: localId,
+            tmdbId: tmdb,
+            kind: kind,
+            title: raw["title"] as? String ?? "",
+            posterURL: raw["posterUrl"] as? String ?? "",
+            backdropURL: raw["backdropUrl"] as? String ?? "",
+            year: raw["year"] as? String ?? "",
+            rating: raw["rating"] as? String ?? "",
+            isMovieFormat: isMovieFormat
+        )
+    }
+
+    private func pendingKey() -> String { "ios_movies_favorites_pending_" + Self.sha256(Self.vipCode()) }
+
+    private func queuePending(id: String, action: String, item: [String: Any]) {
+        guard !Self.vipCode().isEmpty, !id.isEmpty else { return }
+        var pending = UserDefaults.standard.dictionary(forKey: pendingKey()) ?? [:]
+        pending[id] = ["action": action, "item": item]
+        UserDefaults.standard.set(pending, forKey: pendingKey())
+    }
+
+    /// Pushes queued add/remove operations, then reads the account's list from the server and
+    /// merges it with this device's list (server first), exactly like Android FavoriteStore.sync.
+    func syncFavorites() async {
+        let code = Self.vipCode()
+        let storageKey = Self.favoritesStorageKey()
+        guard !code.isEmpty else {
+            favorites = Self.readFavorites(storageKey)
+            return
+        }
+        guard !syncingFavorites else { return }
+        syncingFavorites = true
+        defer { syncingFavorites = false }
+
+        // First VIP sync on this device: favourites saved before the code are uploaded, not lost.
+        if UserDefaults.standard.data(forKey: storageKey) == nil {
+            let guest = Self.readFavorites(Self.favoritesKey)
+            Self.writeFavorites(guest, key: storageKey)
+            for item in guest { if let payload = Self.serverItem(item) { queuePending(id: payload["id"] as? String ?? "", action: "add", item: payload) } }
+        }
+        favorites = Self.readFavorites(storageKey)
+
+        var pending = UserDefaults.standard.dictionary(forKey: pendingKey()) ?? [:]
+        for (id, value) in pending {
+            guard Self.vipCode() == code,
+                  let op = value as? [String: Any], let action = op["action"] as? String,
+                  let item = op["item"] as? [String: Any] else { continue }
+            do {
+                let response = try await api.movieGatewayPost(["action": action, "item": item, "code": code])
+                guard response["success"] as? Bool == true else { return }
+                pending.removeValue(forKey: id)
+                UserDefaults.standard.set(pending, forKey: pendingKey())
+            } catch {
+                return // offline / not authorised yet: keep the queue and the local list
+            }
+        }
+
+        guard Self.vipCode() == code,
+              let response = try? await api.movieGatewayPost(["action": "favorites", "code": code]),
+              let rows = response["items"] as? [[String: Any]] else { return }
+        let serverItems = rows.compactMap(Self.localItem)
+        let local = Self.readFavorites(storageKey)
+        var merged: [MediaItem] = []
+        var seen = Set<String>()
+        for server in serverItems {
+            let key = Self.canonicalKey(server) ?? server.id
+            // Keep this device's richer copy (overview, AniList id…) when it has the same title.
+            let localCopy = local.first { (Self.canonicalKey($0) ?? $0.id) == key }
+            let use = localCopy ?? server
+            if seen.insert(key).inserted { merged.append(use) }
+        }
+        for item in local {
+            let key = Self.canonicalKey(item) ?? item.id
+            // A local title the server no longer has stays only if it is still queued or local-only.
+            let queued = (UserDefaults.standard.dictionary(forKey: pendingKey()) ?? [:])[key] != nil
+            if Self.canonicalKey(item) == nil || queued, seen.insert(key).inserted { merged.append(item) }
+        }
+        guard Self.vipCode() == code else { return }
+        favorites = merged
+        Self.writeFavorites(merged, key: storageKey)
     }
 
     func collectionParts(_ id: String) async -> [MediaItem] {

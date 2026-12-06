@@ -3,10 +3,8 @@ package com.apix.pc.player.vlc
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asComposeImageBitmap
-import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.Image
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
 import uk.co.caprica.vlcj.player.base.MediaPlayer
@@ -17,6 +15,7 @@ import uk.co.caprica.vlcj.player.embedded.videosurface.callback.BufferFormatCall
 import uk.co.caprica.vlcj.player.embedded.videosurface.callback.RenderCallback
 import uk.co.caprica.vlcj.player.embedded.videosurface.callback.format.RV32BufferFormat
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
 
 data class VlcTrack(val id: Int, val label: String)
@@ -28,7 +27,13 @@ data class VlcTrack(val id: Int, val label: String)
  * fighting a heavyweight native window.
  */
 class VlcEngine(private val audioOnly: Boolean = false) {
-    var frame by mutableStateOf<ImageBitmap?>(null); private set
+    /**
+     * Current video frame as an immutable Skia image. Each frame is copied into its own image
+     * on the VLC thread, so Compose never draws a bitmap that VLC is rewriting. (Drawing the
+     * old shared, mutable bitmaps raced with the decoder and crashed the app with
+     * "Failed to Image::makeFromBitmap".)
+     */
+    var frame by mutableStateOf<Image?>(null); private set
     var videoWidth by mutableStateOf(0); private set
     var videoHeight by mutableStateOf(0); private set
     var isPlaying by mutableStateOf(false); private set
@@ -58,12 +63,25 @@ class VlcEngine(private val audioOnly: Boolean = false) {
 
     private var proxiedUrl: String? = null
 
-    // Double-buffered Skia bitmaps: VLC writes into one while Compose draws the other.
-    private var bitmaps = arrayOfNulls<Bitmap>(2)
-    private var pixels = arrayOfNulls<ByteArray>(2)
-    private var front = 0
-    private var fmtW = 0
-    private var fmtH = 0
+    private class FrameFormat(val width: Int, val height: Int, val pixels: ByteArray) {
+        val info: ImageInfo = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
+    }
+    @Volatile private var format: FrameFormat? = null
+    /** Newest decoded frame waiting for the UI thread; older unshown frames are dropped. */
+    private val pendingFrame = AtomicReference<Image?>(null)
+    /** Frames recently replaced on screen; closed a few frames later, never while drawn. */
+    private val retiredFrames = ArrayDeque<Image>()
+
+    private fun publishFrame(img: Image) {
+        val dropped = pendingFrame.getAndSet(img)
+        if (dropped != null) { runCatching { dropped.close() }; return }
+        SwingUtilities.invokeLater {
+            val next = pendingFrame.getAndSet(null) ?: return@invokeLater
+            frame?.let { retiredFrames.addLast(it) }
+            frame = next
+            while (retiredFrames.size > 3) runCatching { retiredFrames.removeFirst().close() }
+        }
+    }
 
     init {
         val p = player
@@ -72,27 +90,28 @@ class VlcEngine(private val audioOnly: Boolean = false) {
             val surface = factory.videoSurfaces().newVideoSurface(
                 object : BufferFormatCallback {
                     override fun getBufferFormat(sourceWidth: Int, sourceHeight: Int): BufferFormat {
-                        fmtW = sourceWidth; fmtH = sourceHeight
-                        bitmaps = Array(2) { Bitmap().apply { allocPixels(ImageInfo(sourceWidth, sourceHeight, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)) } }
-                        pixels = Array(2) { ByteArray(sourceWidth * sourceHeight * 4) }
-                        SwingUtilities.invokeLater { videoWidth = sourceWidth; videoHeight = sourceHeight }
-                        return RV32BufferFormat(sourceWidth, sourceHeight)
+                        val w = sourceWidth.coerceAtLeast(1); val h = sourceHeight.coerceAtLeast(1)
+                        format = FrameFormat(w, h, ByteArray(w * h * 4))
+                        SwingUtilities.invokeLater { videoWidth = w; videoHeight = h }
+                        return RV32BufferFormat(w, h)
                     }
                     override fun allocatedBuffers(buffers: Array<out ByteBuffer>) {}
                 },
                 object : RenderCallback {
                     override fun display(mediaPlayer: MediaPlayer, nativeBuffers: Array<out ByteBuffer>, bufferFormat: BufferFormat) {
-                        val back = 1 - front
-                        val bytes = pixels[back] ?: return
-                        val bmp = bitmaps[back] ?: return
-                        val buf = nativeBuffers[0]
-                        buf.rewind()
-                        if (buf.remaining() < bytes.size) return
-                        buf.get(bytes, 0, bytes.size)
-                        bmp.installPixels(bmp.imageInfo, bytes, fmtW * 4)
-                        val img = bmp.asComposeImageBitmap()
-                        front = back
-                        SwingUtilities.invokeLater { frame = img }
+                        try {
+                            val f = format ?: return
+                            if (bufferFormat.width != f.width || bufferFormat.height != f.height) return
+                            val buf = nativeBuffers.firstOrNull() ?: return
+                            buf.rewind()
+                            if (buf.remaining() < f.pixels.size) return
+                            buf.get(f.pixels, 0, f.pixels.size)
+                            // makeRaster copies the pixels, so the next frame can reuse the array.
+                            val img = Image.makeRaster(f.info, f.pixels, f.width * 4)
+                            publishFrame(img)
+                        } catch (_: Throwable) {
+                            // A bad frame (resolution switch mid-stream) is skipped, never fatal.
+                        }
                     }
                 },
                 true,
@@ -181,5 +200,13 @@ class VlcEngine(private val audioOnly: Boolean = false) {
     fun release() {
         stop()
         runCatching { player?.release() }
+        pendingFrame.getAndSet(null)?.let { runCatching { it.close() } }
+        SwingUtilities.invokeLater {
+            val last = frame
+            frame = null
+            retiredFrames.forEach { runCatching { it.close() } }
+            retiredFrames.clear()
+            last?.let { runCatching { it.close() } }
+        }
     }
 }
