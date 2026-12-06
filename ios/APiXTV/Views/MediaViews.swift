@@ -394,26 +394,35 @@ struct MediaDetailView: View {
 struct MediaPlaybackView: View {
     let request: MediaPlaybackRequest
     @Environment(\.dismiss) private var dismiss
-    @State private var result: MediaPlaybackResult?
-    @State private var isLoading = true
+    @StateObject private var feed = MediaPlaybackFeed()
+    /// The first server any engine returned; frozen so the player is created once and later
+    /// servers are appended to it instead of rebuilding it.
+    @State private var startServer: PlayerServer?
+    @State private var finished = false
     @State private var error: String?
     @State private var retry = 0
 
     var body: some View {
         ZStack {
             AppTheme.background.ignoresSafeArea()
-            if let result, let first = result.servers.first {
+            if let first = startServer {
                 let channel = makeChannel(server: first)
                 Group {
                     if channel.usesWebView {
                         WebPlayerView(channel: channel)
                     } else {
                         NativePlayerView(channel: channel,
-                                         preloadedServers: result.servers,
-                                         preloadedSubtitles: result.subtitles)
+                                         preloadedServers: feed.servers,
+                                         preloadedSubtitles: feed.subtitles,
+                                         feed: feed,
+                                         progressKey: MediaProgressStoreIOS.progressKey(
+                                            itemID: request.item.id,
+                                            season: request.episode == nil ? nil : (request.episode?.seasonNumber ?? request.season),
+                                            episode: request.episode?.number
+                                         ))
                     }
                 }
-            } else if isLoading {
+            } else if !finished {
                 VStack(spacing: 14) {
                     ProgressView().tint(AppTheme.gold).scaleEffect(1.3)
                     Text("البحث عن سيرفرات التشغيل...")
@@ -421,6 +430,20 @@ struct MediaPlaybackView: View {
                     Text(request.item.title)
                         .foregroundStyle(AppTheme.muted)
                         .font(.system(size: 12))
+                    Button {
+                        dismiss()
+                    } label: {
+                        Label("إلغاء", systemImage: "xmark")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 28)
+                            .padding(.vertical, 11)
+                            .background(Color.white.opacity(0.12))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
+                            .clipShape(Capsule())
+                    }
+                    .apixPlainButton()
+                    .padding(.top, 10)
                 }
             } else {
                 VStack(spacing: 14) {
@@ -438,18 +461,31 @@ struct MediaPlaybackView: View {
                 }
             }
         }
+        // Leaving this screen (إلغاء / closing the player) cancels the task, which stops every
+        // engine and tears down the hidden extractor pages.
         .task(id: retry) { await resolve() }
     }
 
     private func resolve() async {
-        isLoading = true
+        feed.reset()
+        startServer = nil
+        finished = false
         error = nil
-        let resolved = await MediaPlaybackService().resolve(
+        let feed = self.feed
+        let resolved = await MediaPlaybackService().resolveStreaming(
             item: request.item, season: request.season, episode: request.episode
-        )
-        result = resolved
-        isLoading = false
-        if resolved.servers.isEmpty {
+        ) { update in
+            switch update {
+            case .servers(let servers):
+                feed.servers.append(contentsOf: servers)
+                if startServer == nil, let first = servers.first { startServer = first }
+            case .subtitles(let tracks):
+                feed.subtitles.append(contentsOf: tracks)
+            }
+        }
+        guard !Task.isCancelled else { return }
+        finished = true
+        if resolved.servers.isEmpty && startServer == nil {
             error = "لم يُرجع أي محرك سيرفر تشغيل لهذا المحتوى. تحقق من تفعيل المحركات وروابط Workers في لوحة التحكم."
         }
     }

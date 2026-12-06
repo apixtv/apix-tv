@@ -91,7 +91,7 @@ class p6(private val ctx: Context) {
                             gson.toJson(c.androidStream)
                         else "{}",          // تحويل androidStream لـ JSON
                     f = c.sortOrder,
-                    g = c.hidden,           // hidden وليس isHidden
+                    g = c.hidden || c.hiddenAndroid, // hidden + "hide on Android only"
                     h = System.currentTimeMillis()
                 )
             }

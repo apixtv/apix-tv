@@ -10,8 +10,17 @@ final class CloudAPI {
     /// Persisted ETag for the cached-data bundle (so 304s work across launches).
     private static let etagKey = "ios_cached_data_etag"
 
+    /// `URL.appending(path:)` percent-encodes "?" (it becomes part of the path), which broke
+    /// every REST/RPC call with query parameters. Split the query off and attach it as is.
+    private func endpoint(_ path: String) -> URL {
+        let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
+        let base = CloudConfig.baseURL.appending(path: parts.first ?? path)
+        guard parts.count == 2 else { return base }
+        return URL(string: base.absoluteString + "?" + parts[1]) ?? base
+    }
+
     private func request(path: String) async throws -> Data {
-        var request = URLRequest(url: CloudConfig.baseURL.appending(path: path))
+        var request = URLRequest(url: endpoint(path))
         request.setValue(CloudConfig.anonKey, forHTTPHeaderField: "apikey")
         request.setValue("Bearer \(CloudConfig.anonKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -155,13 +164,22 @@ final class CloudAPI {
     /// Android `checkVipDeviceStatus`: is this device still linked to the VIP code (account
     /// active, not expired, device not removed or banned)? Asked through check_vip_device(),
     /// so the VIP accounts list never leaves the server. nil = could not check.
-    func checkVipDevice(code: String, deviceId: String) async -> Bool? {
+    struct VipDeviceStatus {
+        let valid: Bool
+        let username: String?
+        let expiresAt: String?
+    }
+
+    /// Live account state from the server (`check_vip_device`): validity, username and the
+    /// current expiry date, so an expiry changed in the panel shows on the device too.
+    func checkVipDevice(code: String, deviceId: String) async -> VipDeviceStatus? {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
         let c = code.addingPercentEncoding(withAllowedCharacters: allowed) ?? code
         let d = deviceId.addingPercentEncoding(withAllowedCharacters: allowed) ?? deviceId
         guard let data = try? await request(path: "/rest/v1/rpc/check_vip_device?p_code=\(c)&p_device_id=\(d)"),
-              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        return obj["valid"] as? Bool
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let valid = obj["valid"] as? Bool else { return nil }
+        return VipDeviceStatus(valid: valid, username: obj["username"] as? String, expiresAt: obj["expires_at"] as? String)
     }
 
     /// iOS update settings from the admin panel (`system_settings.iosAppUpdate`).

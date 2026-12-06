@@ -203,7 +203,8 @@ data class Channel(
                 imageUrl = o.optString("image_url").takeIf { it.isNotBlank() },
                 categoryId = o.optString("category_id").takeIf { it.isNotBlank() },
                 sortOrder = o.optInt("sort_order", 0),
-                hidden = o.optBoolean("hidden", false),
+                // Admin panel "hide on Windows only" applies here; Android/iOS flags do not.
+                hidden = o.optBoolean("hidden", false) || o.optBoolean("hidden_windows", false),
                 actionType = o.optString("action_type", "direct_play"),
                 externalUrl = o.optString("external_url").takeIf { it.isNotBlank() },
                 sideMenuId = o.optString("side_menu_id").takeIf { it.isNotBlank() },

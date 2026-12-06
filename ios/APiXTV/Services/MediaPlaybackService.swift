@@ -5,14 +5,22 @@ private final class MediaPlaybackDiagnostics {
     func append(_ message: String) { messages.append(message) }
 }
 
+enum MediaPlaybackUpdate {
+    case servers([PlayerServer])
+    case subtitles([PlayerSubtitleTrack])
+}
+
 final class MediaPlaybackService {
     private let api = MediaAPI()
     private let session = URLSession.shared
 
-    func resolve(
+    /// Resolves every engine in parallel and reports each batch through `onUpdate` as soon as it
+    /// arrives; the returned result is the final, complete list.
+    func resolveStreaming(
         item: MediaItem,
         season: Int?,
-        episode: MediaEpisode?
+        episode: MediaEpisode?,
+        onUpdate: @escaping @MainActor (MediaPlaybackUpdate) -> Void
     ) async -> MediaPlaybackResult {
         let diagnostics = MediaPlaybackDiagnostics()
         let workerDiagnostics = MediaPlaybackDiagnostics()
@@ -43,76 +51,130 @@ final class MediaPlaybackService {
         let animeTwoEnabled = appEnabled && (config["animeSource2Enabled"] as? Bool) != false
             && animeEpisode && animeEntryID > 0
 
-        async let workerServersTask = resolveEngine3(
-            item: lookupItem, season: season, episode: episode?.number, config: config,
-            diagnostics: workerDiagnostics
-        )
-        async let configuredServersTask = resolveConfiguredProviders(
-            item: lookupItem, season: season, episode: episode?.number, config: config,
-            diagnostics: providerDiagnostics
-        )
-        async let vidyServersTask = resolveVidy(
-            enabled: vidyEnabled, item: lookupItem, season: season, episode: episode?.number
-        )
-        async let vixTask = resolveVix(
-            enabled: vixEnabled, item: lookupItem, season: season, episode: episode
-        )
-        async let cinemaTask = resolveCinemaOS(
-            enabled: cinemaEnabled, item: lookupItem, season: season, episode: episode
-        )
-        async let aniEmbedTask = resolveAniEmbed(
-            enabled: animeOneEnabled, item: lookupItem, season: season, episode: episode
-        )
-        async let animeEmbedTask = resolveAnimeEmbed(
-            enabled: animeTwoEnabled, item: lookupItem, season: season, episode: episode
-        )
+        let subtitleLanguages = subtitleConfig["requiredLanguages"] as? [String] ?? ["ar", "en"]
+        func allowedSubtitles(_ tracks: [PlayerSubtitleTrack]) -> [PlayerSubtitleTrack] {
+            tracks.compactMap { track in
+                let language = normalizedSubtitleLanguage(track.languageCode)
+                guard subtitleLanguages.contains(language), !track.url.isEmpty else { return nil }
+                return PlayerSubtitleTrack(name: track.name, url: track.url, languageCode: language,
+                                           headers: track.headers, mimeType: track.mimeType)
+            }
+        }
 
-        let workerServers = await workerServersTask
-        let configuredServers = await configuredServersTask
-        let vidyServers = await vidyServersTask
-        let vix = await vixTask
-        let cinema = await cinemaTask
-        let aniEmbed = await aniEmbedTask
-        let animeEmbed = await animeEmbedTask
-
-        let allCandidates = workerServers + configuredServers + vidyServers
-            + vix.servers + cinema.servers + aniEmbed.servers + animeEmbed.servers
+        // Android-style race: every engine starts at once and each one's servers are handed to
+        // the player the moment that engine finishes, so playback begins with the first source
+        // found ("سيرفر رئيسي 1") while the slower engines keep filling the list in background.
+        enum Part {
+            case servers(String, [PlayerServer], [PlayerSubtitleTrack])
+            case freeSubtitles([PlayerSubtitleTrack])
+        }
         var seenServerURLs = Set<String>()
-        let uniqueServers = allCandidates.filter { seenServerURLs.insert($0.url).inserted }
-        // Viewers never see provider names: qualities of one source are merged into one
-        // server first, then every server is shown as "سيرفر رئيسي 1", "سيرفر رئيسي 2"...
-        let servers = NativePlayerCoordinator.groupQualityServers(uniqueServers)
-            .enumerated()
-            .map { index, server in
-                PlayerServer(name: "سيرفر رئيسي \(index + 1)", url: server.url, headers: server.headers,
-                             clearKey: server.clearKey, qualities: server.qualities,
-                             subtitles: server.subtitles, audioSources: server.audioSources,
-                             healthScore: server.healthScore)
+        var seenSubtitleURLs = Set<String>()
+        var allServers: [PlayerServer] = []
+        var allSubtitles: [PlayerSubtitleTrack] = []
+        var engineCounts: [String] = []
+        var nextNumber = 1
+
+        let item0 = lookupItem
+        await withTaskGroup(of: Part.self) { group in
+            group.addTask {
+                .servers("Worker", await self.resolveEngine3(
+                    item: item0, season: season, episode: episode?.number, config: config,
+                    diagnostics: workerDiagnostics
+                ), [])
+            }
+            group.addTask {
+                .servers("مزودات", await self.resolveConfiguredProviders(
+                    item: item0, season: season, episode: episode?.number, config: config,
+                    diagnostics: providerDiagnostics
+                ), [])
+            }
+            group.addTask {
+                .servers("Vidy", await self.resolveVidy(
+                    enabled: vidyEnabled, item: item0, season: season, episode: episode?.number
+                ), [])
+            }
+            group.addTask {
+                let r = await self.resolveVix(enabled: vixEnabled, item: item0, season: season, episode: episode)
+                return .servers("VixSrc", r.servers, r.subtitles)
+            }
+            group.addTask {
+                let r = await self.resolveCinemaOS(enabled: cinemaEnabled, item: item0, season: season, episode: episode)
+                return .servers("CinemaOS", r.servers, r.subtitles)
+            }
+            group.addTask {
+                let r = await self.resolveAniEmbed(enabled: animeOneEnabled, item: item0, season: season, episode: episode)
+                return .servers("AniEmbed", r.servers, r.subtitles)
+            }
+            group.addTask {
+                let r = await self.resolveAnimeEmbed(enabled: animeTwoEnabled, item: item0, season: season, episode: episode)
+                return .servers("AnimeEmbed", r.servers, r.subtitles)
+            }
+            group.addTask {
+                var initial: [PlayerSubtitleTrack] = []
+                if vidyEnabled && internalSubtitleEnabled {
+                    initial = await VidyResolverIOS.resolveSubtitles(
+                        item: item0, season: season, episode: episode?.number
+                    )
+                }
+                return .freeSubtitles(await self.resolveSubtitles(
+                    item: item0, season: season, episode: episode, config: config,
+                    initialTracks: initial, includePaidFallback: false, diagnostics: diagnostics
+                ))
             }
 
-        var initialSubtitles = vix.subtitles + cinema.subtitles + aniEmbed.subtitles + animeEmbed.subtitles
-        if vidyEnabled && internalSubtitleEnabled {
-            initialSubtitles.append(contentsOf: await VidyResolverIOS.resolveSubtitles(
-                item: lookupItem, season: season, episode: episode?.number
-            ))
+            for await part in group {
+                var newSubtitles: [PlayerSubtitleTrack] = []
+                switch part {
+                case let .servers(engine, servers, subtitles):
+                    engineCounts.append("\(engine) \(servers.count)")
+                    let engineSubtitles = allowedSubtitles(subtitles)
+                    newSubtitles = engineSubtitles
+                    let fresh = servers.filter { !$0.url.isEmpty && seenServerURLs.insert($0.url).inserted }
+                    // Viewers never see provider names: one source's qualities are merged into one
+                    // server, then numbered in arrival order.
+                    var named: [PlayerServer] = []
+                    for server in NativePlayerCoordinator.groupQualityServers(fresh) {
+                        named.append(PlayerServer(
+                            name: "سيرفر رئيسي \(nextNumber)", url: server.url, headers: server.headers,
+                            clearKey: server.clearKey, qualities: server.qualities,
+                            subtitles: engineSubtitles.isEmpty ? server.subtitles : engineSubtitles,
+                            audioSources: server.audioSources, healthScore: server.healthScore
+                        ))
+                        nextNumber += 1
+                    }
+                    if !named.isEmpty {
+                        allServers.append(contentsOf: named)
+                        await onUpdate(.servers(named))
+                    }
+                case let .freeSubtitles(tracks):
+                    newSubtitles = tracks
+                }
+                let freshSubtitles = newSubtitles.filter { seenSubtitleURLs.insert($0.url).inserted }
+                if !freshSubtitles.isEmpty {
+                    allSubtitles.append(contentsOf: freshSubtitles)
+                    await onUpdate(.subtitles(freshSubtitles))
+                }
+            }
         }
-        let subtitles = await resolveSubtitles(
-            item: lookupItem, season: season, episode: episode, config: config,
-            initialTracks: initialSubtitles, diagnostics: diagnostics
-        )
+
+        // Paid-key fallback only after every free engine answered without Arabic.
+        if !Task.isCancelled && !allSubtitles.contains(where: { $0.languageCode == "ar" }) {
+            let paid = await resolveSubtitles(
+                item: lookupItem, season: season, episode: episode, config: config,
+                includeFree: false, diagnostics: diagnostics
+            ).filter { seenSubtitleURLs.insert($0.url).inserted }
+            if !paid.isEmpty {
+                allSubtitles.append(contentsOf: paid)
+                await onUpdate(.subtitles(paid))
+            }
+        }
 
         diagnostics.messages.append(contentsOf: workerDiagnostics.messages)
         diagnostics.messages.append(contentsOf: providerDiagnostics.messages)
-        diagnostics.append("محركات الفيديو: Worker \(workerServers.count)، مزودات \(configuredServers.count)، Vidy \(vidyServers.count)، VixSrc \(vix.servers.count)، CinemaOS \(cinema.servers.count)، AniEmbed \(aniEmbed.servers.count)، AnimeEmbed \(animeEmbed.servers.count)")
-        diagnostics.append("الترجمات: \(subtitles.count) مسار")
-
-        let playableServers = subtitles.isEmpty ? servers : servers.map { server in
-            PlayerServer(name: server.name, url: server.url, headers: server.headers,
-                         clearKey: server.clearKey, qualities: server.qualities,
-                         subtitles: subtitles, audioSources: server.audioSources,
-                         healthScore: server.healthScore)
-        }
-        return MediaPlaybackResult(servers: playableServers, subtitles: subtitles, diagnostics: diagnostics.messages)
+        diagnostics.append("محركات الفيديو: " + engineCounts.joined(separator: "، "))
+        diagnostics.append("الترجمات: \(allSubtitles.count) مسار")
+        return MediaPlaybackResult(servers: allServers, subtitles: allSubtitles, diagnostics: diagnostics.messages)
     }
 
     private func resolveVidy(
@@ -420,6 +482,8 @@ final class MediaPlaybackService {
         episode: MediaEpisode?,
         config: [String: Any],
         initialTracks: [PlayerSubtitleTrack] = [],
+        includeFree: Bool = true,
+        includePaidFallback: Bool = true,
         diagnostics: MediaPlaybackDiagnostics
     ) async -> [PlayerSubtitleTrack] {
         let subtitleConfig = config["subtitleEngines"] as? [String: Any] ?? [:]
@@ -460,7 +524,7 @@ final class MediaPlaybackService {
         initialTracks.forEach(add)
 
         let worker = subtitleConfig["worker"] as? [String: Any] ?? [:]
-        if (worker["enabled"] as? Bool) == true {
+        if includeFree && (worker["enabled"] as? Bool) == true {
             let urls = worker["urls"] as? [String] ?? []
             for root in urls.prefix(5) {
                 guard let endpoint = subtitleWorkerURL(
@@ -492,7 +556,7 @@ final class MediaPlaybackService {
             }
         }
 
-        if internalSubtitleEnabled && !tracks.contains(where: { $0.languageCode == "ar" }), !imdbID.isEmpty {
+        if includeFree && internalSubtitleEnabled && !tracks.contains(where: { $0.languageCode == "ar" }), !imdbID.isEmpty {
             let videoId = isMovie ? imdbID : "\(imdbID):\(targetSeason):\(targetEpisode)"
             let path = isMovie ? "/subtitles/movie/\(videoId).json" : "/subtitles/series/\(videoId).json"
             if let url = URL(string: "https://opensubtitles-v3.strem.io\(path)") {
@@ -509,7 +573,7 @@ final class MediaPlaybackService {
         }
 
         // Paid-key API fallback is called only when the free/internal engines return no tracks.
-        if !tracks.contains(where: { $0.languageCode.lowercased() == "ar" }) {
+        if includePaidFallback && !tracks.contains(where: { $0.languageCode.lowercased() == "ar" }) {
             var body: [String: Any] = [
                 "action": "subtitle_fallback",
                 "type": isMovie ? "movie" : "tv",

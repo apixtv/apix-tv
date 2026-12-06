@@ -45,56 +45,115 @@ enum MoviesHistoryStore {
     }
 }
 
+/// Saved playback position per movie/episode, so the history card can show how far it got
+/// (Android PlaybackProgressStore).
+enum MediaProgressStoreIOS {
+    private static let key = "ios_media_progress_v1"
+
+    static func progressKey(itemID: String, season: Int?, episode: Int?) -> String {
+        "\(itemID)_s\(season ?? 0)_e\(episode ?? 0)"
+    }
+
+    static func save(key progressKey: String, position: Double, duration: Double) {
+        guard duration.isFinite, duration > 0, position.isFinite, position >= 0 else { return }
+        var all = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
+        let fraction = position / duration
+        if fraction >= 0.97 || position < 5 { all.removeValue(forKey: progressKey) } else { all[progressKey] = fraction }
+        UserDefaults.standard.set(all, forKey: key)
+    }
+
+    static func progress(for progressKey: String) -> Double? {
+        (UserDefaults.standard.dictionary(forKey: key) as? [String: Double])?[progressKey]
+    }
+}
+
+extension MoviesHistoryEntry {
+    var progress: Double? {
+        MediaProgressStoreIOS.progress(for: MediaProgressStoreIOS.progressKey(
+            itemID: item.id, season: isEpisode ? season : nil, episode: episodeNumber
+        ))
+    }
+}
+
+/// Android ContinueWatchingCard 1:1: a 104pt glass card, poster thumbnail on the left,
+/// title / episode / gold progress in the middle and a round play button on the right.
+/// Tap resumes; long-press opens the options (resume, details, remove).
 struct ApixContinueWatchingCard: View {
     let entry: MoviesHistoryEntry
-    var width: CGFloat = 230
+    var width: CGFloat? = 300
     let onResume: () -> Void
     let onDetails: () -> Void
     let onRemove: () -> Void
 
+    private var subtitle: String {
+        if entry.isEpisode { return "S\(entry.season ?? 1) • E\(entry.episodeNumber ?? 1)" }
+        if entry.item.kind == .movie || entry.item.isMovieFormat { return "فيلم" }
+        return "مسلسل"
+    }
+
     var body: some View {
         Button(action: onResume) {
-            VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 0) {
                 ZStack {
-                    let art = entry.item.backdropURL.isEmpty ? entry.item.posterURL : entry.item.backdropURL
-                    ApixRemoteImage(url: art).frame(width: width, height: width * 9 / 16).clipped()
-                    LinearGradient(colors: [.clear, Color.black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
-                    HStack(spacing: 4) {
-                        Image(systemName: "play.fill").font(.system(size: 12, weight: .bold))
-                        Text("استكمال المشاهدة").font(.system(size: 12, weight: .bold))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.black.opacity(0.55))
-                    .clipShape(Capsule())
-                    if let label = entry.episodeLabel {
-                        VStack {
-                            HStack {
-                                Text(label)
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(.black)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(ApixColors.gold)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                                Spacer()
-                            }
-                            Spacer()
-                        }
-                        .padding(8)
-                    }
+                    Color(red: 0x1E / 255, green: 0x1E / 255, blue: 0x1E / 255)
+                    let art = entry.item.posterURL.isEmpty ? entry.item.backdropURL : entry.item.posterURL
+                    if !art.isEmpty { ApixRemoteImage(url: art) }
                 }
-                .frame(width: width, height: width * 9 / 16)
+                .frame(width: 92 * 1.25, height: 92)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.12), lineWidth: 1))
-                Text(entry.item.title)
-                    .font(.system(size: 14, weight: .bold)).foregroundStyle(.white).lineLimit(1)
-                Text(kindLabel(entry.item))
-                    .font(.system(size: 12)).foregroundStyle(ApixColors.gray).lineLimit(1)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(entry.item.title)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.6))
+                        .lineLimit(1)
+                        .padding(.top, 3)
+                    GeometryReader { geo in
+                        let p = min(1, max(0, entry.progress ?? 0))
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.12))
+                            if p > 0 {
+                                Capsule()
+                                    .fill(LinearGradient(colors: [Color(red: 0xB8 / 255, green: 0x86 / 255, blue: 0x0B / 255), ApixColors.gold],
+                                                         startPoint: .leading, endPoint: .trailing))
+                                    .frame(width: geo.size.width * max(p, 0.03))
+                            }
+                        }
+                    }
+                    .frame(height: 4)
+                    .padding(.top, 10)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 14)
+
+                ZStack {
+                    Circle().fill(Color.white.opacity(0.10))
+                    Circle().stroke(Color.white.opacity(0.22), lineWidth: 1)
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 44, height: 44)
+                .padding(.leading, 12)
+                .padding(.trailing, 8)
             }
-            .frame(width: width, alignment: .leading)
-            .contentShape(Rectangle())
+            .padding(6)
+            .frame(width: width, height: 104)
+            .frame(maxWidth: width == nil ? .infinity : nil)
+            .background(
+                LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.03), Color.white.opacity(0.06)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.10), lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 22))
+            // Android forces this card left-to-right even in the Arabic UI.
+            .environment(\.layoutDirection, .leftToRight)
         }
         .apixPlainButton()
         .contextMenu {
@@ -115,7 +174,7 @@ struct MoviesHistoryRail: View {
                 ApixSectionHeader(title: "آخر ما تم مشاهدته", action: "عرض الكل") { actions.push(.history) }
                     .padding(.horizontal, 18)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 14) {
+                    HStack(alignment: .top, spacing: 12) {
                         ForEach(store.history.prefix(15)) { entry in
                             ApixContinueWatchingCard(
                                 entry: entry,
@@ -135,7 +194,7 @@ struct MoviesHistoryRail: View {
 struct MoviesHistoryScreen: View {
     let actions: MoviesActions
     @EnvironmentObject private var store: MoviesStore
-    private let grid = [GridItem(.adaptive(minimum: 220, maximum: 260), spacing: 14, alignment: .top)]
+    private let grid = [GridItem(.adaptive(minimum: 300, maximum: 420), spacing: 12, alignment: .top)]
 
     var body: some View {
         ScrollView {
@@ -157,7 +216,7 @@ struct MoviesHistoryScreen: View {
                     LazyVGrid(columns: grid, spacing: 18) {
                         ForEach(store.history) { entry in
                             ApixContinueWatchingCard(
-                                entry: entry, width: 220,
+                                entry: entry, width: nil,
                                 onResume: { actions.play(entry.playbackRequest) },
                                 onDetails: { actions.open(entry.item) },
                                 onRemove: { store.removeHistory(entry.id) }

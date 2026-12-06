@@ -70,7 +70,8 @@ struct MoviesAppView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let wide = hSize == .regular || geo.size.width > geo.size.height
+            // Landscape (iPhone or iPad) = side rail on the right; portrait = bottom bar like a phone.
+            let wide = geo.size.width > geo.size.height
             let dedicated = stack.last.map { route -> Bool in
                 switch route {
                 case .detail, .search, .collection, .studio, .genre: return true
@@ -668,15 +669,17 @@ struct MoviesDashboardScreen: View {
     private var topRow: some View {
         HStack(spacing: 10) {
             if !wide {
+                // Top-right (RTL leading) button back to the APiX home hub.
                 Button(action: actions.exit) {
-                    Image(systemName: "arrow.backward")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
+                    Image(systemName: "house.fill")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(ApixColors.gold)
                         .frame(width: 44, height: 44)
                         .background(ApixColors.surface2)
                         .clipShape(Circle())
                 }
                 .apixPlainButton()
+                .accessibilityLabel("الواجهة الرئيسية")
             }
             HStack(spacing: 8) {
                 Image(systemName: "calendar").foregroundStyle(ApixColors.gold)
@@ -978,8 +981,10 @@ struct MoviesDetailScreen: View {
     @State private var error: String?
     @State private var selectedSeason = 0
     @State private var reversed = false
+    @State private var followingSeries = false
 
     private var current: MediaItem { detailed ?? item }
+    private var canFollow: Bool { isEpisodic && current.tmdbId > 0 }
 
     var body: some View {
         ScrollView {
@@ -1000,6 +1005,17 @@ struct MoviesDetailScreen: View {
             .padding(.bottom, 32)
         }
         .task { await load() }
+        .onAppear { followingSeries = SeriesFollowStoreIOS.isFollowed(item.tmdbId) }
+    }
+
+    private func toggleFollow() {
+        let enable = !followingSeries
+        followingSeries = enable
+        let target = current
+        Task {
+            if enable { await AppNotificationsIOS.shared.requestPermission() }
+            await SeriesFollowStoreIOS.setFollowed(target, enabled: enable)
+        }
     }
 
     private var isEpisodic: Bool { current.kind != .movie && !current.isMovieFormat }
@@ -1045,6 +1061,19 @@ struct MoviesDetailScreen: View {
                                 .clipShape(Circle())
                         }
                         .apixPlainButton()
+                        if canFollow {
+                            // "تفعيل إشعارات المسلسل": alert when a new episode airs (Android parity).
+                            Button { toggleFollow() } label: {
+                                Image(systemName: followingSeries ? "bell.fill" : "bell")
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundStyle(followingSeries ? ApixColors.gold : .white)
+                                    .frame(width: 46, height: 46)
+                                    .background(Color.white.opacity(0.14))
+                                    .clipShape(Circle())
+                            }
+                            .apixPlainButton()
+                            .accessibilityLabel(followingSeries ? "إيقاف إشعارات المسلسل" : "تفعيل إشعارات المسلسل")
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

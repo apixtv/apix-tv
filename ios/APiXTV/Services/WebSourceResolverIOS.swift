@@ -53,20 +53,28 @@ enum WebSourceResolverIOS {
         }
         let id = UUID()
         let (minimum, quiet, maximum) = timings(source)
-        let captured: WebSourceResolution = await withCheckedContinuation { continuation in
-            let capture = WebSourceCapture(
-                source: source,
-                pageURL: page,
-                minimumSeconds: minimum,
-                quietSeconds: quiet,
-                maximumSeconds: maximum
-            ) { result in
-                active.removeValue(forKey: id)
-                continuation.resume(returning: result)
+        if Task.isCancelled { return WebSourceResolution() }
+        // Closing the player (or the "إلغاء" button) cancels the resolution: the hidden page is
+        // torn down at once instead of running until its timeout.
+        let captured: WebSourceResolution = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let capture = WebSourceCapture(
+                    source: source,
+                    pageURL: page,
+                    minimumSeconds: minimum,
+                    quietSeconds: quiet,
+                    maximumSeconds: maximum
+                ) { result in
+                    active.removeValue(forKey: id)
+                    continuation.resume(returning: result)
+                }
+                active[id] = capture
+                capture.start()
             }
-            active[id] = capture
-            capture.start()
+        } onCancel: {
+            Task { @MainActor in active[id]?.cancel() }
         }
+        if Task.isCancelled { return WebSourceResolution() }
         return await resolveSubtitlePlaylists(captured, source: source, pageURL: page)
     }
 
@@ -231,6 +239,11 @@ private final class WebSourceCapture: NSObject, WKNavigationDelegate, WKScriptMe
     func start() {
         let content = WKUserContentController()
         content.add(self, name: "apixSource")
+        // The page is a hidden extractor only: every <video>/<audio> in every frame is forced
+        // silent before the site's own scripts run, so no movie sound leaks while resolving.
+        content.addUserScript(WKUserScript(source: Self.muteScript,
+                                           injectionTime: .atDocumentStart,
+                                           forMainFrameOnly: false))
         content.addUserScript(WKUserScript(source: Self.captureScript,
                                            injectionTime: .atDocumentStart,
                                            forMainFrameOnly: false))
@@ -238,6 +251,8 @@ private final class WebSourceCapture: NSObject, WKNavigationDelegate, WKScriptMe
         configuration.userContentController = content
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
+        configuration.allowsAirPlayForMediaPlayback = false
+        configuration.allowsPictureInPictureMediaPlayback = false
         let frame = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .first?.windows.first(where: { $0.isKeyWindow })?.bounds ?? CGRect(x: 0, y: 0, width: 390, height: 844)
@@ -510,8 +525,17 @@ private final class WebSourceCapture: NSObject, WKNavigationDelegate, WKScriptMe
         poll()
     }
 
+    /// Stops the hidden page immediately (player closed / user cancelled).
+    func cancel() {
+        guard !finished else { return }
+        servers = [:]
+        subtitles = [:]
+        finish()
+    }
+
     private func finish() {
         guard !finished else { return }
+        webView?.evaluateJavaScript("try{document.querySelectorAll('video,audio').forEach(m=>{m.pause();m.removeAttribute('src');m.load();});}catch(_){}", completionHandler: nil)
         finished = true
         pollTimer?.invalidate()
         pollTimer = nil
@@ -528,6 +552,55 @@ private final class WebSourceCapture: NSObject, WKNavigationDelegate, WKScriptMe
         completion = nil
         callback?(result)
     }
+
+    private static let muteScript = """
+    (() => {
+      if (window.__apixMuted) return;
+      window.__apixMuted = true;
+      try {
+        const proto = HTMLMediaElement.prototype;
+        const mutedDesc = Object.getOwnPropertyDescriptor(proto, 'muted');
+        const volumeDesc = Object.getOwnPropertyDescriptor(proto, 'volume');
+        if (mutedDesc && mutedDesc.set) {
+          Object.defineProperty(proto, 'muted', {
+            configurable: true, enumerable: mutedDesc.enumerable,
+            get() { return mutedDesc.get.call(this); },
+            set(_) { mutedDesc.set.call(this, true); }
+          });
+        }
+        if (volumeDesc && volumeDesc.set) {
+          Object.defineProperty(proto, 'volume', {
+            configurable: true, enumerable: volumeDesc.enumerable,
+            get() { return volumeDesc.get.call(this); },
+            set(_) { volumeDesc.set.call(this, 0); }
+          });
+        }
+        const silence = m => { try { m.muted = true; m.volume = 0; m.setAttribute('muted', ''); } catch (_) {} };
+        const originalPlay = proto.play;
+        proto.play = function() { silence(this); return originalPlay.apply(this, arguments); };
+        const scan = () => { try { document.querySelectorAll('video,audio').forEach(silence); } catch (_) {} };
+        document.addEventListener('play', e => { if (e.target instanceof HTMLMediaElement) silence(e.target); }, true);
+        document.addEventListener('volumechange', e => { if (e.target instanceof HTMLMediaElement && (!e.target.muted || e.target.volume > 0)) silence(e.target); }, true);
+        new MutationObserver(scan).observe(document.documentElement || document, {childList: true, subtree: true});
+        setInterval(scan, 300);
+        scan();
+      } catch (_) {}
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) {
+          const Silent = function() {
+            const ctx = new Ctx(...arguments);
+            try { ctx.suspend(); } catch (_) {}
+            try { ctx.resume = () => Promise.resolve(); } catch (_) {}
+            return ctx;
+          };
+          Silent.prototype = Ctx.prototype;
+          window.AudioContext = Silent;
+          window.webkitAudioContext = Silent;
+        }
+      } catch (_) {}
+    })();
+    """
 
     private static let captureScript = """
     (() => {

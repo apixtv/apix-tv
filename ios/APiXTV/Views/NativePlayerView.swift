@@ -155,6 +155,19 @@ struct SubtitleAppearanceIOS: Codable, Equatable {
     }
 }
 
+// MARK: - Progressive playback feed
+
+@MainActor
+final class MediaPlaybackFeed: ObservableObject {
+    @Published var servers: [PlayerServer] = []
+    @Published var subtitles: [PlayerSubtitleTrack] = []
+
+    func reset() {
+        servers = []
+        subtitles = []
+    }
+}
+
 // MARK: - Coordinator
 
 private let kAutoQuality = PlayerQuality(label: "تلقائي", bitrate: 0, fps: nil, requiredMbps: 0)
@@ -188,6 +201,7 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
     @Published var embeddedSubtitles: [PlayerMediaOption] = []
     /// "ext:<index>", "emb:<index>" or nil when subtitles are off.
     @Published var activeSubtitleKey: String?
+    private var failedSubtitleURLs = Set<String>()
     @Published var activeSubtitleText = ""
     @Published var subtitleDelay: Double = 0
     @Published var appearance = SubtitleAppearanceIOS.load()
@@ -340,9 +354,47 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
     }
 
     private func applyServerMetadata(_ s: PlayerServer) {
-        let subs = s.subtitles.filter(\.isAllowed)
-        if !subs.isEmpty { subtitleTracks = subs }
+        // Merge (never replace) so tracks gathered from other engines stay selectable and the
+        // active "ext:N" index keeps pointing at the same file after a server switch.
+        mergeSubtitles(s.subtitles, autoSelect: false)
         if !s.audioSources.isEmpty { audioSources = s.audioSources }
+    }
+
+    /// Servers that finished resolving after playback started (Android-style progressive list).
+    /// They join the servers list and the automatic fallback chain; if playback had already
+    /// failed on every earlier server, the first new one starts right away.
+    func appendServers(_ incoming: [PlayerServer]) {
+        guard !servers.isEmpty else { return }
+        let known = Set(servers.map(\.url))
+        let fresh = incoming.filter { !$0.url.isEmpty && !known.contains($0.url) }
+        guard !fresh.isEmpty else { return }
+        servers.append(contentsOf: fresh)
+        if errorMessage != nil, let index = servers.firstIndex(where: { $0.url == fresh[0].url }) {
+            errorMessage = nil
+            loadServer(index: index, automatic: true)
+        }
+    }
+
+    /// Adds subtitle tracks found later. When nothing usable is showing yet (or only a
+    /// non-Arabic track), the first new Arabic track is selected automatically.
+    func mergeSubtitles(_ incoming: [PlayerSubtitleTrack], autoSelect: Bool = true) {
+        var seen = Set(subtitleTracks.map(\.url))
+        let fresh = incoming.filter { $0.isAllowed && !$0.url.isEmpty && seen.insert($0.url).inserted }
+        guard !fresh.isEmpty else { return }
+        let start = subtitleTracks.count
+        subtitleTracks.append(contentsOf: fresh)
+        guard autoSelect, !servers.isEmpty else { return }
+        let activeIsArabic: Bool = {
+            guard let key = activeSubtitleKey, key.hasPrefix("ext:"), let i = Int(key.dropFirst(4)),
+                  subtitleTracks.indices.contains(i) else { return false }
+            return subtitleTracks[i].languageCode.lowercased() == "ar" && !subtitleCues.isEmpty
+        }()
+        if activeSubtitleKey?.hasPrefix("emb:") == true || activeIsArabic { return }
+        if let arabic = subtitleTracks.indices.first(where: { $0 >= start && subtitleTracks[$0].languageCode.lowercased() == "ar" }) {
+            setExternalSubtitle(index: arabic, automatic: true)
+        } else if activeSubtitleKey == nil {
+            setExternalSubtitle(index: preferredSubtitleIndex(), automatic: true)
+        }
     }
 
     func loadServer(index: Int, automatic: Bool = false) {
@@ -356,7 +408,7 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
         serverQualityVariants = variants.count > 1 ? variants : []
         let resume = duration > 0 ? currentTime : 0
         load(url: s.url, headers: s.headers, startAt: resume)
-        if activeSubtitleKey == nil, !subtitleTracks.isEmpty { setExternalSubtitle(index: preferredSubtitleIndex()) }
+        if activeSubtitleKey == nil, !subtitleTracks.isEmpty { setExternalSubtitle(index: preferredSubtitleIndex(), automatic: true) }
     }
 
     func playFallback(index: Int, automatic: Bool = false) {
@@ -370,7 +422,9 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
     }
 
     private func preferredSubtitleIndex() -> Int {
-        subtitleTracks.firstIndex(where: { $0.languageCode.lowercased() == "ar" }) ?? 0
+        subtitleTracks.indices.first(where: {
+            subtitleTracks[$0].languageCode.lowercased() == "ar" && !failedSubtitleURLs.contains(subtitleTracks[$0].url)
+        }) ?? subtitleTracks.indices.first(where: { !failedSubtitleURLs.contains(subtitleTracks[$0].url) }) ?? 0
     }
 
     // MARK: Loading
@@ -628,7 +682,7 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
         activeSubtitleKey = "emb:\(index)"
     }
 
-    func setExternalSubtitle(index: Int) {
+    func setExternalSubtitle(index: Int, automatic: Bool = false) {
         resetExternalSubtitle()
         guard subtitleTracks.indices.contains(index) else { activeSubtitleKey = nil; return }
         if let group = legibleGroup, group.allowsEmptySelection { player.currentItem?.select(nil, in: group) }
@@ -636,7 +690,7 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
         let selectionID = subtitleSelectionID
         let track = subtitleTracks[index]
         subtitleLoadTask = Task { [weak self] in
-            await self?.loadSubtitle(track, selectionID: selectionID)
+            await self?.loadSubtitle(track, index: index, automatic: automatic, selectionID: selectionID)
         }
     }
 
@@ -663,39 +717,123 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
         value.save()
     }
 
-    private func loadSubtitle(_ track: PlayerSubtitleTrack, selectionID: UUID) async {
+    private func loadSubtitle(_ track: PlayerSubtitleTrack, index: Int, automatic: Bool, selectionID: UUID) async {
         guard let url = URL(string: track.url) else { return }
+        var cues: [SubtitleCue] = []
         do {
-            let data: Data
-            if url.isFileURL {
-                data = try Data(contentsOf: url)
-            } else {
-                var request = URLRequest(url: url, timeoutInterval: 20)
-                for (key, value) in track.headers { request.setValue(value, forHTTPHeaderField: key) }
-                request.setValue("*/*", forHTTPHeaderField: "Accept")
-                let (body, response) = try await URLSession.shared.data(for: request)
-                guard let http = response as? HTTPURLResponse, 200..<300 ~= http.statusCode else {
-                    throw URLError(.badServerResponse)
-                }
-                data = body
+            var source = try await Self.fetchSubtitleText(url: url, headers: track.headers)
+            if source.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("#EXTM3U") {
+                // HLS subtitle playlist: follow it to the real WebVTT segments.
+                source = try await Self.expandSubtitlePlaylist(source, url: url, headers: track.headers, language: track.languageCode)
             }
-            guard !Task.isCancelled, selectionID == subtitleSelectionID else { return }
-            let windows1256 = CFStringConvertEncodingToNSStringEncoding(
-                CFStringConvertIANACharSetNameToEncoding("windows-1256" as CFString)
-            )
-            let source = String(data: data, encoding: .utf8)
-                ?? String(data: data, encoding: .utf16)
-                ?? String(data: data, encoding: String.Encoding(rawValue: windows1256))
-                ?? String(data: data, encoding: .isoLatin1)
-                ?? ""
-            subtitleCues = Self.parseSubtitleCues(source)
-            updateSubtitle(at: currentTime)
+            cues = Self.parseSubtitleCues(source)
         } catch {
-            guard selectionID == subtitleSelectionID else { return }
-            subtitleCues = []
-            activeSubtitleText = ""
             print("APiX subtitle load failed: \(error.localizedDescription)")
         }
+        guard !Task.isCancelled, selectionID == subtitleSelectionID else { return }
+        subtitleCues = cues
+        updateSubtitle(at: currentTime)
+        guard cues.isEmpty else { return }
+        // The file was empty, unreadable or not a subtitle at all: never leave an "Arabic 1"
+        // selected that shows nothing; move on to the next track of the same language.
+        failedSubtitleURLs.insert(track.url)
+        activeSubtitleText = ""
+        let language = track.languageCode.lowercased()
+        let next = subtitleTracks.indices.first(where: {
+            $0 != index && subtitleTracks[$0].languageCode.lowercased() == language && !failedSubtitleURLs.contains(subtitleTracks[$0].url)
+        })
+        if let next, automatic || language == "ar" {
+            setExternalSubtitle(index: next, automatic: true)
+        }
+    }
+
+    nonisolated private static func fetchSubtitleText(url: URL, headers: [String: String]) async throws -> String {
+        let data: Data
+        if url.isFileURL {
+            data = try Data(contentsOf: url)
+        } else {
+            var request = URLRequest(url: url, timeoutInterval: 20)
+            for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
+            request.setValue("*/*", forHTTPHeaderField: "Accept")
+            let (body, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, 200..<300 ~= http.statusCode else {
+                throw URLError(.badServerResponse)
+            }
+            data = body
+        }
+        return decodeSubtitleData(gunzipIfNeeded(data))
+    }
+
+    /// Arabic subtitles are very often Windows-1256, not UTF-8. UTF-16 is tried only with a
+    /// byte-order mark: decoding any even-length file as UTF-16 "succeeds" with garbage, which
+    /// is what made the first Arabic track show nothing.
+    nonisolated private static func decodeSubtitleData(_ data: Data) -> String {
+        let bytes = [UInt8](data.prefix(2))
+        if bytes.count == 2, (bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF),
+           let text = String(data: data, encoding: .utf16) {
+            return text
+        }
+        if let text = String(data: data, encoding: .utf8) { return text }
+        let windows1256 = CFStringConvertEncodingToNSStringEncoding(
+            CFStringConvertIANACharSetNameToEncoding("windows-1256" as CFString)
+        )
+        if let text = String(data: data, encoding: String.Encoding(rawValue: windows1256)) { return text }
+        return String(data: data, encoding: .isoLatin1) ?? ""
+    }
+
+    /// Some providers serve `.srt.gz` without Content-Encoding.
+    nonisolated private static func gunzipIfNeeded(_ data: Data) -> Data {
+        let b = [UInt8](data.prefix(10))
+        guard b.count == 10, b[0] == 0x1F, b[1] == 0x8B, b[2] == 8 else { return data }
+        let flags = b[3]
+        var offset = 10
+        let all = [UInt8](data)
+        if flags & 0x04 != 0, all.count > offset + 2 { offset += 2 + Int(all[offset]) + Int(all[offset + 1]) << 8 }
+        if flags & 0x08 != 0 { while offset < all.count && all[offset] != 0 { offset += 1 }; offset += 1 }
+        if flags & 0x10 != 0 { while offset < all.count && all[offset] != 0 { offset += 1 }; offset += 1 }
+        if flags & 0x02 != 0 { offset += 2 }
+        guard offset < all.count - 8 else { return data }
+        let deflated = Data(all[offset..<(all.count - 8)]) as NSData
+        return (try? deflated.decompressed(using: .zlib) as Data) ?? data
+    }
+
+    nonisolated private static func expandSubtitlePlaylist(_ text: String, url: URL, headers: [String: String], language: String) async throws -> String {
+        var playlist = text
+        var base = url
+        if playlist.contains("#EXT-X-MEDIA") {
+            // Master playlist: pick the SUBTITLES rendition of the wanted language.
+            let lines = playlist.components(separatedBy: .newlines).filter { $0.hasPrefix("#EXT-X-MEDIA") && $0.contains("TYPE=SUBTITLES") }
+            func uri(_ line: String) -> String? {
+                guard let r = line.range(of: "URI=\"[^\"]+\"", options: .regularExpression) else { return nil }
+                return String(line[r].dropFirst(5).dropLast())
+            }
+            let wanted = lines.first(where: { $0.range(of: "LANGUAGE=\"\(language)", options: [.caseInsensitive, .regularExpression]) != nil }) ?? lines.first
+            guard let line = wanted, let raw = uri(line), let child = URL(string: raw, relativeTo: base)?.absoluteURL else { return "" }
+            playlist = try await fetchSubtitleText(url: child, headers: headers)
+            base = child
+        }
+        let segments = playlist.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+            .compactMap { URL(string: $0, relativeTo: base)?.absoluteURL }
+        guard !segments.isEmpty else { return "" }
+        var parts = [String](repeating: "", count: min(segments.count, 400))
+        try await withThrowingTaskGroup(of: (Int, String).self) { group in
+            var nextIndex = 0
+            func addNext() {
+                guard nextIndex < parts.count else { return }
+                let i = nextIndex
+                let segment = segments[i]
+                group.addTask { (i, (try? await Self.fetchSubtitleText(url: segment, headers: headers)) ?? "") }
+                nextIndex += 1
+            }
+            for _ in 0..<6 { addNext() }
+            while let (i, body) = try await group.next() {
+                parts[i] = body
+                addNext()
+            }
+        }
+        return parts.joined(separator: "\n\n")
     }
 
     private func updateSubtitle(at time: Double) {
@@ -923,6 +1061,10 @@ struct NativePlayerView: View {
     var preloadedSubtitles: [PlayerSubtitleTrack] = []
     /// Sibling channels of the same package, shown in the channels drawer like Android.
     var packageChannels: [Channel] = []
+    /// Movies/series: servers and subtitles that keep arriving after playback started.
+    var feed: MediaPlaybackFeed? = nil
+    /// Movies/series: where the watched position is saved for the history card's progress bar.
+    var progressKey: String? = nil
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var viewModel = NativePlayerCoordinator()
@@ -996,8 +1138,15 @@ struct NativePlayerView: View {
         .onPlayPauseCommand { viewModel.togglePlay(); if !showControls { toggleControls() } else { resetTimer() } }
         #endif
         .onAppear { forceLandscape(); resetTimer() }
-        .onDisappear { forcePortrait(); viewModel.cleanupAll(); hideTimer?.invalidate() }
+        .onDisappear {
+            if let progressKey {
+                MediaProgressStoreIOS.save(key: progressKey, position: viewModel.currentTime, duration: viewModel.duration)
+            }
+            forcePortrait(); viewModel.cleanupAll(); hideTimer?.invalidate()
+        }
         .task { await resolveAndPlay(current) }
+        .onReceive(feed?.$servers.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { viewModel.appendServers($0) }
+        .onReceive(feed?.$subtitles.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { viewModel.mergeSubtitles($0) }
         .onChange(of: anyDialog) { open in
             if open { hideTimer?.invalidate() } else { resetTimer() }
         }
@@ -1236,13 +1385,16 @@ struct NativePlayerView: View {
 
     private func resolveAndPlay(_ channel: Channel) async {
         if !preloadedServers.isEmpty && channel.id == self.channel.id {
+            // Keep arrival order (first engine to answer plays first); later ones are appended.
+            let servers = feed.map { $0.servers.isEmpty ? preloadedServers : $0.servers } ?? preloadedServers
+            let subtitles = feed.map { $0.subtitles.isEmpty ? preloadedSubtitles : $0.subtitles } ?? preloadedSubtitles
             viewModel.setup(
                 title: channel.name,
-                url: preloadedServers[0].url,
-                headers: preloadedServers[0].headers,
-                clearKey: preloadedServers[0].clearKey,
-                servers: preloadedServers,
-                subtitles: preloadedSubtitles
+                url: servers[0].url,
+                headers: servers[0].headers,
+                clearKey: servers[0].clearKey,
+                servers: servers,
+                subtitles: subtitles
             )
             return
         }

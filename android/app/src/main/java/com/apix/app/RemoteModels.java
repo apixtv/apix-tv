@@ -24,6 +24,8 @@ public class RemoteModels {
         public int sortOrder;
         public String actionType; // "direct_play", "open_submenu", "external_link"
         public boolean hidden;
+        /** Admin panel "hide on Android only" (channels.hidden_android). */
+        public boolean hiddenAndroid;
 
         // Web settings
         public StreamConfig stream;
@@ -170,6 +172,8 @@ public class RemoteModels {
         public String preferredPlayer;
         public String pinCode;
         public boolean hidden;
+        /** Admin panel "hide on Android only" (sub_channels.hidden_android). */
+        public boolean hiddenAndroid;
         public AndroidStreamConfig androidStream;
         public String androidActionType;
         public IosStreamConfig iosStream;

@@ -74,17 +74,11 @@ final class AppViewModel: ObservableObject {
         let cachedChannels = SecureCacheManager.loadChannels()
         let cachedSubs = SecureCacheManager.loadSubChannels()
         if !cachedChannels.isEmpty {
-            let groupedCached = Dictionary(grouping: cachedChannels.filter { !($0.hidden ?? false) },
-                                           by: { $0.categoryId ?? "" })
-            // Flat synthetic categories from cache (ordered later by network refresh)
-            categories = groupedCached
-                .sorted { ($0.value.first?.sortOrder ?? 0) < ($1.value.first?.sortOrder ?? 0) }
-                .map { (catID, items) in
-                    CategorySection(id: catID, name: "", sortOrder: 0,
-                                    channels: items.sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) })
-                }
-            sideMenus = cachedSubs
-            selectedCategoryID = selectedCategoryID ?? categories.first?.id
+            // Real names and panel order come from the last categories list we saw, so the
+            // Live screen never opens on a nameless/out-of-order section while offline or on 304.
+            categories = buildCategories(Self.loadCachedCategoryRows(), channels: cachedChannels.filter(\.isVisibleOnIOS))
+            sideMenus = cachedSubs.mapValues { $0.filter(\.isVisibleOnIOS) }
+            normalizeSelectedCategory()
             launchState = isAuthorized() ? .ready : .gate
         }
 
@@ -121,6 +115,19 @@ final class AppViewModel: ObservableObject {
                 // settings/gate and skip rebuilding the lists.
                 appSettings = await settings
                 gateConfig = await gate
+                // Channels are unchanged, but categories (names/order/hidden) and side-menu PINs
+                // are small: always refresh them so sections show in the panel's order.
+                if let cats = try? await api.fetchCategories() {
+                    Self.saveCachedCategoryRows(cats)
+                    categories = buildCategories(cats, channels: cachedChannels.filter(\.isVisibleOnIOS))
+                    normalizeSelectedCategory()
+                }
+                if let menus = try? await api.fetchSideMenus() {
+                    sideMenuPins = Dictionary(uniqueKeysWithValues: menus.compactMap { menu in
+                        if let pin = menu.pinCode, !pin.isEmpty { return (menu.id, pin) }
+                        return nil
+                    })
+                }
                 if !isAuthorized() {
                     launchState = .gate
                 } else {
@@ -140,23 +147,12 @@ final class AppViewModel: ObservableObject {
             appSettings = await settings
             gateConfig = await gate
 
-            let visibleChannels = chans.filter { !($0.hidden ?? false) }
-            let grouped = Dictionary(grouping: visibleChannels, by: { $0.categoryId ?? "" })
-            categories = cats
-                .filter { !($0.hidden ?? false) }
-                .sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
-                .map { row in
-                    CategorySection(
-                        id: row.id,
-                        name: row.name,
-                        sortOrder: row.sortOrder ?? 0,
-                        channels: (grouped[row.id] ?? []).sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
-                    )
-                }
+            let visibleChannels = chans.filter(\.isVisibleOnIOS)
+            Self.saveCachedCategoryRows(cats)
+            categories = buildCategories(cats, channels: visibleChannels)
+            normalizeSelectedCategory()
 
-            selectedCategoryID = selectedCategoryID ?? categories.first?.id
-
-            let groupedSubs = Dictionary(grouping: subs.filter { !($0.hidden ?? false) }, by: { $0.sideMenuId })
+            let groupedSubs = Dictionary(grouping: subs.filter(\.isVisibleOnIOS), by: { $0.sideMenuId })
             sideMenus = Dictionary(uniqueKeysWithValues: menus.map { menu in
                 let items = (groupedSubs[menu.id] ?? []).sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }.map { $0.asChannel() }
                 return (menu.id, items)
@@ -169,7 +165,7 @@ final class AppViewModel: ObservableObject {
             // 2) Per-channel cache reconcile — replaces ONLY the channels
             //    whose cache_version bumped in the panel, leaves the rest alone.
             SecureCacheManager.reconcile(remote: visibleChannels)
-            let groupedSubsForCache = Dictionary(grouping: subs.filter { !($0.hidden ?? false) }, by: { $0.sideMenuId })
+            let groupedSubsForCache = Dictionary(grouping: subs.filter(\.isVisibleOnIOS), by: { $0.sideMenuId })
                 .mapValues { list in list.map { $0.asChannel() } }
             SecureCacheManager.reconcileSubChannels(remote: groupedSubsForCache)
 
@@ -186,6 +182,61 @@ final class AppViewModel: ObservableObject {
                 launchState = isAuthorized() ? .ready : .gate
             }
         }
+    }
+
+    // MARK: - Live categories
+
+    /// True once the viewer picked a section themselves; until then the first section is used.
+    private var userPickedCategory = false
+
+    func selectCategory(_ id: String) {
+        userPickedCategory = true
+        selectedCategoryID = id
+    }
+
+    /// Opening the Live screen always starts on the first section, like Android.
+    func resetLiveCategory() {
+        userPickedCategory = false
+        selectedCategoryID = categories.first(where: { !$0.channels.isEmpty })?.id ?? categories.first?.id
+    }
+
+    private func normalizeSelectedCategory() {
+        if userPickedCategory, let id = selectedCategoryID, categories.contains(where: { $0.id == id }) { return }
+        selectedCategoryID = categories.first(where: { !$0.channels.isEmpty })?.id ?? categories.first?.id
+    }
+
+    private func buildCategories(_ rows: [CategoryRow], channels: [Channel]) -> [CategorySection] {
+        let grouped = Dictionary(grouping: channels, by: { $0.categoryId ?? "" })
+        guard !rows.isEmpty else {
+            // No category list known yet (first offline launch): group by the channels' order.
+            return grouped
+                .sorted { ($0.value.map { $0.sortOrder ?? 0 }.min() ?? 0) < ($1.value.map { $0.sortOrder ?? 0 }.min() ?? 0) }
+                .map { CategorySection(id: $0.key, name: "", sortOrder: 0,
+                                       channels: $0.value.sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }) }
+        }
+        return rows
+            .filter { !($0.hidden ?? false) }
+            .sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
+            .map { row in
+                CategorySection(
+                    id: row.id,
+                    name: row.name,
+                    sortOrder: row.sortOrder ?? 0,
+                    channels: (grouped[row.id] ?? []).sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
+                )
+            }
+    }
+
+    private static let categoryCacheKey = "ios_live_categories_v1"
+
+    private static func loadCachedCategoryRows() -> [CategoryRow] {
+        guard let data = UserDefaults.standard.data(forKey: categoryCacheKey),
+              let rows = try? JSONDecoder().decode([CategoryRow].self, from: data) else { return [] }
+        return rows
+    }
+
+    private static func saveCachedCategoryRows(_ rows: [CategoryRow]) {
+        if let data = try? JSONEncoder().encode(rows) { UserDefaults.standard.set(data, forKey: categoryCacheKey) }
     }
 
     /// Android GateActivity flow: every code (master or VIP / activation) is checked by the
@@ -241,15 +292,27 @@ final class AppViewModel: ObservableObject {
 
     /// Android `GateActivity.revalidateBypass`: a VIP code stays valid only while this device is
     /// still linked to an active account. Removed/banned devices lose access at the next launch.
-    private func revalidateVipAccess() async {
+    /// Re-checks the saved VIP code with the server and refreshes the username / expiry shown
+    /// in the account screen (the panel can extend or shorten an account at any time).
+    func revalidateVipAccess() async {
         let d = UserDefaults.standard
         guard let code = d.string(forKey: vipCodeKey), !code.isEmpty else { return }
-        if let valid = await api.checkVipDevice(code: code, deviceId: KeychainDeviceID.get()), !valid {
+        guard let status = await api.checkVipDevice(code: code, deviceId: KeychainDeviceID.get()) else { return }
+        if status.valid {
+            if let username = status.username { d.set(username, forKey: "ios_vip_username") }
+            if let expires = status.expiresAt { d.set(expires, forKey: "ios_vip_expires_at") }
+            vipStatusVersion += 1
+        } else {
             d.removeObject(forKey: vipCodeKey)
             d.removeObject(forKey: "ios_vip_username")
             d.removeObject(forKey: "ios_vip_expires_at")
+            vipStatusVersion += 1
+            if case .ready = launchState, !isAuthorized() { launchState = .gate }
         }
     }
+
+    /// Bumped whenever the account details change, so open screens re-read them.
+    @Published var vipStatusVersion = 0
 
     var isVipActive: Bool { hasVipAccess() }
 

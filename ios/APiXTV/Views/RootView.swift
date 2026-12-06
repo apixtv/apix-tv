@@ -29,7 +29,10 @@ struct RootView: View {
                 NavigationStack(path: $navigationPath) {
                     // Same entry screen as Android (Home.kt): Live / Movies & Series / Settings.
                     HomeHubView(
-                        onLive: { navigationPath.append(.live) },
+                        onLive: {
+                            viewModel.resetLiveCategory()
+                            navigationPath.append(.live)
+                        },
                         onMovies: { navigationPath.append(.media) },
                         onSettings: { navigationPath.append(.settings) }
                     )
@@ -38,6 +41,7 @@ struct RootView: View {
                         switch route {
                         case .live:
                             mainHome(mode: .live)
+                                .toolbar(.hidden, for: .navigationBar)
                         case .media:
                             // Full port of the Android movies app (Dashboard / sections / details / favourites / search / settings).
                             MoviesAppView(onExit: { if !navigationPath.isEmpty { navigationPath.removeLast() } })
@@ -92,10 +96,11 @@ struct RootView: View {
             selectedCategoryID: viewModel.selectedCategoryID,
             channels: viewModel.channelsForSelectedCategory(),
             showSettingsSection: viewModel.appSettings.showSettingsSection,
-            onSelectCategory: { viewModel.selectedCategoryID = $0 },
+            onSelectCategory: { viewModel.selectCategory($0) },
             onSelectChannel: handleChannelTap,
             onOpenSearch: { showingSearch = true },
             onOpenSettings: { navigationPath.append(.settings) },
+            onExit: { if !navigationPath.isEmpty { navigationPath.removeLast() } },
             mode: mode
         )
     }
@@ -259,6 +264,8 @@ struct MainHomeView: View {
     let onSelectChannel: (Channel) -> Void
     let onOpenSearch: () -> Void
     let onOpenSettings: () -> Void
+    /// Back to the home hub (house button, top right).
+    var onExit: () -> Void = {}
     /// Which part of the app this screen shows, opened from the Android-style home hub.
     var mode: MainHomeMode = .live
 
@@ -279,11 +286,15 @@ struct MainHomeView: View {
             Group {
                 switch selectedSection {
                 case .live:
-                    if hSize == .regular {
-                        GeometryReader { geo in
-                            iPadLayout(isLandscape: geo.size.width > geo.size.height)
+                    // Portrait (iPhone and iPad) = phone layout with the bottom bar;
+                    // landscape = the screens layout with the sections rail on the right.
+                    GeometryReader { geo in
+                        if geo.size.width > geo.size.height {
+                            iPadLayout(isLandscape: true)
+                        } else {
+                            phoneLayout
                         }
-                    } else { phoneLayout }
+                    }
                 case .movies:
                     MediaCatalogScreen(kind: .movie)
                 case .series:
@@ -346,6 +357,8 @@ struct MainHomeView: View {
                             .foregroundStyle(.white)
                             .font(.system(size: 20, weight: .bold))
                     }
+                    .apixPlainButton()
+                    LiveHomeButton(action: onExit)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 14)
@@ -448,9 +461,13 @@ struct MainHomeView: View {
                         .foregroundStyle(.white)
                         .font(.system(size: 20, weight: .bold))
                 }
+                .apixPlainButton()
+                LiveHomeButton(action: onExit)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
+            // Fixed direction so the home button always sits top-right, whatever the device language.
+            .environment(\.layoutDirection, .leftToRight)
 
             if let title = categories.first(where: { $0.id == selectedCategoryID })?.name {
                 HStack {
@@ -463,7 +480,7 @@ struct MainHomeView: View {
             }
 
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                LazyVGrid(columns: gridColumns(hSize: hSize), spacing: 10) {
                     ForEach(channels) { channel in
                         ChannelCardView(channel: channel, onTap: { onSelectChannel(channel) })
                     }
@@ -487,6 +504,24 @@ struct MainHomeView: View {
             .background(Color(red: 0x11 / 255.0, green: 0x11 / 255.0, blue: 0x11 / 255.0).ignoresSafeArea(edges: .bottom))
         }
         .background(AppTheme.background.ignoresSafeArea())
+    }
+}
+
+/// Top-right button that leaves Live and returns to the home hub.
+struct LiveHomeButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "house.fill")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: 40, height: 40)
+                .background(AppTheme.gold)
+                .clipShape(Circle())
+        }
+        .apixPlainButton()
+        .padding(.leading, 12)
+        .accessibilityLabel("الواجهة الرئيسية")
     }
 }
 

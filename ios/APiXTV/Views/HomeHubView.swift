@@ -13,6 +13,8 @@ struct HomeHubView: View {
     var onCode: (() -> Void)? = nil
 
     @Environment(\.horizontalSizeClass) private var hSize
+    @EnvironmentObject private var appModel: AppViewModel
+    @ObservedObject private var notifications = AppNotificationsIOS.shared
     @State private var now = Date()
     @State private var showProfile = false
     @State private var showNotifications = false
@@ -80,7 +82,7 @@ struct HomeHubView: View {
         )
         .environment(\.layoutDirection, .rightToLeft)
         .onReceive(clock) { now = $0 }
-        .sheet(isPresented: $showProfile) { HubProfileSheet().preferredColorScheme(.dark) }
+        .sheet(isPresented: $showProfile) { HubProfileSheet().environmentObject(appModel).preferredColorScheme(.dark) }
         .sheet(isPresented: $showNotifications) { HubNotificationsSheet().preferredColorScheme(.dark) }
     }
 
@@ -99,6 +101,14 @@ struct HomeHubView: View {
                 Spacer().frame(width: 12)
             }
             HubRoundIcon(systemName: "bell.fill") { showNotifications = true }
+                .overlay(alignment: .topTrailing) {
+                    if notifications.unreadCount > 0 {
+                        Text("\(min(notifications.unreadCount, 9))")
+                            .font(.system(size: 11, weight: .black)).foregroundStyle(.white)
+                            .frame(width: 18, height: 18).background(Circle().fill(Color.red))
+                            .allowsHitTesting(false)
+                    }
+                }
             Spacer().frame(width: 12)
             HubRoundIcon(systemName: "person.fill") { showProfile = true }
         }
@@ -249,7 +259,9 @@ private struct HubRoundIcon: View {
 /// Account details saved when the access code was verified (Android ProfileDialog).
 private struct HubProfileSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var appModel: AppViewModel
     var body: some View {
+        let _ = appModel.vipStatusVersion
         let d = UserDefaults.standard
         let username = d.string(forKey: "ios_vip_username") ?? ""
         let expires = d.string(forKey: "ios_vip_expires_at") ?? ""
@@ -268,6 +280,8 @@ private struct HubProfileSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(red: 0.07, green: 0.07, blue: 0.07).ignoresSafeArea())
         .environment(\.layoutDirection, .rightToLeft)
+        // Always show the server's current expiry, not the one saved at login.
+        .task { await appModel.revalidateVipAccess() }
     }
     private func row(_ label: String, _ value: String) -> some View {
         HStack {
@@ -283,11 +297,31 @@ private struct HubProfileSheet: View {
 
 private struct HubNotificationsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var center = AppNotificationsIOS.shared
     var body: some View {
         VStack(spacing: 14) {
-            Image(systemName: "bell.slash").font(.system(size: 44)).foregroundStyle(HomeHubView.gold)
             Text("الإشعارات").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
-            Text("لا توجد إشعارات جديدة").foregroundStyle(Color.white.opacity(0.65))
+            if center.items.isEmpty {
+                Spacer()
+                Image(systemName: "bell.slash").font(.system(size: 44)).foregroundStyle(HomeHubView.gold)
+                Text("لا توجد إشعارات جديدة").foregroundStyle(Color.white.opacity(0.65))
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(center.items) { item in
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(item.title).font(.system(size: 16, weight: .bold)).foregroundStyle(HomeHubView.gold)
+                                Text(item.body).font(.system(size: 14)).foregroundStyle(.white.opacity(0.85))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background(Color.white.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
+                }
+            }
             Button("إغلاق") { dismiss() }
                 .font(.system(size: 16, weight: .bold)).foregroundStyle(.black)
                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -297,5 +331,9 @@ private struct HubNotificationsSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(red: 0.07, green: 0.07, blue: 0.07).ignoresSafeArea())
         .environment(\.layoutDirection, .rightToLeft)
+        .task {
+            await center.refresh()
+            center.markAllRead()
+        }
     }
 }

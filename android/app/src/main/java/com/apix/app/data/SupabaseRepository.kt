@@ -45,7 +45,7 @@ object SupabaseRepository {
                     Channel(
                         id = rCh.id, name = rCh.name, imageUrl = rCh.imageUrl ?: "",
                         sortOrder = rCh.sortOrder, actionType = rCh.actionType ?: "direct_play",
-                        hidden = rCh.hidden, sideMenuId = rCh.sideMenuId,
+                        hidden = rCh.hidden || rCh.hiddenAndroid, sideMenuId = rCh.sideMenuId,
                         externalUrl = rCh.externalUrl, preferredPlayer = rCh.preferredPlayer,
                         androidActionType = rCh.androidActionType,
                         pinCode = rCh.pinCode,
@@ -68,7 +68,7 @@ object SupabaseRepository {
                 channels = rMenu.channels?.mapValues { (_, sc) ->
                     SubChannel(
                         id = sc.id, name = sc.name, imageUrl = sc.imageUrl ?: "",
-                        sortOrder = sc.sortOrder, hidden = sc.hidden,
+                        sortOrder = sc.sortOrder, hidden = sc.hidden || sc.hiddenAndroid,
                         preferredPlayer = sc.preferredPlayer,
                         pinCode = sc.pinCode,
                         androidActionType = sc.androidActionType,
@@ -110,7 +110,7 @@ object SupabaseRepository {
                     channels = rCat.channels?.mapValues { (_, rCh) ->
                         Channel(id = rCh.id, name = rCh.name, imageUrl = rCh.imageUrl ?: "",
                             sortOrder = rCh.sortOrder, actionType = rCh.actionType ?: "direct_play",
-                            hidden = rCh.hidden, sideMenuId = rCh.sideMenuId,
+                            hidden = rCh.hidden || rCh.hiddenAndroid, sideMenuId = rCh.sideMenuId,
                             externalUrl = rCh.externalUrl, preferredPlayer = rCh.preferredPlayer,
                             androidActionType = rCh.androidActionType,
                             pinCode = rCh.pinCode,
@@ -160,7 +160,7 @@ object SupabaseRepository {
                     pinCode = rMenu.pinCode,
                     channels = rMenu.channels?.mapValues { (_, sc) ->
                         SubChannel(id = sc.id, name = sc.name, imageUrl = sc.imageUrl ?: "",
-                            sortOrder = sc.sortOrder, hidden = sc.hidden,
+                            sortOrder = sc.sortOrder, hidden = sc.hidden || sc.hiddenAndroid,
                             preferredPlayer = sc.preferredPlayer,
                             pinCode = sc.pinCode,
                             androidActionType = sc.androidActionType,

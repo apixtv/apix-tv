@@ -28,6 +28,11 @@ struct Channel: Codable, Hashable, Identifiable {
     let cacheVersion: Int?
     let forcedAspectRatio: String?
     let lockAspectRatio: Bool?
+    /// Admin panel "hide on iPhone only" (channels.hidden_ios); Android/Windows ignore it.
+    var hiddenIos: Bool? = nil
+
+    /// Shown on iOS: not hidden everywhere and not hidden for iOS specifically.
+    var isVisibleOnIOS: Bool { !(hidden ?? false) && !(hiddenIos ?? false) }
 
     var playbackURL: String? {
         iosStream?.url ?? webStream?.url ?? androidStream?.url
@@ -128,6 +133,9 @@ struct SubChannel: Codable, Hashable, Identifiable {
     let cacheVersion: Int?
     let forcedAspectRatio: String?
     let lockAspectRatio: Bool?
+    var hiddenIos: Bool? = nil
+
+    var isVisibleOnIOS: Bool { !(hidden ?? false) && !(hiddenIos ?? false) }
 
     func asChannel() -> Channel {
         Channel(
@@ -150,7 +158,8 @@ struct SubChannel: Codable, Hashable, Identifiable {
             offlineCacheEnabled: offlineCacheEnabled,
             cacheVersion: cacheVersion,
             forcedAspectRatio: forcedAspectRatio,
-            lockAspectRatio: lockAspectRatio
+            lockAspectRatio: lockAspectRatio,
+            hiddenIos: hiddenIos
         )
     }
 }

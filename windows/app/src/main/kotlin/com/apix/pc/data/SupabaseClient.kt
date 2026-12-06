@@ -144,7 +144,7 @@ object SupabaseClient {
                     imageUrl = o.optString("image_url").takeIf { it.isNotBlank() },
                     categoryId = null,
                     sortOrder = o.optInt("sort_order", 0),
-                    hidden = o.optBoolean("hidden", false),
+                    hidden = o.optBoolean("hidden", false) || o.optBoolean("hidden_windows", false),
                     actionType = "direct_play",
                     externalUrl = null,
                     sideMenuId = menuId,
