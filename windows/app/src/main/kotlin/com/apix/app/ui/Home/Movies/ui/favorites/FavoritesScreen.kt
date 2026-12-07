@@ -104,6 +104,8 @@ fun FavoritesScreen(
                             group.title,
                             onMore = if (works.size > 2) { { expanded = group; displayedLimit = 20 } } else null
                         )
+                        // Breathing room between «المزيد» and the posters under it.
+                        Spacer(Modifier.height(14.dp))
                         if (works.isEmpty()) {
                             Text("لا توجد أعمال محفوظة", Modifier.padding(horizontal = 18.dp, vertical = 8.dp), color = Color.Gray)
                         } else {

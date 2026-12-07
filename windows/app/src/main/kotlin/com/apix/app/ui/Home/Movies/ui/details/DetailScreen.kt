@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -42,13 +43,22 @@ fun DetailScreen(
     onLoadItem: (String) -> Unit = {},
     onNotifications: (ApixItem, Boolean) -> Unit = { _, _ -> },
     onDownload: (ApixItem, Int?, Int?) -> Unit = { _, _, _ -> },
+    onRefreshEpisodes: (ApixItem) -> Unit = onLoadEpisodes,
+    onLoadSimilar: (ApixItem) -> Unit = {},
+    onRegisterItem: (ApixItem) -> Unit = {},
 ) {
     var showDownloadPicker by remember(itemId) { mutableStateOf(false) }
     val item = state.catalog.itemById(itemId)
         ?: state.searchResults.firstOrNull { it.id == itemId }
         ?: state.favoriteItems.firstOrNull { it.id == itemId }
         ?: state.dynamicItems.firstOrNull { it.id == itemId }
-    val similar = remember(item) { item?.similarIds.orEmpty().mapNotNull { state.catalog.itemById(it) } }
+    val fetchedSimilar = item?.let { state.similarItems[it.id] }.orEmpty()
+    val similar = remember(item?.id, item?.similarIds, fetchedSimilar) {
+        (item?.similarIds.orEmpty().mapNotNull { state.catalog.itemById(it) } + fetchedSimilar)
+            .filter { it.id != item?.id }
+            .distinctBy { if (it.tmdbId > 0) "${it.kind}:${it.tmdbId}" else it.id }
+            .take(20)
+    }
 
     // Focus requesters for remote / TV D-pad navigation
     val sortButtonFocusRequester = remember { FocusRequester() }
@@ -69,10 +79,13 @@ fun DetailScreen(
         if (isCurrentSeasonAscending) episodes else episodes.asReversed()
     }
 
-    LaunchedEffect(itemId, item?.id) {
+    // Re-runs when a catalogue refresh hands us the same work without its seasons
+    // (e.g. after coming back from a long episode) so the episodes are restored.
+    LaunchedEffect(itemId, item?.id, item?.seasons?.isEmpty()) {
         if (item != null) onLoadEpisodes(item)
         else onLoadItem(itemId)
     }
+    LaunchedEffect(item?.id) { if (item != null) onLoadSimilar(item) }
 
 
     Column(modifier = Modifier.fillMaxSize().background(Color.Black)) {
@@ -187,8 +200,17 @@ fun DetailScreen(
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                         )
                     }
-                    if (state.detailError != null) item {
-                        TextButton(onClick = { onLoadEpisodes(item) }) { Text("إعادة تحميل الحلقات") }
+                    item {
+                        Button(
+                            onClick = { onRefreshEpisodes(item) },
+                            colors = ButtonDefaults.buttonColors(containerColor = ApixGold, contentColor = Color.Black),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.padding(horizontal = 18.dp),
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("تحديث", fontWeight = FontWeight.Bold)
+                        }
                     }
                 } else {
                     // Season picker — only the selected season's episodes are shown.
@@ -270,15 +292,16 @@ fun DetailScreen(
 
             if (similar.isNotEmpty()) {
                 item {
-                    Spacer(Modifier.height(16.dp))
-                    SectionHeader("عناصر مشابهة")
+                    Spacer(Modifier.height(22.dp))
+                    SectionHeader("محتوى مشابه")
+                    Spacer(Modifier.height(8.dp))
                 }
                 item {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         contentPadding = PaddingValues(horizontal = 18.dp),
                     ) {
-                        items(similar) { s -> PosterCard(item = s, onClick = { onOpenItem(s.id) }) }
+                        items(similar, key = { "similar:${it.id}" }) { s -> PosterCard(item = s, onClick = { onRegisterItem(s); onOpenItem(s.id) }) }
                     }
                 }
             }

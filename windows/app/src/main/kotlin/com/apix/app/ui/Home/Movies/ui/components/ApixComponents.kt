@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import coil3.compose.AsyncImage
 import com.apix.app.ui.Home.Movies.data.*
 import com.apix.app.ui.Home.Movies.ui.theme.*
@@ -103,7 +106,20 @@ fun ApixActionButton(
 }
 
 @Composable
-fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () -> Unit, modifier: Modifier = Modifier, lockedUntil: String? = null) {
+fun HeroCard(
+    item: ApixItem,
+    favorite: Boolean,
+    onPlay: () -> Unit,
+    onFav: () -> Unit,
+    modifier: Modifier = Modifier,
+    lockedUntil: String? = null,
+    /** TV remote: D-pad RIGHT on «شاهد الآن» (the right-most button in RTL) → previous work. */
+    onRemotePrev: (() -> Unit)? = null,
+    /** TV remote: D-pad LEFT on the favourite button (the left-most button) → next work. */
+    onRemoteNext: (() -> Unit)? = null,
+    /** TV remote: D-pad DOWN from either button jumps straight here (e.g. «المزيد» of history). */
+    buttonsDown: FocusRequester? = null,
+) {
     val shape = RoundedCornerShape(24.dp)
     val posterImg = item.posterUrl.ifBlank { item.backdropUrl }
     val backdropImg = item.backdropUrl.ifBlank { item.posterUrl }
@@ -221,17 +237,21 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val downMod = if (buttonsDown != null) Modifier.focusProperties { down = buttonsDown } else Modifier
                     ApixActionButton(
                         text = if (lockedUntil != null) "مقفلة" else "شاهد الآن",
                         icon = if (lockedUntil != null) Icons.Default.Lock else Icons.Default.PlayArrow,
                         onClick = if (lockedUntil != null) ({}) else onPlay,
-                        modifier = Modifier.weight(1f, fill = false).fillMaxHeight(),
+                        modifier = Modifier.weight(1f, fill = false).fillMaxHeight()
+                            .then(downMod)
+                            .then(remoteEdgeKey(androidx.compose.ui.input.key.Key.DirectionRight, onRemotePrev)),
                     )
                     HeroIconButton(
                         icon = if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                         contentDescription = if (favorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
                         highlighted = favorite,
                         onClick = onFav,
+                        modifier = downMod.then(remoteEdgeKey(androidx.compose.ui.input.key.Key.DirectionLeft, onRemoteNext)),
                     )
                 }
             }
@@ -239,12 +259,21 @@ fun HeroCard(item: ApixItem, favorite: Boolean, onPlay: () -> Unit, onFav: () ->
     }
 }
 
+/** Consumes one D-pad direction on a focused hero button and runs [action] instead. */
+private fun remoteEdgeKey(key: androidx.compose.ui.input.key.Key, action: (() -> Unit)?): Modifier =
+    if (action == null) Modifier else Modifier.onPreviewKeyEvent { ev ->
+        if (ev.key != key) return@onPreviewKeyEvent false
+        if (ev.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) action()
+        true
+    }
+
 @Composable
 private fun HeroIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     highlighted: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -254,7 +283,7 @@ private fun HeroIconButton(
     Surface(
         color = bg,
         shape = RoundedCornerShape(20.dp),
-        modifier = Modifier
+        modifier = modifier
             .size(44.dp)
             .border(if (active) 3.dp else 1.dp, if (active || highlighted) ApixGold else Color(0xFF4A4A4A), RoundedCornerShape(20.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -271,6 +300,8 @@ fun SectionHeader(
     title: String,
     onMore: (() -> Unit)? = null,
     moreFocusRequester: FocusRequester? = null,
+    /** TV remote: where D-pad DOWN from «المزيد» goes (e.g. the first history card). */
+    moreDown: FocusRequester? = null,
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -286,6 +317,7 @@ fun SectionHeader(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .then(if (moreFocusRequester != null) Modifier.focusRequester(moreFocusRequester) else Modifier)
+                    .then(if (moreDown != null) Modifier.focusProperties { down = moreDown } else Modifier)
                     .border(if (focused) 3.dp else 1.dp, if (focused) ApixGold else Color(0xFF3A3A3A), RoundedCornerShape(16.dp))
                     .clickable(interactionSource = interaction, indication = null, onClick = onMore)
                     .focusable(interactionSource = interaction),
@@ -325,7 +357,9 @@ fun StudioCard(studio: ApixStudio, onClick: () -> Unit, modifier: Modifier = Mod
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (studio.logo.isNotBlank()) {
+            if (studio.logo.startsWith("builtin:")) {
+                BuiltinStudioLogo(studio.logo.removePrefix("builtin:"), Modifier.size(width = 120.dp, height = 44.dp))
+            } else if (studio.logo.isNotBlank()) {
                 AsyncImage(
                     model = studio.logo,
                     contentDescription = studio.name,
@@ -684,6 +718,41 @@ fun EpisodeRow(episode: ApixEpisode, onPlay: () -> Unit, modifier: Modifier = Mo
         if (episode.duration.isNotBlank()) {
             Spacer(Modifier.width(8.dp))
             Text(episode.duration, color = ApixGray, fontSize = 12.sp)
+        }
+    }
+}
+
+
+/**
+ * Logos drawn by the app itself (no remote image) for the curated home cards:
+ * Pixar, IMDb top rated and the Oscars. Same size/slot as the TMDB logos.
+ */
+@Composable
+fun BuiltinStudioLogo(key: String, modifier: Modifier = Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        when (key) {
+            "pixar" -> Row(verticalAlignment = Alignment.Bottom) {
+                Text("P", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                // The famous lamp standing in for the "I".
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 1.dp)) {
+                    Icon(Icons.Filled.Lightbulb, null, tint = Color(0xFFFFE082), modifier = Modifier.size(14.dp))
+                    Box(Modifier.width(5.dp).height(18.dp).background(Color.White, RoundedCornerShape(2.dp)))
+                }
+                Text("XAR", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+            }
+            "imdb_top" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFF5C518)).padding(horizontal = 8.dp, vertical = 2.dp),
+                ) { Text("IMDb", color = Color.Black, fontSize = 22.sp, fontWeight = FontWeight.Black) }
+                Spacer(Modifier.width(6.dp))
+                Text("TOP", color = Color(0xFFF5C518), fontSize = 18.sp, fontWeight = FontWeight.Black)
+            }
+            "oscar" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.EmojiEvents, null, tint = Color(0xFFD4AF37), modifier = Modifier.size(30.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("OSCARS", color = Color(0xFFD4AF37), fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            }
+            else -> Text(key.uppercase(), color = Color.White, fontWeight = FontWeight.Black, fontSize = 20.sp)
         }
     }
 }
