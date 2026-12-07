@@ -56,7 +56,7 @@ fun WatchHistoryEntry.episodeLabel(): String? =
  * The OK/Enter key is handled here entirely so a held key never also fires a click.
  */
 @OptIn(ExperimentalFoundationApi::class)
-private fun Modifier.historyClicks(
+internal fun Modifier.historyClicks(
     interaction: MutableInteractionSource,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -198,7 +198,7 @@ fun WatchHistoryOptionsDialog(
 }
 
 @Composable
-private fun HistoryDialogButton(
+internal fun HistoryDialogButton(
     text: String,
     modifier: Modifier = Modifier.fillMaxWidth(),
     primary: Boolean = false,
@@ -318,7 +318,7 @@ fun WatchHistoryScreen(
 }
 
 @Composable
-private fun FocusIconButton(
+internal fun FocusIconButton(
     onClick: () -> Unit,
     contentDescription: String,
     enabled: Boolean = true,

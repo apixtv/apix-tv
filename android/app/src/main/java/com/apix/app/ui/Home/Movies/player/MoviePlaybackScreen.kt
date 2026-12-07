@@ -49,7 +49,7 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
                 root.has("sourceError") -> error = root.optString("sourceError")
                 root.optBoolean("waitingForSources") -> Unit
                 else -> {
-                    val incoming = parseMovieConfig(root)
+                    val incoming = parseMovieConfig(root, context)
                     incoming.progressKey = key
                     incoming.isMovie = root.optBoolean("isMovie", false)
                     require(incoming.url.isNotBlank()) { "لم يتم العثور على مصدر مشاهدة متاح" }
@@ -144,7 +144,7 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
     }
 }
 
-fun parseMovieConfig(root: JSONObject): PlayerConfig {
+fun parseMovieConfig(root: JSONObject, context: Context? = null): PlayerConfig {
     fun headers(obj: JSONObject?): Map<String, String> = buildMap {
         obj?.keys()?.forEach { put(it, obj.optString(it)) }
     }
@@ -159,6 +159,7 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
         val variants = server.optJSONArray("variants")
         val srvHeaders = if (server.has("headers")) headers(server.optJSONObject("headers")) else common
         val serverQualities = mutableListOf<VideoQuality>()
+        val variantDrmJson = HashMap<String, JSONObject?>()
         var primaryUrl: String? = null
         var primaryDrm: JSONObject? = null
         var primaryHeaders: Map<String, String> = srvHeaders
@@ -172,6 +173,7 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
             val qName = variant.optString("name").ifBlank { if (qNum > 0) "${qNum}p" else "Auto" }
             val vDrm = variant.optJSONObject("drm") ?: server.optJSONObject("drm")
 
+            variantDrmJson[vUrl] = vDrm
             serverQualities.add(VideoQuality(
                 name = qName,
                 url = vUrl,
@@ -208,6 +210,16 @@ fun parseMovieConfig(root: JSONObject): PlayerConfig {
 
         if (primaryUrl != null) {
             val sortedQualities = serverQualities.sortedByDescending { it.quality }
+            // "تلقائي" is the default: start every server on the quality Auto picks for this
+            // device/connection (never 4K on devices without a 4K decoder) instead of the highest.
+            if (sortedQualities.size > 1) {
+                val auto = com.apix.app.player.VideoQualityPolicy.pickAuto(context, sortedQualities)
+                if (auto != null && auto.url.isNotBlank()) {
+                    primaryUrl = auto.url
+                    primaryHeaders = auto.headers ?: primaryHeaders
+                    if (variantDrmJson.containsKey(auto.url)) primaryDrm = variantDrmJson[auto.url]
+                }
+            }
             val explicitQualities = sortedQualities.filter { it.quality > 0 }
             if (i == 0 && explicitQualities.size > 1) {
                 defaultQualityTracks = explicitQualities

@@ -454,6 +454,8 @@ fun PlayerScreen(
     var okVideoQualities by remember { mutableStateOf<List<com.apix.app.OkVideoQuality>>(emptyList()) }
 
     var currentOkQualityIndex by remember { mutableStateOf(0) }
+    // Movie/series fixed-URL qualities start on "تلقائي" (device + connection aware).
+    var movieAutoQuality by remember { mutableStateOf(true) }
     
     LaunchedEffect(Unit) {
         try {
@@ -1505,13 +1507,37 @@ fun PlayerScreen(
             if (showTrackDialog) {
                 val movieQualities = resolvedConfig.videoQualities.orEmpty()
                 if (movieQualities.isNotEmpty()) {
+                    val device4K = remember { com.apix.app.player.VideoQualityPolicy.supports4K(context) }
+                    // Frames per quality (read from each HLS manifest), never internet speed.
+                    val fpsByUrl = remember(movieQualities) { mutableStateMapOf<String, Float>() }
+                    LaunchedEffect(movieQualities) {
+                        movieQualities.forEach { q ->
+                            val fps = withContext(Dispatchers.IO) {
+                                com.apix.app.player.VideoQualityPolicy.probeFrameRate(q.url, q.headers.orEmpty(), q.quality)
+                            }
+                            if (fps != null && fps > 0f) fpsByUrl[q.url] = fps
+                        }
+                    }
+                    val playingFps = player.videoFormat?.frameRate?.takeIf { it > 0f }
                     val currentIdx = movieQualities.indexOfFirst { it.url == currentServerUrl }.takeIf { it >= 0 } ?: 0
-                    val okMapped = movieQualities.map { com.apix.app.OkVideoQuality(name = it.name, url = it.url) }
+                    val okMapped = listOf(com.apix.app.OkVideoQuality(name = com.apix.app.player.VideoQualityPolicy.autoLabel(context), url = "auto")) +
+                        movieQualities.map { com.apix.app.OkVideoQuality(name = if (it.quality >= 2000) "4K (${it.quality}p)" else it.name, url = it.url) }
+                    val details = listOf<String?>(null) + movieQualities.map { q ->
+                        val fps = fpsByUrl[q.url] ?: if (q.url == currentServerUrl) playingFps else null
+                        com.apix.app.player.VideoQualityPolicy.formatFps(fps)
+                    }
+                    val warnings = listOf(false) + movieQualities.map { q ->
+                        !device4K && com.apix.app.player.VideoQualityPolicy.is4K(q.quality, q.name)
+                    }
                     OkVideoQualityDialog(
                         qualities = okMapped,
-                        selectedIndex = currentIdx,
-                        onSelect = { idx ->
+                        selectedIndex = if (movieAutoQuality) 0 else currentIdx + 1,
+                        details = details,
+                        warnings = warnings,
+                        onSelect = { pickedIdx ->
                             showTrackDialog = false
+                            movieAutoQuality = pickedIdx == 0
+                            val idx = if (pickedIdx == 0) com.apix.app.player.VideoQualityPolicy.pickAutoIndex(context, movieQualities) else pickedIdx - 1
                             val q = movieQualities[idx]
                             val hMap = q.headers ?: emptyMap()
                             val updatedHeaders = com.apix.app.data.PlayerHeaders(
@@ -1981,8 +2007,10 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
     var selectedTab by remember { mutableStateOf(0) }
     val tabs = listOf("الجودة", "الصوت")
 
+    val dialogContext = LocalContext.current
+    val device4K = remember { com.apix.app.player.VideoQualityPolicy.supports4K(dialogContext) }
     val videoTracks = remember(player.currentTracks) {
-        val autoTrack = TrackInfo("تلقائي", -1, -1, true)
+        val autoTrack = TrackInfo(com.apix.app.player.VideoQualityPolicy.autoLabel(dialogContext), -1, -1, true)
         val qualityTracks = mutableListOf<Triple<TrackInfo, Int, Int>>()
         try {
             player.currentTracks.groups.forEachIndexed { groupIndex, group ->
@@ -1992,7 +2020,7 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
                         val label = getTrackLabel(format)
                         qualityTracks.add(
                             Triple(
-                                TrackInfo(label, groupIndex, i, group.isTrackSelected(i)),
+                                TrackInfo(label, groupIndex, i, group.isTrackSelected(i), format.height),
                                 format.height,
                                 format.bitrate
                             )
@@ -2011,7 +2039,10 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
             // one selectable entry per actual height; Auto remains adaptive.
             .distinctBy { if (it.second > 0) it.second else it.first.label.lowercase() }
             .map { it.first }
-        mutableListOf(autoTrack).apply { addAll(sorted) }
+        // Auto stays selected unless the user pinned one quality (an override exists).
+        val pinned = player.trackSelectionParameters.overrides.keys.any { it.type == C.TRACK_TYPE_VIDEO }
+        val auto = autoTrack.copy(isSelected = !pinned)
+        mutableListOf(auto).apply { addAll(if (pinned) sorted else sorted.map { it.copy(isSelected = false) }) }
     }
 
     val audioTracks = remember(player.currentTracks) {
@@ -2120,7 +2151,12 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
                             }
                             .focusable(interactionSource = itemInteraction)
                             .padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(text = track.label, color = if (isItemSelected || (isTv && itemFocused)) Gold else Color.White, fontSize = 13.sp, fontWeight = if (isItemSelected) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Column(Modifier.weight(1f)) {
+                                Text(text = track.label, color = if (isItemSelected || (isTv && itemFocused)) Gold else Color.White, fontSize = 13.sp, fontWeight = if (isItemSelected) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (selectedTab == 0 && !device4K && track.groupIndex >= 0 && com.apix.app.player.VideoQualityPolicy.is4K(track.height, track.label)) {
+                                    Text(text = com.apix.app.player.VideoQualityPolicy.WARNING_4K, color = Color(0xFFFFC107), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                             if (isItemSelected) { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Gold, modifier = Modifier.size(18.dp)) }
                         }
                     }
@@ -2140,19 +2176,20 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
     }
 }
 
-data class TrackInfo(val label: String, val groupIndex: Int, val trackIndex: Int, val isSelected: Boolean)
+data class TrackInfo(val label: String, val groupIndex: Int, val trackIndex: Int, val isSelected: Boolean, val height: Int = 0)
 
 @OptIn(UnstableApi::class)
 private fun applyVideoTrackSafe(trackSelector: DefaultTrackSelector, track: TrackInfo, player: ExoPlayer) {
     try {
-        if (track.groupIndex == -1) { 
+        if (track.groupIndex == -1) {
+            val fourK = com.apix.app.player.VideoQualityPolicy.lastKnown4K
             trackSelector.setParameters(
                 trackSelector.buildUponParameters()
-                    .clearVideoSizeConstraints()
+                    .setMaxVideoSize(if (fourK) 3840 else 1920, if (fourK) 2160 else 1080)
                     .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                     .build()
             )
-            return 
+            return
         }
         val trackGroup = player.currentTracks.groups[track.groupIndex].mediaTrackGroup
         val override = TrackSelectionOverride(trackGroup, listOf(track.trackIndex))
@@ -2259,8 +2296,10 @@ private fun buildDataSourceFactory(
 private fun buildOptimalTrackSelector(context: Context): DefaultTrackSelector {
     // Preserve the adaptive-track behavior from the previously working player.
     // 120 is a maximum selection constraint, not a request to render at 120 fps.
+    // Auto never climbs to 4K on devices without a 4K hardware decoder (manual 4K stays possible).
+    val autoMax = if (com.apix.app.player.VideoQualityPolicy.supports4K(context)) Pair(3840, 2160) else Pair(1920, 1080)
     val params = DefaultTrackSelector.Parameters.Builder(context)
-        .setMaxVideoSize(3840, 2160)
+        .setMaxVideoSize(autoMax.first, autoMax.second)
         .setMaxVideoFrameRate(120)
         .setMaxVideoBitrate(Int.MAX_VALUE)
         .setForceHighestSupportedBitrate(false)
@@ -2275,8 +2314,8 @@ private fun buildOptimalTrackSelector(context: Context): DefaultTrackSelector {
 @OptIn(UnstableApi::class)
 private fun getTrackLabel(format: Format): String {
     val height = format.height
-    val fps = if (format.frameRate > 0) format.frameRate.toInt() else 0
-    val bitrate = if (format.bitrate > 0) " (${format.bitrate / 1000}k)" else ""
+    // Frame rate only (no bitrate/internet speed), e.g. "4K · 24 FPS".
+    val fpsText = com.apix.app.player.VideoQualityPolicy.formatFps(format.frameRate.takeIf { it > 0f })
 
     val quality = when {
         height >= 2160 -> "4K"
@@ -2289,7 +2328,7 @@ private fun getTrackLabel(format: Format): String {
         else           -> "تلقائي"
     }
 
-    return if (fps > 0) "$quality · ${fps}fps$bitrate" else "$quality$bitrate"
+    return if (fpsText != null) "$quality · $fpsText" else quality
 }
 
 @OptIn(UnstableApi::class)
@@ -2559,7 +2598,9 @@ fun OkVideoQualityDialog(
     qualities: List<com.apix.app.OkVideoQuality>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    details: List<String?> = emptyList(),
+    warnings: List<Boolean> = emptyList(),
 ) {
     val isTv = isSystemInTvMode()
     Dialog(
@@ -2599,10 +2640,21 @@ fun OkVideoQualityDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(q.name,
-                                color = if (isSelected || (isTv && isFocused)) Gold else Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(q.name,
+                                        color = if (isSelected || (isTv && isFocused)) Gold else Color.White,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
+                                    details.getOrNull(idx)?.let { fps ->
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(fps, color = Color(0xFFAAAAAA), fontSize = 12.sp)
+                                    }
+                                }
+                                if (warnings.getOrNull(idx) == true) {
+                                    Text(com.apix.app.player.VideoQualityPolicy.WARNING_4K, color = Color(0xFFFFC107), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                             if (isSelected) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
                         }
                     }

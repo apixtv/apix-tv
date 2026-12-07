@@ -233,7 +233,11 @@ class ApixRepository(private val context: Context) {
             val mergedSections = preserveKnownSeasons(fetched + discoverySections + animeSections, catalog.sections)
                 .distinctBy { it.id }
                 .map { sec -> sec.copy(items = sec.items.distinctBy { it.id }) }
-            val featuredPool = (freshMovies + freshSeries).take(16)
+            // Home slider: the newest + currently most popular works, movies and series mixed (20).
+            val featuredPool = buildList {
+                val a = freshMovies.iterator(); val b = freshSeries.iterator()
+                while (a.hasNext() || b.hasNext()) { if (a.hasNext()) add(a.next()); if (b.hasNext()) add(b.next()) }
+            }.take(24)
             recordTmdbRefresh(System.currentTimeMillis(), discovery)
             catalog = catalog.copy(
                 sections = mergedSections,
@@ -241,8 +245,8 @@ class ApixRepository(private val context: Context) {
                     .distinctBy { contentIdentity(it) }
                     .take(60),
                 studios = (if (catalog.studios.isEmpty() || catalog.studios.all { it.id == "tmdb" }) GLOBAL_STUDIOS else catalog.studios).withoutRemovedStudios(),
-                featuredIds = (featuredPool.take(8).map { it.id } + fetched.flatMap { it.items }.take(4).map { it.id })
-                    .distinct().take(8).ifEmpty { catalog.featuredIds },
+                featuredIds = (featuredPool.take(20).map { it.id } + fetched.flatMap { it.items }.take(4).map { it.id })
+                    .distinct().take(20).ifEmpty { catalog.featuredIds },
                 tmdbToken = token,
                 hasTmdb = true,
             )
@@ -550,7 +554,7 @@ class ApixRepository(private val context: Context) {
         val excluded = if (genreId == 16) BLOCKED_GENRES else "$BLOCKED_GENRES,16"
         val path = (if (isMovie) "/3/discover/movie" else "/3/discover/tv") +
             "?with_genres=$genreId&without_genres=$excluded&sort_by=popularity.desc&vote_count.gte=20&without_keywords=$BLOCKED_KEYWORDS"
-        val json = tmdbCall(t, BrowseRules.orderedPath(path, sort, page)) ?: error("تعذر تحميل التصنيف")
+        val json = tmdbCall(t, BrowseRules.orderedPath(freshPopularPath(path, sort), sort, page)) ?: error("تعذر تحميل التصنيف")
         val prefix = "genre_${slug}_${if (isMovie) "movie" else "series"}"
         return mapTmdb(json.optJSONArray("results"), kind, prefix).filter { !it.isUnreleased() }
     }
@@ -674,6 +678,21 @@ class ApixRepository(private val context: Context) {
         }
     }
 
+    /**
+     * "الأشهر" lists show what is new AND popular right now instead of all-time hits:
+     * movies released in the last 12 months, series with episodes airing in the last 4 months.
+     * Lists with their own date window or another sort order are left as they are.
+     */
+    private fun freshPopularPath(path: String, sort: ApixSort): String {
+        if (sort != ApixSort.POPULAR || !path.contains("sort_by=popularity.desc")) return path
+        if (path.contains("release_date.") || path.contains("air_date.")) return path
+        val today = ReleaseDates.today()
+        val window = if (path.startsWith("/3/discover/movie"))
+            "&primary_release_date.gte=${ReleaseDates.addDays(-365)}&primary_release_date.lte=$today"
+        else "&air_date.gte=${ReleaseDates.addDays(-120)}&air_date.lte=$today"
+        return path.replace(Regex("vote_count\\.gte=\\d+"), "vote_count.gte=5") + window
+    }
+
     private fun fetchTmdbSection(token: String, category: ApixSectionCategory, page: Int, sort: ApixSort = ApixSort.POPULAR): List<ApixItem> {
         val path = when (category) {
             ApixSectionCategory.MOVIES_ARABIC -> "/3/discover/movie?with_original_language=ar&sort_by=popularity.desc&vote_count.gte=20&without_genres=$BLOCKED_GENRES"
@@ -703,7 +722,7 @@ class ApixRepository(private val context: Context) {
             ApixSectionCategory.UPCOMING_SERIES -> ApixKind.SERIES
             ApixSectionCategory.UPCOMING_ANIME -> ApixKind.ANIME
         }
-        val json = tmdbCall(token, BrowseRules.orderedPath(path, sort, page)) ?: error("تعذر تحميل المحتوى")
+        val json = tmdbCall(token, BrowseRules.orderedPath(freshPopularPath(path, sort), sort, page)) ?: error("تعذر تحميل المحتوى")
         val items = mapTmdb(json.optJSONArray("results"), kind, category.key)
         return if (category.key.startsWith("upcoming_")) {
             val today = ReleaseDates.today()
@@ -1936,7 +1955,7 @@ private fun JSONArray.stringList(): List<String> =
     buildList { for (i in 0 until length()) add(optString(i)) }
 
 private const val PREFS = "apix_ui"
-private const val KEY_CATALOG = "cache_catalog"
+private const val KEY_CATALOG = "cache_catalog_v2"
 private const val KEY_CACHED_AT = "cache_at"
 private const val KEY_TMDB_REFRESH_HISTORY = "tmdb_refresh_history"
 private const val KEY_EXT_SIG = "ext_signature"
