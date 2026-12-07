@@ -57,6 +57,8 @@ enum MoviesRoute: Hashable {
     case favorites
     case history
     case genre(String)
+    case download(MediaItem, MediaEpisode?)
+    case downloads
 }
 
 struct MoviesAppView: View {
@@ -74,7 +76,7 @@ struct MoviesAppView: View {
             let wide = geo.size.width > geo.size.height
             let dedicated = stack.last.map { route -> Bool in
                 switch route {
-                case .detail, .search, .collection, .studio, .genre: return true
+                case .detail, .search, .collection, .studio, .genre, .download, .downloads: return true
                 default: return false
                 }
             } ?? false
@@ -150,6 +152,11 @@ struct MoviesAppView: View {
                     MoviesBrowseScreen(key: key, title: title, actions: actions).id(key)
                 case .aniList(let id):
                     MoviesAniListGrid(railID: id, actions: actions).id(id)
+                case .download(let item, let episode):
+                    MoviesDownloadSourceScreen(item: item, episode: episode, actions: actions)
+                        .id("\(item.id)-\(episode?.id ?? "movie")")
+                case .downloads:
+                    MoviesDownloadsScreen(actions: actions)
                 }
             } else {
                 switch tab {
@@ -454,9 +461,14 @@ struct ApixStudioCard: View {
     var body: some View {
         Button(action: onClick) {
             VStack(spacing: 10) {
-                ApixRemoteImage(url: studio.logo)
-                    .scaledToFit()
-                    .frame(width: 110, height: 44)
+                if studio.logo.hasPrefix("builtin:") {
+                    ApixBuiltinStudioLogo(key: String(studio.logo.dropFirst("builtin:".count)))
+                        .frame(width: 130, height: 44)
+                } else {
+                    ApixRemoteImage(url: studio.logo)
+                        .scaledToFit()
+                        .frame(width: 110, height: 44)
+                }
                 Text(studio.name).font(.system(size: 13, weight: .black)).foregroundStyle(.white).lineLimit(1)
             }
             .frame(width: 170, height: 118)
@@ -701,6 +713,8 @@ struct MoviesDashboardScreen: View {
                         }
                     }
                     MoviesHistoryRail(actions: actions)
+                    // Occasion rail (رأس السنة، الهالوين، العيد…): only around the occasion.
+                    MoviesSeasonalRail(actions: actions)
                     rail(.moviesForeign, title: "أفلام")
                     rail(.seriesForeign, title: "مسلسلات")
                     if !store.animeSeries.isEmpty {
@@ -855,6 +869,7 @@ struct MoviesSectionScreen: View {
                 } else if all.isEmpty {
                     ApixEmptyState(text: "لا يوجد محتوى حالياً")
                 } else if selected == "all" {
+                    if kind == .movie { MoviesSeasonalRail(actions: actions) }
                     ForEach(all) { rail in
                         VStack(alignment: .leading, spacing: 14) {
                             ApixSectionHeader(title: rail.title, action: "المزيد") {
@@ -896,7 +911,7 @@ struct MoviesBrowseScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
                 ApixTopBar(title: title, subtitle: "\(page.items.count) عنوان", onBack: actions.back)
-                sortRow
+                if !key.hasPrefix("seasonal:") { sortRow }
                 if page.items.isEmpty && page.loading {
                     ApixLoadingView().frame(height: 360)
                 } else if page.items.isEmpty {
@@ -967,12 +982,15 @@ struct MoviesStudioScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
                 ApixTopBar(title: studio?.name ?? "", subtitle: studio?.overview ?? "", onBack: actions.back)
-                HStack(spacing: 10) {
-                    ApixCategoryPill(text: "أفلام", selected: tab == .movie) { tab = .movie }
-                    ApixCategoryPill(text: "مسلسلات", selected: tab == .series) { tab = .series }
-                    Spacer()
+                if !moviesOnlyStudios.contains(studioID) {
+                    HStack(spacing: 10) {
+                        ApixCategoryPill(text: "أفلام", selected: tab == .movie) { tab = .movie }
+                        ApixCategoryPill(text: "مسلسلات", selected: tab == .series) { tab = .series }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 18)
                 }
-                .padding(.horizontal, 18)
+                if studioID != "oscar" {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         Image(systemName: "arrow.up.arrow.down").foregroundStyle(ApixColors.gold)
@@ -981,6 +999,7 @@ struct MoviesStudioScreen: View {
                         }
                     }
                     .padding(.horizontal, 18)
+                }
                 }
                 if page.items.isEmpty && page.loading {
                     ApixLoadingView().frame(height: 360)
@@ -1055,6 +1074,7 @@ struct MoviesDetailScreen: View {
     @State private var reversed = false
     @State private var followingSeries = false
     @State private var followingRelease = false
+    @State private var showEpisodePicker = false
 
     private var current: MediaItem { detailed ?? item }
     private var canFollow: Bool { isEpisodic && current.tmdbId > 0 }
@@ -1087,14 +1107,24 @@ struct MoviesDetailScreen: View {
                 if loading {
                     ProgressView().tint(ApixColors.gold).frame(maxWidth: .infinity).padding(24)
                 } else if let error = error {
-                    ApixEmptyState(text: error)
+                    refreshBlock(error)
                 } else if !seasons.isEmpty {
                     episodesBlock
+                } else if isEpisodic {
+                    // A failed episode load (after a long episode, a dropped connection…) offers
+                    // «تحديث» instead of leaving «لا توجد حلقات» for good (Android DetailScreen).
+                    refreshBlock("لا توجد حلقات لهذا الموسم حالياً")
                 }
+                similarBlock
             }
             .padding(.bottom, 32)
         }
         .task { await load() }
+        .sheet(isPresented: $showEpisodePicker) {
+            MoviesDownloadEpisodePicker(item: current, seasons: seasons) { episode in
+                actions.push(.download(current, episode))
+            }
+        }
         .onAppear {
             followingSeries = SeriesFollowStoreIOS.isFollowed(item.tmdbId)
             followingRelease = ReleaseFollowStoreIOS.isFollowed(item)
@@ -1214,6 +1244,23 @@ struct MoviesDetailScreen: View {
                                 .clipShape(Circle())
                         }
                         .apixPlainButton()
+                        #if !os(tvOS)
+                        if lockedText == nil {
+                            // «تحميل»: films open the quality list, series pick an episode first.
+                            Button {
+                                if isEpisodic { showEpisodePicker = true } else { actions.push(.download(current, nil)) }
+                            } label: {
+                                Image(systemName: "arrow.down.to.line")
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 46, height: 46)
+                                    .background(Color.white.opacity(0.14))
+                                    .clipShape(Circle())
+                            }
+                            .apixPlainButton()
+                            .accessibilityLabel("تحميل")
+                        }
+                        #endif
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1326,17 +1373,40 @@ struct MoviesDetailScreen: View {
         }
     }
 
-    private func load() async {
+    private func refreshBlock(_ text: String) -> some View {
+        VStack(spacing: 12) {
+            ApixEmptyState(text: text)
+            ApixActionButton(text: "تحديث", icon: "arrow.clockwise") { Task { await load(force: true) } }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// «محتوى مشابه» after the details and episodes (Android DetailScreen).
+    @ViewBuilder
+    private var similarBlock: some View {
+        let similar = store.similarItems[item.id] ?? []
+        if !similar.isEmpty {
+            VStack(alignment: .leading, spacing: 14) {
+                ApixSectionHeader(title: "محتوى مشابه").padding(.horizontal, 18)
+                ApixPosterRail(items: similar) { actions.open($0) }
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private func load(force: Bool = false) async {
         loading = true
         error = nil
         do {
-            let result = try await store.details(item)
+            let result = try await store.details(item, forceRefresh: force)
             detailed = result.0
             seasons = result.1
+            if selectedSeason >= seasons.count { selectedSeason = 0 }
         } catch {
             self.error = error.localizedDescription
         }
         loading = false
+        await store.loadSimilar(current, key: item.id)
     }
 }
 
@@ -1432,7 +1502,7 @@ struct MoviesFavoritesScreen: View {
                     ForEach(MoviesFavoriteGroup.allCases, id: \.self) { group in
                         let items = store.favorites.filter(group.matches)
                         if !items.isEmpty {
-                            VStack(alignment: .leading, spacing: 14) {
+                            VStack(alignment: .leading, spacing: 22) {
                                 ApixSectionHeader(title: group.title).padding(.horizontal, 18)
                                 ApixPosterRail(items: items) { openItem($0, actions) }
                             }
@@ -1460,6 +1530,9 @@ struct MoviesSettingsScreen: View {
                 ApixTopBar(title: "الإعدادات", subtitle: "APiX TV", onBack: actions.back)
                 row(icon: "heart.fill", title: "المفضلة", subtitle: "\(store.favorites.count) عنوان محفوظ") { actions.push(.favorites) }
                 row(icon: "magnifyingglass", title: "البحث", subtitle: "ابحث في الأفلام والمسلسلات والأنمي") { actions.push(.search) }
+                #if !os(tvOS)
+                row(icon: "arrow.down.circle.fill", title: "التحميلات", subtitle: "\(OfflineDownloadManager.shared.downloads.count) عنصر يعمل بدون إنترنت") { actions.push(.downloads) }
+                #endif
                 row(icon: "arrow.clockwise", title: "إعادة تحميل المحتوى", subtitle: "تحديث جميع الأقسام") {
                     Task { await store.load(force: true) }
                 }

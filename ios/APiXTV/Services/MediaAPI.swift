@@ -521,3 +521,166 @@ private extension MediaItem {
         return copy
     }
 }
+
+// MARK: - Similar works, occasion rails and curated studios (Android ApixRepository parity)
+
+extension MediaAPI {
+    static let blockedGenres = "99,10402"
+    static let blockedKeywords = "190370,158718,258067,13141,190043,155477,230416,6270"
+
+    /// «محتوى مشابه»: TMDB recommendations + similar titles of the same work ranked by the genres
+    /// they share with it; AniList-only anime use AniList's own recommendations.
+    func similar(for item: MediaItem) async -> [MediaItem] {
+        if item.tmdbId <= 0 {
+            guard item.aniListId > 0 else { return [] }
+            return ((try? await aniListRecommendations(item.aniListId)) ?? []).filter { $0.id != item.id }.prefix(20).map { $0 }
+        }
+        let isFilm = item.kind == .movie || item.isMovieFormat
+        let path = (isFilm ? "/3/movie/" : "/3/tv/") + "\(item.tmdbId)?append_to_response=recommendations,similar"
+        guard let root = try? await metadata(path) else { return [] }
+        let genres = Set((root["genres"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? Int })
+        let language = root["original_language"] as? String ?? ""
+        func scored(_ rows: [[String: Any]], bonus: Int) -> [([String: Any], Int)] {
+            rows.compactMap { row -> ([String: Any], Int)? in
+                guard let id = row["id"] as? Int, id != item.tmdbId else { return nil }
+                let shared = (row["genre_ids"] as? [Int] ?? []).filter { genres.contains($0) }.count
+                if !genres.isEmpty && shared == 0 { return nil }
+                guard (row["vote_count"] as? Int ?? 0) >= 15 else { return nil }
+                let vote = Int(row["vote_average"] as? Double ?? 0)
+                return (row, shared * 10 + bonus + ((row["original_language"] as? String) == language ? 3 : 0) + vote)
+            }
+        }
+        let recs = (root["recommendations"] as? [String: Any])?["results"] as? [[String: Any]] ?? []
+        let sims = (root["similar"] as? [String: Any])?["results"] as? [[String: Any]] ?? []
+        var seen = Set<Int>()
+        let ranked = (scored(recs, bonus: 6) + scored(sims, bonus: 0))
+            .filter { seen.insert($0.0["id"] as? Int ?? 0).inserted }
+            .sorted { $0.1 > $1.1 }
+            .map { $0.0 }
+        let kind: MediaKind = item.kind == .anime ? .anime : (isFilm ? .movie : .series)
+        let today = MoviesDates.today()
+        return ranked.compactMap { mapTMDBPublic($0, kind: kind) }
+            .filter { !$0.posterURL.isEmpty && ($0.releaseDate.isEmpty || $0.releaseDate <= today) }
+            .prefix(20).map { $0 }
+    }
+
+    func mapTMDBPublic(_ row: [String: Any], kind: MediaKind) -> MediaItem? {
+        guard var mapped = mapTMDB(row, kind: kind) else { return nil }
+        if kind != .movie { mapped.isMovieFormat = false }
+        return mapped
+    }
+
+    /// First TMDB film id for a title (+ year), via the allowed /3/search/multi path.
+    func firstMovieID(title: String, year: String) async -> Int? {
+        let q = title.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? title
+        guard let root = try? await metadata("/3/search/multi?query=\(q)&page=1") else { return nil }
+        let movies = (root["results"] as? [[String: Any]] ?? []).filter { ($0["media_type"] as? String) == "movie" }
+        let wanted = Int(year)
+        func yearOf(_ row: [String: Any]) -> Int? { Int(((row["release_date"] as? String) ?? "").prefix(4)) }
+        let pick = movies.first(where: { yearOf($0) == wanted })
+            ?? movies.first(where: { if let y = yearOf($0), let w = wanted { return abs(y - w) <= 1 }; return false })
+            ?? movies.first
+        return (pick?["id"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    /// TMDB keyword ids of an occasion, read from its seed films (cached for 30 days).
+    func seasonalKeywordIDs(_ event: SeasonalEvent) async -> [Int] {
+        let cacheKey = "ios_seasonal_kw_\(event.id)"
+        if let raw = UserDefaults.standard.string(forKey: cacheKey) {
+            let parts = raw.split(separator: "|", maxSplits: 1).map(String.init)
+            if parts.count == 2, let at = Double(parts[0]), Date().timeIntervalSince1970 - at < 30 * 86_400 {
+                return parts[1].split(separator: ",").compactMap { Int($0) }
+            }
+        }
+        var found: [Int] = []
+        for seed in event.seeds {
+            guard let id = await firstMovieID(title: seed.0, year: seed.1),
+                  let root = try? await metadata("/3/movie/\(id)?append_to_response=keywords") else { continue }
+            let keywords = (root["keywords"] as? [String: Any])?["keywords"] as? [[String: Any]] ?? []
+            for keyword in keywords {
+                let name = (keyword["name"] as? String ?? "").lowercased()
+                if let kid = keyword["id"] as? Int, event.keywordHints.contains(where: { name.contains($0) }), !found.contains(kid) {
+                    found.append(kid)
+                }
+            }
+            if found.count >= 3 { break }
+        }
+        if !found.isEmpty {
+            UserDefaults.standard.set("\(Date().timeIntervalSince1970)|" + found.map(String.init).joined(separator: ","), forKey: cacheKey)
+        }
+        return found
+    }
+
+    /// Films for an occasion rail («أفلام رأس السنة» …).
+    func seasonalItems(_ event: SeasonalEvent, page: Int) async throws -> [MediaItem] {
+        let keywords = event.seeds.isEmpty ? [] : await seasonalKeywordIDs(event)
+        let b = Self.blockedGenres, k = Self.blockedKeywords
+        let path = keywords.isEmpty
+            ? "/3/discover/movie?with_genres=\(event.fallbackGenres)&sort_by=popularity.desc&vote_count.gte=300&without_genres=\(b),27&without_keywords=\(k)&page=\(page)"
+            : "/3/discover/movie?with_keywords=\(keywords.map(String.init).joined(separator: "|"))&sort_by=popularity.desc&vote_count.gte=30&without_genres=\(b)&without_keywords=\(k)&page=\(page)"
+        let today = MoviesDates.today()
+        return try await discoverPage(path, kind: .movie)
+            .filter { !$0.posterURL.isEmpty && ($0.releaseDate.isEmpty || $0.releaseDate <= today) }
+    }
+
+    /// «جوائز الأوسكار»: Best Picture winners, newest first (looked up by title + year).
+    func oscarWinners(page: Int) async -> [MediaItem] {
+        let perPage = 12
+        let start = (page - 1) * perPage
+        guard start < oscarBestPicture.count else { return [] }
+        let slice = Array(oscarBestPicture[start..<min(start + perPage, oscarBestPicture.count)])
+        return await withTaskGroup(of: (Int, MediaItem?).self) { group in
+            for (index, entry) in slice.enumerated() {
+                group.addTask {
+                    guard let id = await self.firstMovieID(title: entry.0, year: entry.1),
+                          let detail = try? await self.metadata("/3/movie/\(id)") else { return (index, nil) }
+                    return (index, self.mapTMDBPublic(detail, kind: .movie))
+                }
+            }
+            var out: [(Int, MediaItem)] = []
+            for await pair in group { if let item = pair.1 { out.append((pair.0, item)) } }
+            return out.sorted { $0.0 < $1.0 }.map { $0.1 }
+        }
+    }
+
+    func aniListRecommendations(_ id: Int) async throws -> [MediaItem] {
+        let query = """
+        query($id: Int) {
+          Media(id: $id, type: ANIME) {
+            recommendations(sort: [RATING_DESC], perPage: 25) {
+              nodes { mediaRecommendation {
+                id format episodes averageScore description isAdult
+                title { romaji english native }
+                coverImage { extraLarge large }
+                bannerImage startDate { year }
+                nextAiringEpisode { episode }
+              } }
+            }
+          }
+        }
+        """
+        let root = try await aniListRequest(query: query, variables: ["id": id])
+        let media = (root["data"] as? [String: Any])?["Media"] as? [String: Any]
+        let nodes = (media?["recommendations"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? []
+        return nodes.compactMap { node -> MediaItem? in
+            guard let rec = node["mediaRecommendation"] as? [String: Any], (rec["isAdult"] as? Bool) != true else { return nil }
+            return mapAniList(rec)
+        }
+    }
+}
+
+/// Best Picture winners (film title, release year), newest first.
+let oscarBestPicture: [(String, String)] = [
+    ("Anora", "2024"), ("Oppenheimer", "2023"), ("Everything Everywhere All at Once", "2022"), ("CODA", "2021"),
+    ("Nomadland", "2020"), ("Parasite", "2019"), ("Green Book", "2018"), ("The Shape of Water", "2017"),
+    ("Moonlight", "2016"), ("Spotlight", "2015"), ("Birdman", "2014"), ("12 Years a Slave", "2013"),
+    ("Argo", "2012"), ("The Artist", "2011"), ("The King's Speech", "2010"), ("The Hurt Locker", "2008"),
+    ("Slumdog Millionaire", "2008"), ("No Country for Old Men", "2007"), ("The Departed", "2006"), ("Crash", "2004"),
+    ("Million Dollar Baby", "2004"), ("The Lord of the Rings: The Return of the King", "2003"), ("Chicago", "2002"),
+    ("A Beautiful Mind", "2001"), ("Gladiator", "2000"), ("American Beauty", "1999"), ("Shakespeare in Love", "1998"),
+    ("Titanic", "1997"), ("The English Patient", "1996"), ("Braveheart", "1995"), ("Forrest Gump", "1994"),
+    ("Schindler's List", "1993"), ("Unforgiven", "1992"), ("The Silence of the Lambs", "1991"), ("Dances with Wolves", "1990"),
+    ("Rain Man", "1988"), ("The Last Emperor", "1987"), ("Platoon", "1986"), ("Amadeus", "1984"),
+    ("Gandhi", "1982"), ("Rocky", "1976"), ("One Flew Over the Cuckoo's Nest", "1975"), ("The Godfather Part II", "1974"),
+    ("The Godfather", "1972"), ("Ben-Hur", "1959"), ("Casablanca", "1942"),
+]

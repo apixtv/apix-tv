@@ -126,7 +126,14 @@ let moviesStudios: [MoviesStudio] = [
     MoviesStudio(id: "disney", name: "Disney+", logo: "https://image.tmdb.org/t/p/w500/1edZOYAfoyZyZ3rklNSiUpXX30Q.png", accent: Color(red: 0.07, green: 0.24, blue: 0.81), overview: "ديزني ومارفل وستار وورز", moviePath: "/3/discover/movie?with_companies=2&sort_by=popularity.desc&vote_count.gte=10", seriesPath: "/3/discover/tv?with_networks=2739&sort_by=popularity.desc&vote_count.gte=10"),
     MoviesStudio(id: "hbo", name: "HBO Max", logo: "https://image.tmdb.org/t/p/w500/tuomPhY2UtuPTqqFnKMVHvSb724.png", accent: Color(red: 0.6, green: 0, blue: 1), overview: "مسلسلات وأفلام HBO الأصلية", moviePath: "/3/discover/movie?with_companies=3268&sort_by=popularity.desc&vote_count.gte=10", seriesPath: "/3/discover/tv?with_networks=49&sort_by=popularity.desc&vote_count.gte=10"),
     MoviesStudio(id: "apple", name: "Apple TV+", logo: "https://image.tmdb.org/t/p/w500/bngHRFi794mnMq34gfVcm9nDxN1.png", accent: .white, overview: "إنتاجات آبل الأصلية", moviePath: "/3/discover/movie?with_companies=194232&sort_by=popularity.desc&vote_count.gte=10", seriesPath: "/3/discover/tv?with_networks=2552&sort_by=popularity.desc&vote_count.gte=10"),
+    // Android CURATED_STUDIOS: app-drawn logos (ApixBuiltinStudioLogo).
+    MoviesStudio(id: "pixar", name: "Pixar", logo: "builtin:pixar", accent: Color(red: 0.18, green: 0.50, blue: 0.93), overview: "أفلام بيكسار", moviePath: "/3/discover/movie?with_companies=3&sort_by=popularity.desc", seriesPath: "/3/discover/tv?with_companies=3&sort_by=popularity.desc"),
+    MoviesStudio(id: "imdb_top", name: "أعلى تقييمات IMDb", logo: "builtin:imdb_top", accent: Color(red: 0.96, green: 0.77, blue: 0.09), overview: "الأعلى تقييماً", moviePath: "/3/discover/movie?vote_count.gte=8000&without_genres=99,10402,16&sort_by=popularity.desc", seriesPath: "/3/discover/tv?vote_count.gte=3000&without_genres=99,10402,16&sort_by=popularity.desc"),
+    MoviesStudio(id: "oscar", name: "جوائز الأوسكار", logo: "builtin:oscar", accent: Color(red: 0.83, green: 0.69, blue: 0.22), overview: "الأفلام الفائزة بأوسكار أفضل فيلم", moviePath: "", seriesPath: ""),
 ]
+
+/// Studios whose page has films only (no «مسلسلات» tab).
+let moviesOnlyStudios: Set<String> = ["pixar", "oscar"]
 
 /// Android FAMOUS_COLLECTIONS.
 private typealias RawCollection = (String, String, String, String, String, String, String, String)
@@ -172,6 +179,8 @@ final class MoviesStore: ObservableObject {
     @Published var searchLoading = false
     @Published var searchQuery = ""
     @Published private(set) var history: [MoviesHistoryEntry] = MoviesHistoryStore.load()
+    /// «محتوى مشابه» per item id (Android `similarItems`).
+    @Published private(set) var similarItems: [String: [MediaItem]] = [:]
 
     private let api = MediaAPI()
     private var loaded = false
@@ -195,22 +204,40 @@ final class MoviesStore: ObservableObject {
     func load(force: Bool = false) async {
         if loaded && !force { return }
         guard !loading else { return }
+        // Pull-to-refresh cancels its task as soon as the gesture ends; the reload runs in its
+        // own task so a cancelled refresh can never wipe the sections that were on screen.
+        await Task { await self.reload() }.value
+    }
+
+    private func reload() async {
         loading = true
         error = nil
+        var fresh: [String: [MediaItem]] = [:]
         await withTaskGroup(of: (String, [MediaItem]).self) { group in
             for section in MoviesSection.allCases {
                 let api = self.api
                 let path = section.path
                 let kind = section.kind
                 group.addTask {
-                    let items = (try? await api.discoverPage(path, kind: kind)) ?? []
+                    var items = (try? await api.discoverPage(path, kind: kind)) ?? []
+                    if items.isEmpty { items = (try? await api.discoverPage(path, kind: kind)) ?? [] }
                     return (section.rawValue, items)
                 }
             }
-            for await (key, items) in group { rails[key] = items }
+            for await (key, items) in group { fresh[key] = items }
         }
-        upcoming = items(.upcomingMovies).filter { $0.releaseDate >= MoviesDates.today() }
-        aniListRails = (try? await api.homeSections(for: .anime)) ?? []
+        // Keep the previous list of any section that came back empty (timeout, offline…).
+        for (key, items) in fresh where !items.isEmpty { rails[key] = items }
+        let upcomingNow = items(.upcomingMovies).filter { $0.releaseDate >= MoviesDates.today() }
+        if !upcomingNow.isEmpty || upcoming.isEmpty { upcoming = upcomingNow }
+        let anime = (try? await api.homeSections(for: .anime)) ?? []
+        if !anime.isEmpty { aniListRails = anime }
+        // Occasion rail: refreshed with everything else.
+        if let event = SeasonalEvents.active() {
+            let key = SeasonalEvents.browseKey(event)
+            if (browsePages[key]?.items ?? []).isEmpty { browsePages[key] = nil }
+            await ensureBrowse(key, sort: .popular)
+        }
         loading = false
         loaded = true
         if rails.values.allSatisfy({ $0.isEmpty }) && aniListRails.isEmpty {
@@ -232,6 +259,7 @@ final class MoviesStore: ObservableObject {
         if browseKey.hasPrefix("studio:") {
             let parts = browseKey.split(separator: ":").map(String.init)
             guard parts.count == 3, let studio = moviesStudios.first(where: { $0.id == parts[1] }) else { return nil }
+            if parts[2] != "movie" && moviesOnlyStudios.contains(studio.id) { return nil }
             return parts[2] == "movie" ? (studio.moviePath, .movie) : (studio.seriesPath, .series)
         }
         return nil
@@ -244,9 +272,8 @@ final class MoviesStore: ObservableObject {
     }
 
     func loadMore(_ key: String) async {
-        guard let target = pathFor(browseKey: key) else { return }
-        let path = target.0
-        let kind = target.1
+        let seasonal = SeasonalEvents.fromKey(key)
+        guard seasonal != nil || pathFor(browseKey: key) != nil else { return }
         var page = browsePages[key] ?? MoviesBrowsePage()
         guard !page.loading, !page.exhausted else { return }
         page.loading = true
@@ -254,7 +281,23 @@ final class MoviesStore: ObservableObject {
         browsePages[key] = page
         let next = page.page + 1
         do {
-            let incoming = try await api.discoverPage(MoviesSort.orderedPath(path, sort: page.sort, page: next), kind: kind)
+            let incoming: [MediaItem]
+            if let seasonal {
+                incoming = try await api.seasonalItems(seasonal, page: next)
+            } else if key == "studio:oscar:movie" {
+                incoming = await api.oscarWinners(page: next)
+            } else if key.hasPrefix("studio:imdb_top:") && page.sort == .popular {
+                // Highest-rated titles with a very large number of votes (the IMDb Top style list).
+                let isMovie = key.hasSuffix(":movie")
+                let path = isMovie
+                    ? "/3/discover/movie?sort_by=vote_average.desc&vote_count.gte=8000&without_genres=99,10402,16&page=\(next)"
+                    : "/3/discover/tv?sort_by=vote_average.desc&vote_count.gte=3000&without_genres=99,10402,16&page=\(next)"
+                incoming = try await api.discoverPage(path, kind: isMovie ? .movie : .series)
+            } else if let target = pathFor(browseKey: key) {
+                incoming = try await api.discoverPage(MoviesSort.orderedPath(target.0, sort: page.sort, page: next), kind: target.1)
+            } else {
+                incoming = []
+            }
             var seen = Set(page.items.map(\.id))
             page.items += incoming.filter { seen.insert($0.id).inserted }
             page.page = next
@@ -531,13 +574,36 @@ final class MoviesStore: ObservableObject {
         (try? await api.collectionParts(id)) ?? []
     }
 
-    func details(_ item: MediaItem) async throws -> (MediaItem, [MediaSeason]) {
-        let detailed = try await api.fetchDetails(for: item)
+    /// Seasons that loaded once, kept so a failed reload (after a long episode, a dropped
+    /// connection…) never replaces them with «لا توجد حلقات».
+    private var seasonsCache: [String: [MediaSeason]] = [:]
+
+    func details(_ item: MediaItem, forceRefresh: Bool = false) async throws -> (MediaItem, [MediaSeason]) {
+        let detailed: MediaItem
+        do { detailed = try await api.fetchDetails(for: item) } catch {
+            if !forceRefresh, let cached = seasonsCache[item.id], !cached.isEmpty { return (item, cached) }
+            throw error
+        }
         var seasons: [MediaSeason] = []
         if detailed.kind != .movie && !detailed.isMovieFormat {
-            seasons = try await api.fetchSeasons(for: detailed)
+            seasons = (try? await api.fetchSeasons(for: detailed)) ?? []
+            if seasons.isEmpty {
+                // One quiet retry before giving up (Android ApixViewModel episode retry).
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                seasons = (try? await api.fetchSeasons(for: detailed)) ?? []
+            }
+            if seasons.isEmpty, let cached = seasonsCache[item.id] { seasons = cached }
+            if !seasons.isEmpty { seasonsCache[item.id] = seasons }
         }
         return (detailed, seasons)
+    }
+
+    /// «محتوى مشابه» for the detail screen.
+    func loadSimilar(_ item: MediaItem, key: String? = nil) async {
+        let id = key ?? item.id
+        if let cached = similarItems[id], !cached.isEmpty { return }
+        let found = await api.similar(for: item).filter { $0.id != item.id && $0.id != id }
+        if !found.isEmpty { similarItems[id] = found }
     }
 }
 
