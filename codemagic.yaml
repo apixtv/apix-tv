@@ -1,0 +1,239 @@
+# APiX build workflows for Codemagic.
+# Deliberately manual-only: no triggering.events are configured, to preserve
+# the personal plan's monthly macOS M2 build minutes.
+# This file does not modify or replace any Android, iOS, or GitHub Actions source.
+
+workflows:
+  apix-android:
+    name: APiX Android (APK + AAB)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      java: 17
+      groups:
+        - apix_build_secrets
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/wrapper
+    scripts:
+      - name: Install required Android SDK packages
+        script: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
+          export ANDROID_HOME="$SDK_ROOT"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            for candidate in \
+              "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+              "$SDK_ROOT/cmdline-tools/bin/sdkmanager"; do
+              if [ -x "$candidate" ]; then SDKMANAGER="$candidate"; break; fi
+            done
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager was not found on this Codemagic macOS image." >&2
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-34" \
+            "platforms;android-35" \
+            "build-tools;34.0.0" \
+            "build-tools;35.0.0" \
+            "ndk;27.0.12077973" \
+            "cmake;3.22.1"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses || true
+          echo "sdk.dir=$SDK_ROOT" > "$CM_BUILD_DIR/android/local.properties"
+      - name: Decode Android release keystore when configured
+        script: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            mkdir -p "$CM_BUILD_DIR/android/app"
+            python3 - <<'PY'
+          import base64
+          import os
+          from pathlib import Path
+          value = os.environ["KEYSTORE_BASE64"]
+          Path("android/app/ci-release.keystore").write_bytes(base64.b64decode(value))
+          PY
+          else
+            echo "No Android release keystore configured; release APK/AAB will be skipped."
+          fi
+      - name: Build Android release APK and AAB when signing is configured
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/android"
+          chmod +x ./gradlew
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -f app/ci-release.keystore ]; then
+            ./gradlew --no-daemon assembleRelease bundleRelease --stacktrace --console=plain \
+              -Pandroid.injected.signing.store.file="$(pwd)/app/ci-release.keystore" \
+              -Pandroid.injected.signing.store.password="${KEYSTORE_PASSWORD:-}" \
+              -Pandroid.injected.signing.key.alias="${KEY_ALIAS:-}" \
+              -Pandroid.injected.signing.key.password="${KEY_PASSWORD:-}" \
+              2>&1 | tee build-release.log
+          else
+            echo "Skipping signed Release outputs because KEYSTORE_BASE64 is not configured."
+          fi
+      - name: Build Android debug APK and unit tests
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR/android"
+          chmod +x ./gradlew
+          SIGN_ARGS=()
+          if [ -n "${KEYSTORE_BASE64:-}" ] && [ -f app/ci-release.keystore ]; then
+            SIGN_ARGS+=(
+              "-Pandroid.injected.signing.store.file=$(pwd)/app/ci-release.keystore"
+              "-Pandroid.injected.signing.store.password=${KEYSTORE_PASSWORD:-}"
+              "-Pandroid.injected.signing.key.alias=${KEY_ALIAS:-}"
+              "-Pandroid.injected.signing.key.password=${KEY_PASSWORD:-}"
+            )
+          fi
+          ./gradlew --no-daemon :app:testDebugUnitTest assembleDebug --stacktrace --console=plain "${SIGN_ARGS[@]}" \
+            2>&1 | tee build-debug.log
+    artifacts:
+      - android/app/build/outputs/apk/**/*.apk
+      - android/app/build/outputs/bundle/**/*.aab
+      - android/build-release.log
+      - android/build-debug.log
+
+  apix-ios-device:
+    name: APiX iPhone + iPad (unsigned IPA)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      groups:
+        - apix_build_secrets
+    scripts:
+      - name: Generate Xcode project and inject existing APiX configuration
+        script: |
+          set -euo pipefail
+          export EXTERNAL_KEY="${EXTERNAL_PANEL_DECRYPTION_KEY:-}"
+          export INTERNAL_KEY="${ENCRYPTION_SECRET_KEY:-}"
+          bash ios/scripts/prepare.sh
+      - name: Build iPhone and iPad device app without Apple signing
+        script: |
+          set -euo pipefail
+          xcodebuild -project ios/APiXTV.xcodeproj -scheme APiXTV -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ios/build-ios \
+            CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY= clean build
+      - name: Package unsigned iOS IPA
+        script: |
+          set -euo pipefail
+          APP_PATH="$(find ios/build-ios/Build/Products/Release-iphoneos -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then echo "iOS .app output was not found." >&2; exit 1; fi
+          mkdir -p ios/Payload ios/artifacts
+          rm -rf ios/Payload/APiXTV.app
+          cp -R "$APP_PATH" ios/Payload/APiXTV.app
+          cd ios
+          /usr/bin/zip -qry artifacts/APiXTV-unsigned.ipa Payload
+    artifacts:
+      - ios/artifacts/APiXTV-unsigned.ipa
+
+  apix-ios-simulator:
+    name: APiX iOS Simulator (iPhone + iPad)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      groups:
+        - apix_build_secrets
+    scripts:
+      - name: Generate Xcode project and inject existing APiX configuration
+        script: |
+          set -euo pipefail
+          export EXTERNAL_KEY="${EXTERNAL_PANEL_DECRYPTION_KEY:-}"
+          export INTERNAL_KEY="${ENCRYPTION_SECRET_KEY:-}"
+          bash ios/scripts/prepare.sh
+      - name: Build iOS Simulator app without Apple signing
+        script: |
+          set -euo pipefail
+          xcodebuild -project ios/APiXTV.xcodeproj -scheme APiXTV -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath ios/build-sim CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY= build
+      - name: Package iOS Simulator app
+        script: |
+          set -euo pipefail
+          APP_PATH="$(find ios/build-sim/Build/Products/Debug-iphonesimulator -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then echo "iOS Simulator .app output was not found." >&2; exit 1; fi
+          mkdir -p ios/artifacts
+          cd "$(dirname "$APP_PATH")"
+          /usr/bin/zip -qry "$CM_BUILD_DIR/ios/artifacts/APiXTV-simulator.zip" "$(basename "$APP_PATH")"
+    artifacts:
+      - ios/artifacts/APiXTV-simulator.zip
+
+  apix-tvos:
+    name: APiX Apple TV (device IPA + simulator)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      groups:
+        - apix_build_secrets
+    scripts:
+      - name: Generate Xcode project and inject existing APiX configuration
+        script: |
+          set -euo pipefail
+          export EXTERNAL_KEY="${EXTERNAL_PANEL_DECRYPTION_KEY:-}"
+          export INTERNAL_KEY="${ENCRYPTION_SECRET_KEY:-}"
+          bash ios/scripts/prepare.sh
+      - name: Build Apple TV device app without Apple signing
+        script: |
+          set -euo pipefail
+          xcodebuild -project ios/APiXTV.xcodeproj -scheme APiXTV-tvOS -configuration Release \
+            -sdk appletvos -destination 'generic/platform=tvOS' -derivedDataPath ios/build-tv \
+            CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY= clean build
+      - name: Package unsigned Apple TV IPA
+        script: |
+          set -euo pipefail
+          APP_PATH="$(find ios/build-tv/Build/Products/Release-appletvos -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then echo "tvOS .app output was not found." >&2; exit 1; fi
+          mkdir -p ios/Payload ios/artifacts
+          rm -rf ios/Payload/APiXTV.app
+          cp -R "$APP_PATH" ios/Payload/APiXTV.app
+          cd ios
+          /usr/bin/zip -qry artifacts/APiXTV-tvOS-unsigned.ipa Payload
+      - name: Build Apple TV Simulator app without Apple signing
+        script: |
+          set -euo pipefail
+          xcodebuild -project ios/APiXTV.xcodeproj -scheme APiXTV-tvOS -configuration Debug \
+            -sdk appletvsimulator -destination 'generic/platform=tvOS Simulator' \
+            -derivedDataPath ios/build-tvsim CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY= build
+      - name: Package Apple TV Simulator app
+        script: |
+          set -euo pipefail
+          APP_PATH="$(find ios/build-tvsim/Build/Products/Debug-appletvsimulator -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then echo "tvOS Simulator .app output was not found." >&2; exit 1; fi
+          mkdir -p ios/artifacts
+          cd "$(dirname "$APP_PATH")"
+          /usr/bin/zip -qry "$CM_BUILD_DIR/ios/artifacts/APiXTV-tvOS-simulator.zip" "$(basename "$APP_PATH")"
+    artifacts:
+      - ios/artifacts/APiXTV-tvOS-unsigned.ipa
+      - ios/artifacts/APiXTV-tvOS-simulator.zip
+
+  apix-macos-catalyst:
+    name: APiX Mac Catalyst
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      groups:
+        - apix_build_secrets
+    scripts:
+      - name: Generate Xcode project and inject existing APiX configuration
+        script: |
+          set -euo pipefail
+          export EXTERNAL_KEY="${EXTERNAL_PANEL_DECRYPTION_KEY:-}"
+          export INTERNAL_KEY="${ENCRYPTION_SECRET_KEY:-}"
+          bash ios/scripts/prepare.sh
+      - name: Build Mac Catalyst app
+        script: |
+          set -euo pipefail
+          APP_PATH="$(find ios/build-mac/Build/Products/Release-maccatalyst -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then echo "Mac Catalyst .app output was not found." >&2; exit 1; fi
+          codesign --force --deep --sign - "$APP_PATH"
+          mkdir -p ý¥½Ì½ÉÑ¥ÑÌ(¥ÑÑ¼µµ¬´µ­ÁAÉ¹ÐAA}AQ ¥½Ì½ÉÑ¥ÑÌ½A¥aQXµµ=L¹é¥À(ÉÑ¥ÑÌè(´¥½Ì½ÉÑ¥ÑÌ½A¥aQXµµ=L¹é¥Àÿÿÿ
