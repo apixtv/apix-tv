@@ -9,6 +9,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -91,6 +93,7 @@ fun DashboardScreen(
                 showArrows = showSliderArrows,
                 onPlay = onPlay,
                 onFavorite = onFavorite,
+                onOpen = { onOpen(ApixRoute.Detail(it.id)) },
             )
         }
         Spacer(Modifier.height(18.dp))
@@ -182,18 +185,24 @@ private fun FeaturedSlider(
     showArrows: Boolean,
     onPlay: (ApixItem) -> Unit,
     onFavorite: (String) -> Unit,
+    onOpen: (ApixItem) -> Unit,
 ) {
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { featured.size })
     val scope = rememberCoroutineScope()
     val dragged by pagerState.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(pagerState.currentPage, featured.size, dragged) {
+    // Keyed on settledPage, NOT currentPage: currentPage flips half-way through the slide
+    // animation, which restarted this effect and cancelled the running animation, so the
+    // slider bounced between two works instead of moving on to the next one.
+    LaunchedEffect(pagerState.settledPage, featured.size, dragged) {
         if (featured.size <= 1 || dragged) return@LaunchedEffect
         delay(5000)
-        if (!pagerState.isScrollInProgress) pagerState.animateScrollToPage((pagerState.currentPage + 1) % featured.size)
+        if (!pagerState.isScrollInProgress) {
+            pagerState.animateScrollToPage((pagerState.settledPage + 1) % featured.size)
+        }
     }
     fun go(delta: Int) {
         if (featured.isEmpty()) return
-        val target = (pagerState.currentPage + delta + featured.size) % featured.size
+        val target = (pagerState.settledPage + delta + featured.size) % featured.size
         scope.launch { pagerState.animateScrollToPage(target) }
     }
     Column {
@@ -204,7 +213,15 @@ private fun FeaturedSlider(
             key = { featured[it].id },
         ) { page ->
             val item = featured[page]
-            HeroCard(item = item, favorite = favorites.contains(item.id), onPlay = { onPlay(item) }, onFav = { onFavorite(item.id) })
+            // Tapping anywhere on the card (artwork, poster, title) opens its detail page;
+            // the watch / favourite buttons keep their own actions.
+            HeroCard(
+                item = item,
+                favorite = favorites.contains(item.id),
+                onPlay = { onPlay(item) },
+                onFav = { onFavorite(item.id) },
+                modifier = Modifier.pointerInput(item.id) { detectTapGestures { onOpen(item) } },
+            )
         }
         Spacer(Modifier.height(10.dp))
         // Physical left/right regardless of RTL: arrows bottom-left, dots on the right.

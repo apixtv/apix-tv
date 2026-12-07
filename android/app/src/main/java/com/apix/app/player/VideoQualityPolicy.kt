@@ -107,10 +107,12 @@ object VideoQualityPolicy {
     fun is4K(height: Int, label: String = ""): Boolean =
         height >= 2000 || label.contains("4K", ignoreCase = true) || label.contains("2160")
 
-    fun autoLabel(context: Context): String =
-        if (supports4K(context)) "تلقائي (حتى 4K حسب سرعة الإنترنت)" else "تلقائي (حتى 1080p حسب سرعة الإنترنت)"
+    /** Just "تلقائي": the cap (1080p / 4K) still applies, it is simply not spelled out. */
+    @Suppress("UNUSED_PARAMETER")
+    fun autoLabel(context: Context): String = "تلقائي"
 
-    const val WARNING_4K = "جهازك لا يدعم دقة 4K، ستواجه تقطعات بها"
+    /** Arabic only: a Latin "4K" inside RTL text was reordered and came out scrambled. */
+    const val WARNING_4K = "جهازك لا يدعم فور كي ستواجه تقطعات في المشاهدة"
 
     // ------------------------------------------------------------------ FPS probe
 

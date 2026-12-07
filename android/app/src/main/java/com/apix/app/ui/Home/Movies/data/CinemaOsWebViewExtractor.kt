@@ -338,14 +338,26 @@ object CinemaOsWebViewExtractor {
 
                 // A full-size, almost transparent attached WebView keeps Chromium's real
                 // viewport and media pipeline active without replacing the APiX screen.
-                val holder = FrameLayout(activity).apply {
+                // Touches and remote focus pass straight through to the APiX screen below:
+                // without this the invisible page swallowed every tap (download screen,
+                // player controls) until the CinemaOS scan finished.
+                val holder = object : FrameLayout(activity) {
+                    override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean = false
+                    override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = false
+                    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent?): Boolean = false
+                }.apply {
                     setBackgroundColor(Color.BLACK)
-                    alpha = 0.015f
+                    alpha = 0.004f
                     isClickable = false
                     isFocusable = false
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    isFocusableInTouchMode = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 }
-                val webView = WebView(activity)
+                val webView = WebView(activity).apply {
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                }
                 webView.addJavascriptInterface(ScrapeResponseBridge(state), "APiXCinemaCapture")
                 holder.addView(
                     webView,

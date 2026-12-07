@@ -5,39 +5,29 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
-import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.annotation.OptIn
+import androidx.activity.compose.setContent
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.TrackSelectionParameters
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
-import androidx.media3.exoplayer.hls.HlsMediaSource
-import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.exoplayer.source.SingleSampleMediaSource
-import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-import androidx.media3.ui.PlayerView
+import com.apix.app.PlaybackProgressStore
+import com.apix.app.data.PlayerConfig
+import com.apix.app.data.SubtitleTrack
+import com.apix.app.ui.screens.PlayerScreen
+import com.apix.app.ui.theme.APiXTheme
 import java.io.File
 
 /**
- * Plays a downloaded movie/episode straight from private storage with no network.
- * The saved Arabic/English subtitles are merged in, Arabic selected first; resume position is kept.
+ * Plays a downloaded movie/episode from private storage with the app's own APiX player
+ * (same controls, quality/audio/subtitle dialogs, subtitle delay and styling as online
+ * playback) instead of the stock ExoPlayer controller. Works with no network: the video is
+ * a local file/HLS playlist and the saved Arabic/English subtitles are local files.
  */
-@OptIn(UnstableApi::class)
 class OfflinePlayerActivity : ComponentActivity() {
-    private var player: ExoPlayer? = null
-    private lateinit var playerView: PlayerView
     private var entryId: String = ""
+    private val progressKey get() = "offline:$entryId"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,81 +45,50 @@ class OfflinePlayerActivity : ComponentActivity() {
             Toast.makeText(this, "الملف غير موجود، أعد تحميله", Toast.LENGTH_LONG).show()
             finish(); return
         }
-        playerView = PlayerView(this).apply {
-            setBackgroundColor(android.graphics.Color.BLACK)
-            setShowSubtitleButton(true)
-            setShowNextButton(false); setShowPreviousButton(false)
-            keepScreenOn = true
-            isFocusable = true
-            isFocusableInTouchMode = true
-        }
-        setContentView(playerView)
 
-        val dataSource = DefaultDataSource.Factory(this)
-        val videoUri = Uri.fromFile(File(path))
-        val main: MediaSource = if (path.endsWith(".m3u8")) {
-            HlsMediaSource.Factory(dataSource)
-                .setExtractorFactory(DefaultHlsExtractorFactory(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES, true))
-                .setAllowChunklessPreparation(true)
-                .createMediaSource(MediaItem.fromUri(videoUri))
-        } else {
-            ProgressiveMediaSource.Factory(dataSource).createMediaSource(MediaItem.fromUri(videoUri))
-        }
+        // Arabic first, exactly like online playback picks Arabic by default.
         val subs = entry.subtitles.filter { File(it.path).exists() }
             .sortedByDescending { it.language.startsWith("ar", true) }
-        val subSources = subs.mapIndexed { i, s ->
-            val cfg = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(File(s.path)))
-                .setMimeType(s.mimeType)
-                .setLanguage(s.language.ifBlank { null })
-                .setLabel(s.label.ifBlank { "ترجمة ${i + 1}" })
-                .setSelectionFlags(if (i == 0) C.SELECTION_FLAG_DEFAULT else 0)
-                .build()
-            SingleSampleMediaSource.Factory(dataSource).createMediaSource(cfg, C.TIME_UNSET)
-        }
-        val source = if (subSources.isEmpty()) main else MergingMediaSource(main, *subSources.toTypedArray())
-
-        val exo = ExoPlayer.Builder(this).build()
-        exo.trackSelectionParameters = TrackSelectionParameters.Builder(this)
-            .setPreferredTextLanguage("ar")
-            .setPreferredAudioLanguage("ar")
-            .build()
-        exo.setMediaSource(source)
-        OfflineDownloadStore.position(this, entryId)?.let { (pos, _) -> if (pos > 5_000) exo.seekTo(pos - 2_000) }
-        exo.prepare()
-        exo.playWhenReady = true
-        playerView.player = exo
-        player = exo
-        playerView.requestFocus()
-    }
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (::playerView.isInitialized && event.keyCode != KeyEvent.KEYCODE_BACK) {
-            if (!playerView.isControllerFullyVisible && event.action == KeyEvent.ACTION_DOWN) {
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        playerView.showController(); return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> { player?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) }; return true }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> { player?.let { it.seekTo(it.currentPosition + 10_000) }; return true }
-                }
+            .mapIndexed { i, s ->
+                SubtitleTrack(
+                    url = Uri.fromFile(File(s.path)).toString(),
+                    language = s.language.ifBlank { "ar" },
+                    label = s.label.ifBlank { "ترجمة ${i + 1}" },
+                    mimeType = s.mimeType,
+                    source = "offline",
+                )
             }
-            if (playerView.dispatchKeyEvent(event)) return true
-        }
-        return super.dispatchKeyEvent(event)
+        val resumeMs = (OfflineDownloadStore.position(this, entryId)?.first ?: 0L)
+            .let { if (it > 5_000) it - 2_000 else 0L }
+        val title = if (entry.isSeriesEpisode) "${entry.title} • الموسم ${entry.season ?: 1} • الحلقة ${entry.episode}" else entry.title
+
+        val config = PlayerConfig(
+            url = Uri.fromFile(File(path)).toString(),
+            title = title,
+            actionType = "native",
+            subtitles = subs.takeIf { it.isNotEmpty() },
+            subtitleUrl = subs.firstOrNull()?.url,
+            startPositionMs = resumeMs,
+            progressKey = progressKey,
+            isMovie = entry.isMovie,
+            isLive = false,
+        )
+        // No online "next episode" bar inside an offline file.
+        com.apix.app.ui.screens.EpisodeNavigator.clear()
+        setContent { APiXTheme { PlayerScreen(config = config, onBack = { finish() }) } }
     }
 
+    /** Mirror the player's saved position into the downloads list (progress bar on the card). */
     private fun savePosition() {
-        val p = player ?: return
-        if (p.duration > 0) OfflineDownloadStore.savePosition(this, entryId, p.currentPosition, p.duration)
+        if (entryId.isBlank()) return
+        val rec = PlaybackProgressStore.record(this, progressKey) ?: return
+        if (rec.durationMs > 0) OfflineDownloadStore.savePosition(this, entryId, rec.positionMs, rec.durationMs)
+        // Keep offline files out of the online "continue watching" history.
+        PlaybackProgressStore.clear(this, progressKey)
     }
 
-    override fun onPause() { savePosition(); player?.pause(); super.onPause() }
-    override fun onDestroy() {
-        savePosition()
-        player?.release(); player = null
-        super.onDestroy()
-    }
-
+    override fun onPause() { savePosition(); super.onPause() }
+    override fun onDestroy() { super.onDestroy(); savePosition() }
 
     companion object {
         const val EXTRA_ID = "offline_download_id"

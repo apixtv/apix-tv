@@ -106,7 +106,7 @@ fun DownloadEpisodePicker(
         containerColor = ApixSurface2,
         title = {
             Text(
-                if (seasonObj == null) "اختر الموسم للتحميل" else "اختر الحلقة • ${seasonObj.title.ifBlank { "الموسم ${seasonObj.number}" }}",
+                if (seasonObj == null) "اختر الموسم للتحميل" else "اختر الحلقة • الموسم ${seasonObj.number}",
                 color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp,
             )
         },
@@ -120,7 +120,7 @@ fun DownloadEpisodePicker(
             } else if (seasonObj == null) {
                 LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(item.seasons, key = { it.number }) { s ->
-                        HistoryDialogButton("${s.title.ifBlank { "الموسم ${s.number}" }}  •  ${s.episodes.size} حلقة") { season = s.number }
+                        HistoryDialogButton("الموسم ${s.number}") { season = s.number }
                     }
                 }
             } else {
@@ -128,8 +128,7 @@ fun DownloadEpisodePicker(
                 if (episodes.isEmpty()) Text("لا توجد حلقات متاحة في هذا الموسم بعد", color = ApixGray)
                 else LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(episodes, key = { it.id.ifBlank { "${it.season}_${it.number}" } }) { ep ->
-                        val title = ep.title.takeIf { it.isNotBlank() && !it.equals("Episode ${ep.number}", true) }
-                        HistoryDialogButton("الحلقة ${ep.number}${title?.let { " • $it" } ?: ""}") { onPick(seasonObj.number, ep.number) }
+                        HistoryDialogButton("الحلقة ${ep.number}") { onPick(seasonObj.number, ep.number) }
                     }
                 }
             }
@@ -229,9 +228,11 @@ fun DownloadSourceScreen(
             if (i >= 0 && o.fps != null) options[i] = options[i].copy(fps = o.fps)
             return
         }
-        options.add(o)
-        val sorted = options.sortedWith(compareByDescending<DownloadOption> { if (it.height <= 0) -1 else it.height })
-        options.clear(); options.addAll(sorted)
+        // Insert in place (highest first) instead of rebuilding the list, so rows already on
+        // screen stay put and can be tapped while the other servers are still being checked.
+        val rank = { d: DownloadOption -> if (d.height <= 0) -1 else d.height }
+        val at = options.indexOfFirst { rank(it) < rank(o) }.let { if (it < 0) options.size else it }
+        options.add(at, o)
     }
 
     LaunchedEffect(downloadId) {

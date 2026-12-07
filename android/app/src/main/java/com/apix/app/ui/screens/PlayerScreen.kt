@@ -1500,7 +1500,16 @@ fun PlayerScreen(
                             }
                         } else subScope.launch { selectExternalSubtitle(track) }
                     },
-                    onDismiss = { showSubtitleDialog = false }
+                    onDismiss = { showSubtitleDialog = false },
+                    onAddExternal = { track ->
+                        subtitleChosen = true
+                        showSubtitleDialog = false
+                        subScope.launch {
+                            if (selectExternalSubtitle(track)) {
+                                android.widget.Toast.makeText(context, "تمت إضافة الترجمة", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
                 )
             }
 
@@ -2339,7 +2348,9 @@ private fun buildMediaSourceWithDrm(
     forceHls: Boolean = false,
     subtitleDelayMs: Int = 0
 ): MediaSource {
-    val dataSourceFactory = buildDataSourceFactory(config)
+    // DefaultDataSource keeps HTTP(S) on OkHttp (headers unchanged) and adds file:// so
+    // downloaded movies/episodes play offline in this same player.
+    val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(context, buildDataSourceFactory(config))
     // Use Media3's default extractors. In particular, do not force TS access-unit
     // detection for every stream: it adds CPU-side parsing work and is unnecessary
     // for streams that already carry access-unit delimiters.
@@ -2445,6 +2456,11 @@ private fun isMajedCssHlsStream(url: String): Boolean {
 private fun detectStreamFormat(url: String): String {
     val lower = url.lowercase()
     val pathWithoutQuery = lower.substringBefore("?").substringBefore("#")
+    // Downloaded files: decide by extension only (a private path must never match the
+    // online provider heuristics below).
+    if (lower.startsWith("file://") || lower.startsWith("/")) {
+        return if (pathWithoutQuery.endsWith(".m3u8")) "hls" else "progressive"
+    }
 
     return when {
         lower.endsWith("#hls") || lower.contains(".png") ||
