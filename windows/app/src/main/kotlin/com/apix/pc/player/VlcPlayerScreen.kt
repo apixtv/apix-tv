@@ -230,8 +230,9 @@ fun VlcPlayerScreen(
     LaunchedEffect(anyDialog) { if (!anyDialog) runCatching { rootFocus.requestFocus() } }
 
     // Embedded (in-stream) subtitle tracks reported by VLC, offered next to external ones.
-    val allSubtitles = remember(resolvedConfig.subtitles, engine.spuTracks) {
-        resolvedConfig.subtitles + engine.spuTracks.map {
+    val addedSubtitles = remember { mutableStateListOf<SubtitleTrack>() }
+    val allSubtitles = remember(resolvedConfig.subtitles, engine.spuTracks, addedSubtitles.size) {
+        addedSubtitles.toList() + resolvedConfig.subtitles + engine.spuTracks.map {
             SubtitleTrack(url = "$EMBEDDED_PREFIX${it.id}", language = guessLang(it.label), label = it.label, source = "embedded")
         }
     }
@@ -508,7 +509,17 @@ fun VlcPlayerScreen(
                     subtitleDelayMs = ms
                     // Embedded tracks are timed by VLC itself (microseconds).
                     if (activeSubtitleUrl?.startsWith(EMBEDDED_PREFIX) == true) engine.setSpuDelayMs(ms)
-                }
+                },
+                onAddExternal = { track ->
+                    if (addedSubtitles.none { it.url == track.url }) addedSubtitles.add(0, track)
+                    showSubtitleDialog = false
+                    activeSubtitleUrl = track.url
+                    cues = emptyList()
+                    engine.selectSpu(-1)
+                    scope.launch {
+                        cues = withContext(Dispatchers.IO) { runCatching { SubtitleCues.load(track, resolvedConfig.allHeaders()) }.getOrDefault(emptyList()) }
+                    }
+                },
             )
         }
         if (showChannelsDrawer && config.packageChannels.isNotEmpty()) {

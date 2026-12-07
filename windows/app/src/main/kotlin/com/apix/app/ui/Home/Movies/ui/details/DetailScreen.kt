@@ -41,7 +41,9 @@ fun DetailScreen(
     onFavorite: (String) -> Unit,
     onLoadItem: (String) -> Unit = {},
     onNotifications: (ApixItem, Boolean) -> Unit = { _, _ -> },
+    onDownload: (ApixItem, Int?, Int?) -> Unit = { _, _, _ -> },
 ) {
+    var showDownloadPicker by remember(itemId) { mutableStateOf(false) }
     val item = state.catalog.itemById(itemId)
         ?: state.searchResults.firstOrNull { it.id == itemId }
         ?: state.favoriteItems.firstOrNull { it.id == itemId }
@@ -96,6 +98,25 @@ fun DetailScreen(
                             lockedUntil = if (item.isUnreleased())
                                 "${if (item.kind == ApixKind.MOVIE || item.isAnimeMovie()) "الفيلم" else "المسلسل"} سينزل بتاريخ ${ReleaseDates.display(item.releaseDate)}" else null,
                         )
+                        // «تحميل»: a movie opens the download screen directly; a series asks for the
+                        // season first, then the episode.
+                        if (!item.isUnreleased()) {
+                            val isFilm = item.kind == ApixKind.MOVIE || item.isAnimeMovie()
+                            Spacer(Modifier.height(12.dp))
+                            ApixActionButton(
+                                text = "تحميل",
+                                icon = com.apix.app.ui.Home.Movies.downloads.DownloadIcon,
+                                onClick = { if (isFilm) onDownload(item, null, null) else { onLoadEpisodes(item); showDownloadPicker = true } },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (showDownloadPicker && !isFilm) {
+                                com.apix.app.ui.Home.Movies.downloads.DownloadEpisodePicker(
+                                    item = item,
+                                    onPick = { s, e -> showDownloadPicker = false; onDownload(item, s, e) },
+                                    onDismiss = { showDownloadPicker = false },
+                                )
+                            }
+                        }
                         // Anime films never get notification buttons: notifications are for series only.
                         val animeFilm = item.isAnimeMovie() || (item.kind == ApixKind.MOVIE && (item.isTimdpAnime() || item.isAnime()))
                         if (animeFilm) {

@@ -154,7 +154,9 @@ fun MoviePlayerScreen(onClose: () -> Unit) {
     }
 
     // Arabic first, automatically, until the viewer picks a track themselves.
-    val subtitles = current?.subtitles.orEmpty()
+    // Subtitles the viewer added (link / file) stay listed for this title across servers.
+    val addedSubtitles = remember(key) { mutableStateListOf<SubtitleTrack>() }
+    val subtitles = (addedSubtitles + current?.subtitles.orEmpty()).distinctBy { it.url }
     LaunchedEffect(key, subtitles.size) {
         if (userPickedSubtitle || subtitles.isEmpty()) return@LaunchedEffect
         val pick = subtitles.firstOrNull { it.language.startsWith("ar") } ?: if (activeSubtitleUrl == null) subtitles.first() else null
@@ -396,6 +398,16 @@ fun MoviePlayerScreen(onClose: () -> Unit) {
                 onDismiss = { showSubtitleDialog = false },
                 subtitleDelayMs = subtitleDelayMs,
                 onSubtitleDelayChange = { subtitleDelayMs = it },
+                onAddExternal = { track ->
+                    if (addedSubtitles.none { it.url == track.url }) addedSubtitles.add(0, track)
+                    userPickedSubtitle = true
+                    showSubtitleDialog = false
+                    activeSubtitleUrl = track.url
+                    cues = emptyList()
+                    scope.launch {
+                        cues = withContext(Dispatchers.IO) { runCatching { SubtitleCues.load(track, currentServer?.headers.orEmpty()) }.getOrDefault(emptyList()) }
+                    }
+                },
             )
         }
         val nav = episodeNav

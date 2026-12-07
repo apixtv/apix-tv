@@ -1,6 +1,7 @@
 import SwiftUI
 import AVKit
 import UIKit
+import UniformTypeIdentifiers
 
 // SwiftUI ports of the widgets and dialogs in android/.../ui/screens/PlayerScreen.kt
 // and android/.../player/subtitles/SubtitleDialog.kt. Sizes and colours follow Android.
@@ -390,9 +391,17 @@ struct PlayerSubtitleDialog: View {
     let onEmbedded: (Int) -> Void
     let onAppearance: (SubtitleAppearanceIOS) -> Void
     let onDelay: (Double) -> Void
+    /// "إضافة ترجمة خارجية +": a direct link or an imported file, selected right away.
+    var onAddExternal: ((PlayerSubtitleTrack) -> Void)? = nil
 
     @State private var tab = 0
     @State private var language: String?
+    @State private var addOpen = false
+    @State private var linkMode = false
+    @State private var link = ""
+    @State private var adding = false
+    @State private var addError: String?
+    @State private var importing = false
 
     private struct Entry { let key: String; let lang: String; let source: String; let select: () -> Void }
 
@@ -477,6 +486,7 @@ struct PlayerSubtitleDialog: View {
                         }
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                     } else {
+                        if onAddExternal != nil { addExternalSection }
                         APiXDialogRow(title: "إيقاف الترجمة", isSelected: activeKey == nil, icon: "xmark") { onOff() }
                         ForEach(groups) { group in
                             Button { withAnimation(.easeInOut(duration: 0.22)) { language = group.id } } label: {
@@ -501,6 +511,89 @@ struct PlayerSubtitleDialog: View {
                 .padding(8)
             }
             DialogCloseButton { isPresented = false }
+        }
+        #if os(iOS)
+        // Files app picker: the system grants access to the chosen file only (iOS has no
+        // general storage permission to ask for).
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+            guard case .success(let urls) = result, let url = urls.first else { return }
+            adding = true; addError = nil
+            Task {
+                let track = await ExternalSubtitleImportIOS.fromFile(url)
+                await MainActor.run { finishAdd(track) }
+            }
+        }
+        #endif
+    }
+
+    private func finishAdd(_ track: PlayerSubtitleTrack?) {
+        adding = false
+        guard let track else { addError = "تعذر قراءة ملف الترجمة، تأكد أنه SRT أو VTT أو ASS"; return }
+        addOpen = false; linkMode = false; link = ""; addError = nil
+        onAddExternal?(track)
+    }
+
+    private func submitLink() {
+        let value = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !adding else { return }
+        adding = true; addError = nil
+        Task {
+            let track = await ExternalSubtitleImportIOS.fromLink(value)
+            await MainActor.run { finishAdd(track) }
+        }
+    }
+
+    @ViewBuilder private var addExternalSection: some View {
+        Button { withAnimation(.easeInOut(duration: 0.2)) { addOpen.toggle(); linkMode = false } } label: {
+            HStack {
+                Text("إضافة ترجمة خارجية +").font(.system(size: 15, weight: .bold)).foregroundColor(PlayerPalette.gold)
+                Spacer()
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }.apixPlainButton()
+        if addOpen {
+            VStack(spacing: 2) {
+                APiXDialogRow(title: "إضافة رابط مباشر", isSelected: false, icon: "link") { linkMode.toggle() }
+                if linkMode {
+                    HStack(spacing: 8) {
+                        TextField("https://…/subtitle.srt", text: $link)
+                            .textFieldStyle(.plain)
+                            .foregroundColor(.white)
+                            .autocorrectionDisabled(true)
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            .keyboardType(.URL)
+                            #endif
+                            .onSubmit { submitLink() }
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .background(Color.white.opacity(0.06))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        Button(action: submitLink) {
+                            Text("تشغيل").font(.system(size: 13, weight: .bold)).foregroundColor(.black)
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .background(PlayerPalette.gold)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }.apixPlainButton()
+                    }
+                    .padding(.horizontal, 6).padding(.vertical, 4)
+                }
+                #if os(iOS)
+                APiXDialogRow(title: "استيراد ملف ترجمة", isSelected: false, icon: "doc.badge.plus") { if !adding { importing = true } }
+                #endif
+                if adding {
+                    HStack(spacing: 8) {
+                        ProgressView().tint(PlayerPalette.gold)
+                        Text("جاري إضافة الترجمة…").font(.system(size: 12)).foregroundColor(.white.opacity(0.7))
+                        Spacer()
+                    }.padding(10)
+                }
+                if let addError {
+                    Text(addError).font(.system(size: 12)).foregroundColor(PlayerPalette.mediumRed)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                }
+            }
+            .padding(.leading, 14)
         }
     }
 
@@ -670,5 +763,68 @@ struct PlayerIconPath: Shape {
             path.closeSubpath()
         }
         return path
+    }
+}
+
+
+// MARK: - External subtitles (link / file), same flow as Android ExternalSubtitleImport.kt
+
+enum ExternalSubtitleImportIOS {
+    private static func decode(_ data: Data) -> String? {
+        if let t = String(data: data, encoding: .utf8) { return t }
+        let cp1256 = CFStringConvertEncodingToNSStringEncoding(CFStringConvertIANACharSetNameToEncoding("windows-1256" as CFString))
+        if let t = String(data: data, encoding: String.Encoding(rawValue: cp1256)) { return t }
+        return String(data: data, encoding: .isoLatin1)
+    }
+
+    private static func looksLikeSubtitle(_ text: String) -> Bool {
+        let head = String(text.prefix(4000))
+        if head.uppercased().contains("WEBVTT") || head.contains("[Script Info]") { return true }
+        return head.range(of: #"\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->"#, options: .regularExpression) != nil
+    }
+
+    private static func language(_ text: String) -> String {
+        let sample = text.prefix(6000)
+        var arabic = 0, latin = 0
+        for u in sample.unicodeScalars {
+            if (0x0600...0x06FF).contains(u.value) { arabic += 1 }
+            else if (0x41...0x5A).contains(u.value) || (0x61...0x7A).contains(u.value) { latin += 1 }
+        }
+        // Only Arabic / English groups are shown, so anything else is listed with English.
+        return arabic > 20 && arabic * 3 > latin ? "ar" : "en"
+    }
+
+    /// Saves a UTF-8 copy in the app's temporary folder; the player reads file:// tracks.
+    private static func save(_ data: Data, name: String) -> PlayerSubtitleTrack? {
+        guard let text = decode(data), looksLikeSubtitle(text) else { return nil }
+        let lower = name.lowercased()
+        let ext = text.uppercased().hasPrefix("WEBVTT") || lower.hasSuffix(".vtt") ? "vtt" : (lower.hasSuffix(".ass") || lower.hasSuffix(".ssa") ? "ass" : "srt")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("external_subtitles", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("sub_\(Int(Date().timeIntervalSince1970 * 1000)).\(ext)")
+        guard (try? text.data(using: .utf8)?.write(to: file)) != nil else { return nil }
+        let display = String((name.components(separatedBy: "/").last ?? name).components(separatedBy: "?").first?.prefix(40) ?? "ملف ترجمة")
+        return PlayerSubtitleTrack(name: "ترجمة مضافة • \(display)", url: file.absoluteString, languageCode: language(text),
+                                   mimeType: ext == "vtt" ? "text/vtt" : "application/x-subrip")
+    }
+
+    static func fromFile(_ url: URL) async -> PlayerSubtitleTrack? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), !data.isEmpty, data.count < 15_000_000 else { return nil }
+        return save(data, name: url.lastPathComponent)
+    }
+
+    static func fromLink(_ link: String) async -> PlayerSubtitleTrack? {
+        guard let url = URL(string: link), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        if let result = try? await URLSession.shared.data(for: request),
+           let http = result.1 as? HTTPURLResponse, 200..<300 ~= http.statusCode,
+           let track = save(result.0, name: url.lastPathComponent) {
+            return track
+        }
+        // Could not pre-read it (compressed / unusual server): stream the link directly.
+        return PlayerSubtitleTrack(name: "ترجمة مضافة • رابط مباشر", url: link, languageCode: "ar")
     }
 }

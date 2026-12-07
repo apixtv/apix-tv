@@ -62,12 +62,16 @@ sealed class ApixRoute {
     data class Browse(val sectionId: String) : ApixRoute()
     data class Detail(val id: String) : ApixRoute()
     data object History : ApixRoute()
+    data object Downloads : ApixRoute()
+    data class Download(val id: String, val season: Int?, val episode: Int?) : ApixRoute()
 }
 
 @Composable
 fun ApixShell(vm: ApixViewModel, initialRoute: String, onExit: () -> Unit, openItemId: String? = null) {
     val state = vm.state.value
     val context = LocalContext.current
+    val offlineDownloads by com.apix.app.ui.Home.Movies.downloads.OfflineDownloadStore.downloads.collectAsState()
+    LaunchedEffect(Unit) { com.apix.app.ui.Home.Movies.downloads.OfflineDownloadService.resumePending(context) }
     // Windows always runs in the Android landscape layout: right-hand side navigation.
     val useSideNav = true
     val isTv = false
@@ -362,7 +366,20 @@ fun ApixShell(vm: ApixViewModel, initialRoute: String, onExit: () -> Unit, openI
                     ApixRoute.Movies -> SectionScreen("الأفلام", ApixKind.MOVIE, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
                     ApixRoute.Series -> SectionScreen("المسلسلات", ApixKind.SERIES, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
                     ApixRoute.Anime -> SectionScreen("الأنمي", ApixKind.ANIME, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
-                    ApixRoute.Settings -> SettingsScreen(state, onBack = { popOne() }, onToggleLanguage = vm::setLanguage, onToggleDownloads = vm::setDownloadsEnabled, onToggleBypass = vm::setBypassIsp, onReload = { vm.reload(true) }, onFavorites = { push(ApixRoute.Favorites) }, onNotifications = { push(ApixRoute.Notifications) }, onAccount = { push(ApixRoute.Account) })
+                    ApixRoute.Settings -> SettingsScreen(state, onBack = { popOne() }, onToggleLanguage = vm::setLanguage, onToggleDownloads = vm::setDownloadsEnabled, onToggleBypass = vm::setBypassIsp, onReload = { vm.reload(true) }, onFavorites = { push(ApixRoute.Favorites) }, onNotifications = { push(ApixRoute.Notifications) }, onAccount = { push(ApixRoute.Account) }, onDownloads = { push(ApixRoute.Downloads) }, downloadsCount = offlineDownloads.count { it.status == com.apix.app.ui.Home.Movies.downloads.DownloadStatus.COMPLETED })
+                    ApixRoute.Downloads -> com.apix.app.ui.Home.Movies.downloads.DownloadsScreen(isTv = isTv, onBack = { popOne() })
+                    is ApixRoute.Download -> {
+                        val dlItem = state.catalog.itemById(current.id)
+                        if (dlItem == null) {
+                            LaunchedEffect(current.id) { popOne() }
+                        } else {
+                            com.apix.app.ui.Home.Movies.downloads.DownloadSourceScreen(
+                                item = dlItem, season = current.season, episode = current.episode, vm = vm,
+                                isTv = isTv, onBack = { popOne() },
+                                onOpenDownloads = { popOne(); push(ApixRoute.Downloads) },
+                            )
+                        }
+                    }
                     ApixRoute.Notifications -> com.apix.app.ui.Home.Movies.ui.settings.NotificationsScreen(state, onBack = { popOne() }, onOpen = { push(ApixRoute.Detail(it)) }, onUnfollow = vm::unfollowNotification)
                     ApixRoute.Account -> com.apix.app.ui.Home.Movies.ui.settings.AccountScreen(onBack = { popOne() })
                     ApixRoute.Favorites -> FavoritesScreen(state, onBack = { popOne() }, onOpen = { push(ApixRoute.Detail(it)) }, onCollection = { push(ApixRoute.Browse(it)) }, onFavorite = vm::toggleFavorite)
@@ -371,7 +388,7 @@ fun ApixShell(vm: ApixViewModel, initialRoute: String, onExit: () -> Unit, openI
                         val section = state.catalog.sectionById(current.sectionId)
                         SectionScreen(section?.title ?: "القائمة", section?.kind ?: ApixKind.MOVIE, state, sectionId = current.sectionId, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
                     }
-                    is ApixRoute.Detail -> DetailScreen(state, current.id, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onPlayEpisode = ::openPlayEpisode, onLoadEpisodes = vm::ensureEpisodes, onFavorite = vm::toggleFavorite, onLoadItem = vm::loadItemById, onNotifications = ::toggleNotifications)
+                    is ApixRoute.Detail -> DetailScreen(state, current.id, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onPlayEpisode = ::openPlayEpisode, onLoadEpisodes = vm::ensureEpisodes, onFavorite = vm::toggleFavorite, onLoadItem = vm::loadItemById, onNotifications = ::toggleNotifications, onDownload = { it, se, ep -> push(ApixRoute.Download(it.id, se, ep)) })
                 }
             }
         }
@@ -389,6 +406,7 @@ fun ApixShell(vm: ApixViewModel, initialRoute: String, onExit: () -> Unit, openI
         }
         val activeRoute = route
         val isDedicatedScreen = activeRoute is ApixRoute.Detail || activeRoute is ApixRoute.Search ||
+            activeRoute is ApixRoute.Download || activeRoute is ApixRoute.Downloads ||
             (activeRoute is ApixRoute.Browse && (activeRoute.sectionId.startsWith("collection:") || activeRoute.sectionId.startsWith("studio:") || activeRoute.sectionId.startsWith("genre:"))) ||
             (activeRoute is ApixRoute.Browse && activeRoute.sectionId == com.apix.app.ui.Home.Movies.data.ApixSectionCategory.MOVIE_COLLECTIONS.key)
         if (isDedicatedScreen) {
@@ -412,8 +430,17 @@ fun ApixShell(vm: ApixViewModel, initialRoute: String, onExit: () -> Unit, openI
             }
         }
     }
+    // Downloads: a saved movie / episode opens in this same player (no internet needed).
+    val offlineRequest by com.apix.app.ui.Home.Movies.downloads.OfflinePlayerActivity.request.collectAsState()
+    LaunchedEffect(offlineRequest) {
+        val json = offlineRequest ?: return@LaunchedEffect
+        resolveJob?.cancel(); resolving = false
+        ApixUnifiedPlayback.publishOffline(json)
+        playerOpen = true
+    }
     if (playerOpen) {
         com.apix.pc.player.MoviePlayerScreen(onClose = {
+            com.apix.app.ui.Home.Movies.downloads.OfflinePlayerActivity.onClosed(context)
             playerOpen = false
             requestGeneration++
             resolveJob?.cancel()
@@ -439,6 +466,8 @@ private fun routeKey(route: ApixRoute): String = when (route) {
     ApixRoute.Notifications -> "notifications"
     ApixRoute.Account -> "account"
     ApixRoute.History -> "history"
+    ApixRoute.Downloads -> "downloads"
+    is ApixRoute.Download -> "detail:${route.id}"
     is ApixRoute.Browse -> "browse:${route.sectionId}"
     is ApixRoute.Detail -> "detail:${route.id}"
 }
@@ -453,6 +482,7 @@ private fun parseRoute(key: String?): ApixRoute = when {
     key == "notifications" -> ApixRoute.Notifications
     key == "account" -> ApixRoute.Account
     key == "history" -> ApixRoute.History
+    key == "downloads" -> ApixRoute.Downloads
     key?.startsWith("browse:") == true -> ApixRoute.Browse(key.removePrefix("browse:"))
     key?.startsWith("detail:") == true -> ApixRoute.Detail(key.removePrefix("detail:"))
     else -> ApixRoute.Home

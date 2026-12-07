@@ -403,6 +403,13 @@ object ApixUnifiedPlayback {
     @Volatile var onCancel: (() -> Unit)? = null
     fun cancel() { onCancel?.invoke(); onCancel = null; activeKey = null; updates.value = null }
 
+    /** Opens a downloaded file (already-built player JSON) without any source resolving. */
+    fun publishOffline(json: String) {
+        onCancel?.invoke(); onCancel = null
+        activeKey = runCatching { JSONObject(json).optString("progressKey") }.getOrNull()
+        updates.value = json
+    }
+
     fun launchWaiting(context: Context, title: String, progressKey: String?, isMovie: Boolean = false): Boolean {
         activeKey = progressKey
         val json = JSONObject().put("title", title).put("actionType", "native")

@@ -690,6 +690,15 @@ final class NativePlayerCoordinator: NSObject, ObservableObject, AVPictureInPict
         activeSubtitleKey = "emb:\(index)"
     }
 
+    /// A subtitle the user added (direct link or imported file): listed and shown at once.
+    func addExternalSubtitle(_ track: PlayerSubtitleTrack) {
+        if let existing = subtitleTracks.firstIndex(where: { $0.url == track.url }) {
+            setExternalSubtitle(index: existing); return
+        }
+        subtitleTracks.append(track)
+        setExternalSubtitle(index: subtitleTracks.count - 1)
+    }
+
     func setExternalSubtitle(index: Int, automatic: Bool = false) {
         resetExternalSubtitle()
         guard subtitleTracks.indices.contains(index) else { activeSubtitleKey = nil; return }
@@ -1375,7 +1384,8 @@ struct NativePlayerView: View {
                     onExternal: { viewModel.setExternalSubtitle(index: $0) },
                     onEmbedded: { viewModel.setEmbeddedSubtitle(index: $0) },
                     onAppearance: { viewModel.setAppearance($0) },
-                    onDelay: { viewModel.setSubtitleDelay($0) }
+                    onDelay: { viewModel.setSubtitleDelay($0) },
+                    onAddExternal: { viewModel.addExternalSubtitle($0) }
                 )
             }
             if showChannelsDrawer {

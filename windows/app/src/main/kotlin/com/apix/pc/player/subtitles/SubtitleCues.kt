@@ -20,6 +20,12 @@ object SubtitleCues {
 
     fun load(track: SubtitleTrack, streamHeaders: Map<String, String>): List<Cue> {
         cache[track.url]?.let { return it }
+        if (track.url.startsWith("file:", true)) {
+            // Subtitles the user added (imported file / saved link copy) or downloaded offline.
+            val cues = parse(decode(java.io.File(java.net.URI(track.url)).readBytes()))
+            if (cues.isNotEmpty()) cache[track.url] = cues
+            return cues
+        }
         val req = Request.Builder().url(track.url).apply {
             (streamHeaders + track.headers).forEach { (k, v) -> header(k, v) }
         }.build()

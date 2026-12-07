@@ -69,7 +69,9 @@ fun SubtitleDialog(
     onSelect: (SubtitleTrack?) -> Unit,
     onDismiss: () -> Unit,
     subtitleDelayMs: Int,
-    onSubtitleDelayChange: (Int) -> Unit
+    onSubtitleDelayChange: (Int) -> Unit,
+    /** "إضافة ترجمة خارجية +": a direct link or an imported file, selected right away. */
+    onAddExternal: ((SubtitleTrack) -> Unit)? = null
 ) {
     var tab by remember { mutableStateOf(0) }
     var selectedLanguage by remember { mutableStateOf<String?>(null) }
@@ -289,6 +291,10 @@ fun SubtitleDialog(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(8.dp)
                             ) {
+                                // 0. Add an external subtitle (link / file), above the languages.
+                                if (onAddExternal != null) {
+                                    item(key = "add_external") { AddExternalSubtitleSection(onAdded = onAddExternal) }
+                                }
                                 // 1. Option to turn off subtitles at the top
                                 item {
                                     TurnOffSubtitleRow(
@@ -567,6 +573,7 @@ private fun formatTrackCount(count: Int): String {
 private fun subtitleSourceSubtitle(track: SubtitleTrack): String {
     val src = track.source.trim().lowercase(java.util.Locale.ROOT)
     val base = when {
+        src == "user" -> return track.label.ifBlank { "ترجمة مضافة" }
         src == "embedded" || track.url.startsWith("embedded:") -> "مصدر رئيسي"
         src == "external" || track.url.contains("workers.dev") || track.url.contains("stremio") -> "مصدر خارجي"
         src == "internal" || track.url.contains("subtitles.vidy") || track.url.contains("vixsrc") -> "مصدر داخلي"

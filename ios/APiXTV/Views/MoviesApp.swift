@@ -587,12 +587,90 @@ private func openItem(_ item: MediaItem, _ actions: MoviesActions) {
 
 // MARK: - Dashboard (DashboardScreen.kt)
 
+/// Android FeaturedSlider: swipeable pages, auto-advance every 5 s that restarts after each
+/// settled move (so it never bounces between two works), tap anywhere on the card to open its
+/// details, arrows (landscape / wide) bottom-left and dots on the right.
+struct ApixFeaturedSlider: View {
+    let items: [MediaItem]
+    @Binding var index: Int
+    let showArrows: Bool
+    let height: CGFloat
+    let onOpen: (MediaItem) -> Void
+
+    private func go(_ delta: Int) {
+        guard !items.isEmpty else { return }
+        withAnimation(.easeInOut(duration: 0.45)) {
+            index = (index + delta + items.count) % items.count
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            TabView(selection: $index) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                    ApixHeroCard(item: item, height: height) { onOpen(item) }
+                        .padding(.horizontal, 18)
+                        .tag(i)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .frame(height: height)
+            // Restarted on every settled page change (auto or manual): one clean step forward.
+            .task(id: index) {
+                guard items.count > 1 else { return }
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if Task.isCancelled { return }
+                go(+1)
+            }
+            .onChange(of: items.count) { count in
+                if count > 0 && index >= count { index = 0 }
+            }
+            // Physical left/right regardless of RTL: arrows bottom-left, dots on the right.
+            HStack(spacing: 10) {
+                if showArrows {
+                    // RTL pager: the next work sits to the LEFT, so the left arrow moves forward.
+                    ApixSliderArrow(left: true) { go(+1) }
+                    ApixSliderArrow(left: false) { go(-1) }
+                }
+                Spacer()
+                HStack(spacing: 5) {
+                    ForEach((0..<items.count).reversed(), id: \.self) { i in
+                        Capsule()
+                            .fill(i == index ? ApixColors.gold : Color.white.opacity(0.25))
+                            .frame(width: i == index ? 18 : 6, height: 6)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.25), value: index)
+            }
+            .padding(.horizontal, 18)
+            .environment(\.layoutDirection, .leftToRight)
+        }
+    }
+}
+
+struct ApixSliderArrow: View {
+    let left: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: left ? "chevron.left" : "chevron.right")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 42, height: 42)
+                .background(Color.white.opacity(0.10))
+                .clipShape(Circle())
+                .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
+        }
+        .apixPlainButton()
+        .accessibilityLabel(left ? "العمل التالي" : "العمل السابق")
+    }
+}
+
 struct MoviesDashboardScreen: View {
     let wide: Bool
     let actions: MoviesActions
     @EnvironmentObject private var store: MoviesStore
     @State private var heroIndex = 0
-    private let timer = Timer.publish(every: 6, on: .main, in: .common).autoconnect()
 
     var body: some View {
         ScrollView {
@@ -608,10 +686,8 @@ struct MoviesDashboardScreen: View {
                 } else {
                     let featured = store.featured
                     if !featured.isEmpty {
-                        let item = featured[heroIndex % featured.count]
-                        ApixHeroCard(item: item, height: wide ? 430 : 520) { actions.open(item) }
-                            .padding(.horizontal, 18)
-                            .animation(.easeInOut(duration: 0.4), value: heroIndex)
+                        ApixFeaturedSlider(items: featured, index: $heroIndex, showArrows: wide,
+                                           height: wide ? 430 : 520, onOpen: { actions.open($0) })
                     }
                     VStack(alignment: .leading, spacing: 14) {
                         ApixSectionHeader(title: "الشركات العالمية").padding(.horizontal, 18)
@@ -660,10 +736,6 @@ struct MoviesDashboardScreen: View {
             .padding(.bottom, 28)
         }
         .refreshable { await store.load(force: true) }
-        .onReceive(timer) { _ in
-            let count = store.featured.count
-            if count > 1 { heroIndex = (heroIndex + 1) % count }
-        }
     }
 
     private var topRow: some View {

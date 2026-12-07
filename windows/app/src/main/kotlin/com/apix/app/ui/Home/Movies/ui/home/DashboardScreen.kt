@@ -1,6 +1,17 @@
 package com.apix.app.ui.Home.Movies.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -15,7 +26,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import com.apix.desktop.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,16 +52,28 @@ fun DashboardScreen(
         item.kind == ApixKind.MOVIE && item.originalLanguage !in setOf("ar", "ko") &&
             item.tags.none { it.contains("عربي", ignoreCase = true) }
     }
-    val featured = state.catalog.featuredItems().filter(isForeignMovie)
-        .ifEmpty { state.catalog.itemsOf(ApixKind.MOVIE).filter(isForeignMovie).take(6) }
-    val recentForeignMovies = state.catalog.itemsOf(ApixKind.MOVIE).filter(isForeignMovie)
-    var index by remember(featured) { mutableIntStateOf(0) }
-    LaunchedEffect(featured) {
-        while (true) {
-            delay(4200)
-            if (featured.isNotEmpty()) index = (index + 1) % featured.size
+    // Slider: 15-20 of the newest + currently most popular works, movies and series mixed.
+    val featured = remember(state.catalog) {
+        val sliderOk: (ApixItem) -> Boolean = { item ->
+            (item.kind == ApixKind.MOVIE || item.kind == ApixKind.SERIES) &&
+                item.originalLanguage !in setOf("ar", "ko") &&
+                item.tags.none { it.contains("عربي", ignoreCase = true) } &&
+                !item.isUnreleased() && (item.backdropUrl.isNotBlank() || item.posterUrl.isNotBlank())
         }
+        val freshMovies = state.catalog.sectionById("new_movies")?.items.orEmpty().filter(sliderOk)
+        val freshSeries = state.catalog.sectionById("new_series")?.items.orEmpty().filter(sliderOk)
+        val mixed = buildList {
+            val a = freshMovies.iterator(); val b = freshSeries.iterator()
+            while (a.hasNext() || b.hasNext()) { if (a.hasNext()) add(a.next()); if (b.hasNext()) add(b.next()) }
+        }
+        (state.catalog.featuredItems().filter(sliderOk) + mixed +
+            state.catalog.itemsOf(ApixKind.MOVIE).filter(sliderOk) + state.catalog.itemsOf(ApixKind.SERIES).filter(sliderOk))
+            .distinctBy { it.id }
+            .take(20)
     }
+    val recentForeignMovies = state.catalog.itemsOf(ApixKind.MOVIE).filter(isForeignMovie)
+    // Windows is always landscape (Android landscape layout): the arrows are always shown.
+    val showSliderArrows = true
     val now = remember { Date() }
     val dateText = remember(now) { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(now) }
 
@@ -64,8 +86,14 @@ fun DashboardScreen(
             TextButton(onClick = onSearch) { Icon(Icons.Default.Search, null, tint = Color.White); Spacer(Modifier.width(8.dp)); Text("بحث", color = Color.White) }
         }
         if (featured.isNotEmpty()) {
-            val featuredItem = featured[index.coerceIn(0, featured.lastIndex)]
-            HeroCard(item = featuredItem, favorite = state.favorites.contains(featuredItem.id), onPlay = { onPlay(featuredItem) }, onFav = { onFavorite(featuredItem.id) }, modifier = Modifier.padding(horizontal = 18.dp))
+            FeaturedSlider(
+                featured = featured,
+                favorites = state.favorites,
+                showArrows = showSliderArrows,
+                onPlay = onPlay,
+                onFavorite = onFavorite,
+                onOpen = { onOpen(ApixRoute.Detail(it.id)) },
+            )
         }
         Spacer(Modifier.height(18.dp))
         SectionHeader("الشركات والشبكات")
@@ -139,5 +167,114 @@ fun DashboardScreen(
         }
         Spacer(Modifier.height(12.dp))
         if (!isTv) Spacer(Modifier.height(18.dp))
+    }
+}
+
+
+/**
+ * Home slider: swipe left/right with a finger on phones; on TV or in landscape two arrow
+ * buttons (bottom-left) move it with the remote. Advances by itself every 5 s, and the
+ * timer restarts after every manual move.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun FeaturedSlider(
+    featured: List<ApixItem>,
+    favorites: Set<String>,
+    showArrows: Boolean,
+    onPlay: (ApixItem) -> Unit,
+    onFavorite: (String) -> Unit,
+    onOpen: (ApixItem) -> Unit,
+) {
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { featured.size })
+    val scope = rememberCoroutineScope()
+    val dragged by pagerState.interactionSource.collectIsDraggedAsState()
+    // Keyed on settledPage, NOT currentPage: currentPage flips half-way through the slide
+    // animation, which restarted this effect and cancelled the running animation, so the
+    // slider bounced between two works instead of moving on to the next one.
+    LaunchedEffect(pagerState.settledPage, featured.size, dragged) {
+        if (featured.size <= 1 || dragged) return@LaunchedEffect
+        delay(5000)
+        if (!pagerState.isScrollInProgress) {
+            pagerState.animateScrollToPage((pagerState.settledPage + 1) % featured.size)
+        }
+    }
+    fun go(delta: Int) {
+        if (featured.isEmpty()) return
+        val target = (pagerState.settledPage + delta + featured.size) % featured.size
+        scope.launch { pagerState.animateScrollToPage(target) }
+    }
+    Column {
+        androidx.compose.foundation.pager.HorizontalPager(
+            state = pagerState,
+            contentPadding = PaddingValues(horizontal = 18.dp),
+            pageSpacing = 12.dp,
+            key = { featured[it].id },
+        ) { page ->
+            val item = featured[page]
+            // Tapping anywhere on the card (artwork, poster, title) opens its detail page;
+            // the watch / favourite buttons keep their own actions.
+            HeroCard(
+                item = item,
+                favorite = favorites.contains(item.id),
+                onPlay = { onPlay(item) },
+                onFav = { onFavorite(item.id) },
+                modifier = Modifier.pointerInput(item.id) { detectTapGestures { onOpen(item) } },
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        // Physical left/right regardless of RTL: arrows bottom-left, dots on the right.
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (showArrows) {
+                    // RTL pager: the next work sits to the LEFT, so the left arrow moves forward.
+                    SliderArrowButton(left = true) { go(+1) }
+                    Spacer(Modifier.width(10.dp))
+                    SliderArrowButton(left = false) { go(-1) }
+                }
+                Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val count = featured.size
+                    val current = pagerState.currentPage
+                    for (i in (count - 1) downTo 0) {
+                        val selected = i == current
+                        Box(
+                            Modifier.height(6.dp).width(if (selected) 18.dp else 6.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) ApixGold else Color.White.copy(alpha = 0.25f)),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun SliderArrowButton(left: Boolean, onClick: () -> Unit) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        shape = CircleShape,
+        color = if (focused) ApixGold else Color.White.copy(alpha = 0.10f),
+        modifier = Modifier.size(42.dp).border(
+            if (focused) 3.dp else 1.dp,
+            if (focused) ApixGold else Color.White.copy(alpha = 0.25f),
+            CircleShape,
+        ),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                if (left) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = if (left) "العمل التالي" else "العمل السابق",
+                tint = if (focused) Color.Black else Color.White,
+                modifier = Modifier.size(26.dp),
+            )
+        }
     }
 }
