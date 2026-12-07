@@ -224,16 +224,25 @@ workflows:
       groups:
         - apix_build_secrets
     scripts:
-      - name: Generate Xcode project and inject existing APiX configuration
+      - name: Generate existing Xcode project and inject APiX configuration
         script: |
-          set -euo pipefail
-          export EXTERNAL_KEY="${EXTERNAL_PANEL_DECRYPTION_KEY:-}"
-          export INTERNAL_KEY="${ENCRYPTION_SECRET_KEY:-}"
+          set -eo pipefail
+          export EXTERNAL_KEY="$EXTERNAL_PANEL_DECRYPTION_KEY"
+          export INTERNAL_KEY="$ENCRYPTION_SECRET_KEY"
           bash ios/scripts/prepare.sh
       - name: Build Mac Catalyst app
         script: |
-          set -euo pipefail
+          set -eo pipefail
+          xcodebuild -project ios/APiXTV.xcodeproj -scheme APiXTV -configuration Release \
+            -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath ios/build-mac \
+            CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY= clean build
+      - name: Ad-hoc sign and package Mac Catalyst app
+        script: |
+          set -eo pipefail
           APP_PATH="$(find ios/build-mac/Build/Products/Release-maccatalyst -maxdepth 1 -type d -name '*.app' -print -quit)"
           if [ -z "$APP_PATH" ]; then echo "Mac Catalyst .app output was not found." >&2; exit 1; fi
           codesign --force --deep --sign - "$APP_PATH"
-          mkdir -p ý¥½Ì½ÉÑ¥ÑÌ(¥ÑÑ¼µµ¬´µ­ÁAÉ¹ÐAA}AQ ¥½Ì½ÉÑ¥ÑÌ½A¥aQXµµ=L¹é¥À(ÉÑ¥ÑÌè(´¥½Ì½ÉÑ¥ÑÌ½A¥aQXµµ=L¹é¥Àÿÿÿ
+          mkdir -p ios/artifacts
+          ditto -c -k --keepParent "$APP_PATH" ios/artifacts/APiXTV-macOS.zip
+    artifacts:
+      - ios/artifacts/APiXTV-macOS.zip
