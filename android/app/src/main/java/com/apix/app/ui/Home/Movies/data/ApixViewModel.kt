@@ -181,7 +181,9 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val more = withContext(Dispatchers.IO) {
-                    if (key.startsWith("studio:")) {
+                    if (key.startsWith("seasonal:")) {
+                        repo.fetchSeasonalItems(key.removePrefix("seasonal:"), next)
+                    } else if (key.startsWith("studio:")) {
                         val parts = key.split(':')
                         repo.fetchStudioItems(parts[1], ApixKind.valueOf(parts[2]), page = next, sort = sort)
                     } else if (key.startsWith("genre:")) {
@@ -256,27 +258,67 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val episodeRequests = mutableSetOf<String>()
-    fun ensureEpisodes(item: ApixItem) {
-        if (item.kind == ApixKind.MOVIE || item.isAnimeMovie() || item.id in state.value.enrichedIds ||
-            item.seasons.isNotEmpty() || !episodeRequests.add(item.id)) return
+    /** Seasons already fetched this session, by work id. A catalogue refresh (or coming
+     *  back from a long playback) can hand the detail page a copy of the work WITHOUT its
+     *  seasons; the old «already enriched» shortcut then skipped the fetch and the page
+     *  said «لا توجد حلقات». Now the cached seasons are re-applied, or fetched again. */
+    private val seasonsCache = java.util.concurrent.ConcurrentHashMap<String, List<ApixSeason>>()
+
+    private fun applySeasons(item: ApixItem, seasons: List<ApixSeason>, persist: Boolean) {
+        fun enrich(works: List<ApixItem>) = works.map {
+            if (it.id == item.id || (it.kind == item.kind && it.tmdbId > 0 && it.tmdbId == item.tmdbId)) it.copy(seasons = seasons) else it
+        }
+        val catalog = state.value.catalog.copy(sections = state.value.catalog.sections.map { it.copy(items = enrich(it.items)) })
+        val dyn = enrich(state.value.dynamicItems).let { list ->
+            if (list.any { it.id == item.id } || catalog.itemById(item.id) != null) list else list + item.copy(seasons = seasons)
+        }
+        state.value = state.value.copy(catalog = catalog,
+            searchResults = enrich(state.value.searchResults), favoriteItems = enrich(state.value.favoriteItems),
+            dynamicItems = dyn, detailLoading = false, detailError = null,
+            enrichedIds = state.value.enrichedIds + item.id)
+        if (persist) viewModelScope.launch(Dispatchers.IO) { repo.persist(catalog) }
+    }
+
+    /** «تحديث» button under «الأجزاء والحلقات»: always fetches the seasons again. */
+    fun refreshEpisodes(item: ApixItem) = ensureEpisodes(item, force = true)
+
+    fun ensureEpisodes(item: ApixItem) = ensureEpisodes(item, force = false)
+
+    private fun ensureEpisodes(item: ApixItem, force: Boolean) {
+        if (item.kind == ApixKind.MOVIE || item.isAnimeMovie()) return
+        if (!force && item.seasons.isNotEmpty()) return
+        if (!force) seasonsCache[item.id]?.takeIf { it.isNotEmpty() }?.let { applySeasons(item, it, persist = false); return }
+        if (!episodeRequests.add(item.id)) return
         state.value = state.value.copy(detailLoading = true, detailError = null)
         viewModelScope.launch {
             try {
-                val seasons = withContext(Dispatchers.IO) { repo.fetchSeasons(item, state.value.catalog) }
-                fun enrich(works: List<ApixItem>) = works.map {
-                    if (it.id == item.id || (it.kind == item.kind && it.tmdbId > 0 && it.tmdbId == item.tmdbId)) it.copy(seasons = seasons) else it
+                var seasons = withContext(Dispatchers.IO) { runCatching { repo.fetchSeasons(item, state.value.catalog) }.getOrDefault(emptyList()) }
+                if (seasons.isEmpty()) {
+                    // One quiet retry: the first call after a long playback often hits a cold connection.
+                    kotlinx.coroutines.delay(1500)
+                    seasons = withContext(Dispatchers.IO) { repo.fetchSeasons(item, state.value.catalog) }
                 }
-                val catalog = state.value.catalog.copy(sections = state.value.catalog.sections.map { it.copy(items = enrich(it.items)) })
-                state.value = state.value.copy(catalog = catalog,
-                    searchResults = enrich(state.value.searchResults), favoriteItems = enrich(state.value.favoriteItems),
-                    dynamicItems = enrich(state.value.dynamicItems), detailLoading = false,
-                    detailError = if (seasons.isEmpty()) "تعذر تحميل الحلقات؛ أعد المحاولة" else null,
-                    enrichedIds = if (seasons.isEmpty()) state.value.enrichedIds else state.value.enrichedIds + item.id)
-                withContext(Dispatchers.IO) { repo.persist(catalog) }
+                if (seasons.isEmpty()) {
+                    state.value = state.value.copy(detailLoading = false, detailError = "تعذر تحميل الحلقات؛ اضغط تحديث")
+                } else {
+                    seasonsCache[item.id] = seasons
+                    applySeasons(item, seasons, persist = true)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
-                state.value = state.value.copy(detailLoading = false, detailError = "تعذر تحميل الحلقات؛ أعد المحاولة")
+                state.value = state.value.copy(detailLoading = false, detailError = "تعذر تحميل الحلقات؛ اضغط تحديث")
             } finally { episodeRequests.remove(item.id) }
+        }
+    }
+
+    private val similarRequests = mutableSetOf<String>()
+    /** «محتوى مشابه» under the details / episodes. */
+    fun ensureSimilar(item: ApixItem) {
+        if (state.value.similarItems[item.id]?.isNotEmpty() == true || !similarRequests.add(item.id)) return
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { runCatching { repo.fetchSimilarItems(item) }.getOrDefault(emptyList()) }
+            similarRequests.remove(item.id)
+            if (list.isNotEmpty()) state.value = state.value.copy(similarItems = state.value.similarItems + (item.id to list))
         }
     }
 

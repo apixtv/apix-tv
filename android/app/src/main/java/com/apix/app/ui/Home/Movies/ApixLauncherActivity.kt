@@ -444,7 +444,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String, downloadsSignal: 
         saveableStateHolder.SaveableStateProvider(routeKey(route)) {
             Box(modifier = modifier.statusBarsPadding()) {
                 when (val current = route) {
-                    ApixRoute.Home -> DashboardScreen(state, isTv, onOpen = { r -> if (r is ApixRoute.Detail && state.watchHistory.any { it.id == r.id } && state.catalog.itemById(r.id) == null) openHistoryDetails(state.watchHistory.first { it.id == r.id }) else push(r) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = { push(ApixRoute.Search) }, onResumeHistory = ::resumeHistory, onRemoveHistory = { vm.removeFromHistory(it.id) })
+                    ApixRoute.Home -> DashboardScreen(state, isTv, onOpen = { r -> if (r is ApixRoute.Detail && state.watchHistory.any { it.id == r.id } && state.catalog.itemById(r.id) == null) openHistoryDetails(state.watchHistory.first { it.id == r.id }) else push(r) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = { push(ApixRoute.Search) }, onResumeHistory = ::resumeHistory, onRemoveHistory = { vm.removeFromHistory(it.id) }, onEnsureBrowse = vm::ensureBrowse, onRegisterItem = vm::registerDynamicItem)
                     ApixRoute.History -> com.apix.app.ui.Home.Movies.ui.history.WatchHistoryScreen(
                         entries = state.watchHistory, isTv = isTv, onBack = { popOne() },
                         onResume = ::resumeHistory, onOpenDetails = ::openHistoryDetails,
@@ -462,7 +462,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String, downloadsSignal: 
                         val section = state.catalog.sectionById(current.sectionId)
                         SectionScreen(section?.title ?: "القائمة", section?.kind ?: ApixKind.MOVIE, state, sectionId = current.sectionId, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
                     }
-                    is ApixRoute.Detail -> DetailScreen(state, current.id, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onPlayEpisode = ::openPlayEpisode, onLoadEpisodes = vm::ensureEpisodes, onFavorite = vm::toggleFavorite, onLoadItem = vm::loadItemById, onNotifications = ::toggleNotifications, onDownload = ::openDownload)
+                    is ApixRoute.Detail -> DetailScreen(state, current.id, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onPlayEpisode = ::openPlayEpisode, onLoadEpisodes = vm::ensureEpisodes, onFavorite = vm::toggleFavorite, onLoadItem = vm::loadItemById, onNotifications = ::toggleNotifications, onDownload = ::openDownload, onRefreshEpisodes = vm::refreshEpisodes, onLoadSimilar = vm::ensureSimilar, onRegisterItem = vm::registerDynamicItem)
                     ApixRoute.Downloads -> com.apix.app.ui.Home.Movies.downloads.DownloadsScreen(isTv = isTv, onBack = { popOne() })
                     is ApixRoute.Download -> {
                         val dlItem = findItem(current.id)

@@ -194,5 +194,7 @@ data class ApixUiState(
     val followedReleases: Set<String> = emptySet(),
     /** Local-only "آخر ما تم مشاهدته" (newest first, max 30). */
     val watchHistory: List<WatchHistoryEntry> = emptyList(),
+    /** «محتوى مشابه» per work id (loaded when its detail page opens). */
+    val similarItems: Map<String, List<ApixItem>> = emptyMap(),
 )
 

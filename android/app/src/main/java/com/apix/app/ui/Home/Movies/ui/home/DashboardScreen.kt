@@ -9,6 +9,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
@@ -48,6 +51,8 @@ fun DashboardScreen(
     onSearch: () -> Unit,
     onResumeHistory: (WatchHistoryEntry) -> Unit = {},
     onRemoveHistory: (WatchHistoryEntry) -> Unit = {},
+    onEnsureBrowse: (String, ApixSort) -> Unit = { _, _ -> },
+    onRegisterItem: (ApixItem) -> Unit = {},
 ) {
     val isForeignMovie: (ApixItem) -> Boolean = { item ->
         item.kind == ApixKind.MOVIE && item.originalLanguage !in setOf("ar", "ko") &&
@@ -86,34 +91,47 @@ fun DashboardScreen(
             }
             TextButton(onClick = onSearch) { Icon(Icons.Default.Search, null, tint = Color.White); Spacer(Modifier.width(8.dp)); Text("بحث", color = Color.White) }
         }
+        // TV remote order: slider buttons → «المزيد» of «آخر ما تم مشاهدته» → its cards → the rest.
+        val historyMoreFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        val hasHistory = state.watchHistory.isNotEmpty()
         if (featured.isNotEmpty()) {
             FeaturedSlider(
                 featured = featured,
                 favorites = state.favorites,
-                showArrows = showSliderArrows,
+                showArrows = showSliderArrows && !isTv,
+                isTv = isTv,
+                downFocus = if (isTv && hasHistory) historyMoreFocus else null,
                 onPlay = onPlay,
                 onFavorite = onFavorite,
                 onOpen = { onOpen(ApixRoute.Detail(it.id)) },
             )
         }
-        Spacer(Modifier.height(18.dp))
-        SectionHeader("الشركات والشبكات")
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
-            items(state.catalog.studios) { studio ->
-                StudioCard(studio = studio, onClick = { onOpen(ApixRoute.Browse("studio:${studio.id}")) })
+        val studiosBlock: @Composable () -> Unit = {
+            Spacer(Modifier.height(if (isTv && hasHistory) 8.dp else 18.dp))
+            SectionHeader("الشركات والشبكات")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
+                items(state.catalog.studios.withCuratedStudios()) { studio ->
+                    StudioCard(studio = studio, onClick = { onOpen(ApixRoute.Browse("studio:${studio.id}")) })
+                }
             }
         }
         // "آخر ما تم مشاهدته" — local history; hidden entirely until something has been watched.
-        if (state.watchHistory.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            com.apix.app.ui.Home.Movies.ui.history.WatchHistoryRail(
-                entries = state.watchHistory,
-                onResume = onResumeHistory,
-                onOpenDetails = { onOpen(ApixRoute.Detail(it.id)) },
-                onRemove = onRemoveHistory,
-                onMore = { onOpen(ApixRoute.History) },
-            )
+        val historyBlock: @Composable () -> Unit = {
+            if (hasHistory) {
+                Spacer(Modifier.height(if (isTv) 18.dp else 8.dp))
+                com.apix.app.ui.Home.Movies.ui.history.WatchHistoryRail(
+                    entries = state.watchHistory,
+                    onResume = onResumeHistory,
+                    onOpenDetails = { onOpen(ApixRoute.Detail(it.id)) },
+                    onRemove = onRemoveHistory,
+                    onMore = { onOpen(ApixRoute.History) },
+                    moreFocusRequester = if (isTv) historyMoreFocus else null,
+                )
+            }
         }
+        if (isTv) { historyBlock(); studiosBlock() } else { studiosBlock(); historyBlock() }
+        // Occasion rail (رأس السنة، الهالوين، العيد…): only around the occasion, hidden otherwise.
+        SeasonalRail(state = state, onOpen = onOpen, onEnsureBrowse = onEnsureBrowse, onRegisterItem = onRegisterItem)
         Spacer(Modifier.height(8.dp))
         SectionHeader("أفلام حديثة", onMore = { onOpen(ApixRoute.Movies) })
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
@@ -173,9 +191,13 @@ fun DashboardScreen(
 
 
 /**
- * Home slider: swipe left/right with a finger on phones; on TV or in landscape two arrow
- * buttons (bottom-left) move it with the remote. Advances by itself every 5 s, and the
- * timer restarts after every manual move.
+ * Home slider. Phones/tablets: a swipeable pager that advances every 5 s.
+ * TV: no pager at all. A pager on TV fought the remote: the focused «شاهد الآن» button
+ * lived on one page, the auto-advance scrolled to the next page, and bring-into-view
+ * scrolled it back — the slider raced, froze and raced again. On TV one card stays
+ * composed and only its content changes, so focus never leaves it; D-pad LEFT on the
+ * favourite button shows the next work, D-pad RIGHT on «شاهد الآن» the previous one,
+ * and auto-advance pauses while the remote is on the slider.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -186,13 +208,18 @@ private fun FeaturedSlider(
     onPlay: (ApixItem) -> Unit,
     onFavorite: (String) -> Unit,
     onOpen: (ApixItem) -> Unit,
+    isTv: Boolean = false,
+    downFocus: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
+    if (isTv) {
+        TvFeaturedSlider(featured, favorites, onPlay, onFavorite, downFocus)
+        return
+    }
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { featured.size })
     val scope = rememberCoroutineScope()
     val dragged by pagerState.interactionSource.collectIsDraggedAsState()
     // Keyed on settledPage, NOT currentPage: currentPage flips half-way through the slide
-    // animation, which restarted this effect and cancelled the running animation, so the
-    // slider bounced between two works instead of moving on to the next one.
+    // animation, which restarted this effect and cancelled the running animation.
     LaunchedEffect(pagerState.settledPage, featured.size, dragged) {
         if (featured.size <= 1 || dragged) return@LaunchedEffect
         delay(5000)
@@ -213,8 +240,6 @@ private fun FeaturedSlider(
             key = { featured[it].id },
         ) { page ->
             val item = featured[page]
-            // Tapping anywhere on the card (artwork, poster, title) opens its detail page;
-            // the watch / favourite buttons keep their own actions.
             HeroCard(
                 item = item,
                 favorite = favorites.contains(item.id),
@@ -224,33 +249,107 @@ private fun FeaturedSlider(
             )
         }
         Spacer(Modifier.height(10.dp))
-        // Physical left/right regardless of RTL: arrows bottom-left, dots on the right.
-        androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
-        ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (showArrows) {
-                    // RTL pager: the next work sits to the LEFT, so the left arrow moves forward.
-                    SliderArrowButton(left = true) { go(+1) }
-                    Spacer(Modifier.width(10.dp))
-                    SliderArrowButton(left = false) { go(-1) }
-                }
-                Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val count = featured.size
-                    val current = pagerState.currentPage
-                    for (i in (count - 1) downTo 0) {
-                        val selected = i == current
-                        Box(
-                            Modifier.height(6.dp).width(if (selected) 18.dp else 6.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(if (selected) ApixGold else Color.White.copy(alpha = 0.25f)),
-                        )
-                    }
+        SliderDotsRow(count = featured.size, current = pagerState.currentPage, showArrows = showArrows, onPrev = { go(-1) }, onNext = { go(+1) })
+    }
+}
+
+@Composable
+private fun TvFeaturedSlider(
+    featured: List<ApixItem>,
+    favorites: Set<String>,
+    onPlay: (ApixItem) -> Unit,
+    onFavorite: (String) -> Unit,
+    downFocus: androidx.compose.ui.focus.FocusRequester?,
+) {
+    var index by rememberSaveable { mutableIntStateOf(0) }
+    if (index >= featured.size) index = 0
+    var focusedInside by remember { mutableStateOf(false) }
+    // Restart the 6 s timer after every change; pause completely while the remote is here.
+    LaunchedEffect(index, featured.size, focusedInside) {
+        if (featured.size <= 1 || focusedInside) return@LaunchedEffect
+        delay(6000)
+        index = (index + 1) % featured.size
+    }
+    val fade = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(index) {
+        fade.snapTo(0.55f)
+        fade.animateTo(1f, androidx.compose.animation.core.tween(260))
+    }
+    // Ignore key-repeat bursts from a held D-pad so one press = one work.
+    var lastMove by remember { mutableLongStateOf(0L) }
+    fun move(delta: Int) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastMove < 280 || featured.size <= 1) return
+        lastMove = now
+        index = (index + delta + featured.size) % featured.size
+    }
+    val item = featured[index]
+    Column(Modifier.onFocusChanged { focusedInside = it.hasFocus }) {
+        Box(Modifier.padding(horizontal = 18.dp).graphicsLayer { alpha = fade.value }) {
+            HeroCard(
+                item = item,
+                favorite = favorites.contains(item.id),
+                onPlay = { onPlay(item) },
+                onFav = { onFavorite(item.id) },
+                onRemotePrev = { move(-1) },
+                onRemoteNext = { move(+1) },
+                buttonsDown = downFocus,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        SliderDotsRow(count = featured.size, current = index, showArrows = false, onPrev = {}, onNext = {})
+    }
+}
+
+@Composable
+private fun SliderDotsRow(count: Int, current: Int, showArrows: Boolean, onPrev: () -> Unit, onNext: () -> Unit) {
+    // Physical left/right regardless of RTL: arrows bottom-left, dots on the right.
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (showArrows) {
+                // RTL pager: the next work sits to the LEFT, so the left arrow moves forward.
+                SliderArrowButton(left = true) { onNext() }
+                Spacer(Modifier.width(10.dp))
+                SliderArrowButton(left = false) { onPrev() }
+            }
+            Spacer(Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (i in (count - 1) downTo 0) {
+                    val selected = i == current
+                    Box(
+                        Modifier.height(6.dp).width(if (selected) 18.dp else 6.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) ApixGold else Color.White.copy(alpha = 0.25f)),
+                    )
                 }
             }
         }
     }
+}
+
+/** «أفلام رأس السنة» / «أفلام الهالوين»…: shown only from 5 days before to 5 days after. */
+@Composable
+internal fun SeasonalRail(
+    state: ApixUiState,
+    onOpen: (ApixRoute) -> Unit,
+    onEnsureBrowse: (String, ApixSort) -> Unit,
+    onRegisterItem: (ApixItem) -> Unit = {},
+) {
+    val event = remember { SeasonalEvents.active() } ?: return
+    val key = SeasonalEvents.browseKey(event)
+    LaunchedEffect(key) { onEnsureBrowse(key, ApixSort.POPULAR) }
+    val items = state.browsePages[key]?.items.orEmpty().filter { it.posterUrl.isNotBlank() }
+    if (items.isEmpty()) return
+    Spacer(Modifier.height(8.dp))
+    SectionHeader(event.title, onMore = { onOpen(ApixRoute.Browse(key)) })
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
+        items(items.take(12), key = { "seasonal:${it.id}" }) { item ->
+            PosterCard(item = item, onClick = { onRegisterItem(item); onOpen(ApixRoute.Detail(item.id)) })
+        }
+    }
+    Spacer(Modifier.height(6.dp))
 }
 
 

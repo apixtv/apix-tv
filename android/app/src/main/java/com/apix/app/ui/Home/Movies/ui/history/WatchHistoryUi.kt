@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -180,7 +182,23 @@ fun WatchHistoryOptionsDialog(
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // The dialog opens while OK is still held (hold-to-open on the TV remote). When the
+    // remote button is released, that KeyUp lands on the dialog's focused first button
+    // («استكمال المشاهدة») and used to start playback a split second later. Only an OK
+    // press that STARTS inside the dialog may click anything.
+    var armed by remember { mutableStateOf(false) }
     AlertDialog(
+        modifier = Modifier.onPreviewKeyEvent { ev ->
+            val code = ev.nativeKeyEvent.keyCode
+            val ok = code == AndroidKeyEvent.KEYCODE_DPAD_CENTER || code == AndroidKeyEvent.KEYCODE_ENTER ||
+                code == AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
+            if (!ok) return@onPreviewKeyEvent false
+            when (ev.type) {
+                KeyEventType.KeyDown -> if (!armed && ev.nativeKeyEvent.repeatCount > 0) true else { armed = true; false }
+                KeyEventType.KeyUp -> !armed
+                else -> false
+            }
+        },
         onDismissRequest = onDismiss,
         containerColor = ApixSurface2,
         title = { Text(entry.item.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2) },
@@ -231,16 +249,23 @@ fun WatchHistoryRail(
     onOpenDetails: (WatchHistoryEntry) -> Unit,
     onRemove: (WatchHistoryEntry) -> Unit,
     onMore: () -> Unit,
+    /** TV: the slider sends D-pad DOWN here; DOWN from here goes to the first card. */
+    moreFocusRequester: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     if (entries.isEmpty()) return
     var options by remember { mutableStateOf<WatchHistoryEntry?>(null) }
+    val firstCard = remember { androidx.compose.ui.focus.FocusRequester() }
     Column {
-        SectionHeader("آخر ما تم مشاهدته", onMore = onMore)
+        SectionHeader("آخر ما تم مشاهدته", onMore = onMore, moreFocusRequester = moreFocusRequester,
+            moreDown = if (moreFocusRequester != null) firstCard else null)
         val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
         val cardW = if (screenW < 600) (screenW - 56).dp else 360.dp
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(entries.take(15), key = { it.id }) { e ->
-                ContinueWatchingCard(e, onResume = { onResume(e) }, onLongPress = { options = e }, width = cardW)
+            itemsIndexed(entries.take(15), key = { _, it -> it.id }) { i, e ->
+                ContinueWatchingCard(
+                    e, onResume = { onResume(e) }, onLongPress = { options = e }, width = cardW,
+                    modifier = if (i == 0 && moreFocusRequester != null) Modifier.focusRequester(firstCard) else Modifier,
+                )
             }
         }
     }

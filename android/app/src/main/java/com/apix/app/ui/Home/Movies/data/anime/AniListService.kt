@@ -376,6 +376,20 @@ object AniListService {
         return parseMediaList(data)
     }
 
+    /** «محتوى مشابه» for AniList-only anime: AniList's own user recommendations. */
+    suspend fun getRecommendations(aniListId: Int): List<ApixItem> {
+        val fields = LIST_PAGE_QUERY.substringAfter("isAdult: false) {").substringBeforeLast("}").substringBeforeLast("}").substringBeforeLast("}")
+        val query = "query (\$id: Int) { Media(id: \$id, type: ANIME) { recommendations(sort: RATING_DESC, perPage: 20) { nodes { mediaRecommendation { $fields } } } } }"
+        val data = executeQuery(query, mapOf("id" to aniListId), "recommendations_$aniListId") ?: return emptyList()
+        val nodes = data.optJSONObject("Media")?.optJSONObject("recommendations")?.optJSONArray("nodes") ?: return emptyList()
+        val media = JSONArray()
+        for (i in 0 until nodes.length()) {
+            val m = nodes.optJSONObject(i)?.optJSONObject("mediaRecommendation") ?: continue
+            if (!m.optBoolean("isAdult", false)) media.put(m)
+        }
+        return parseMediaList(JSONObject().put("Page", JSONObject().put("media", media)))
+    }
+
     /**
      * Searches AniList for anime by keyword.
      */

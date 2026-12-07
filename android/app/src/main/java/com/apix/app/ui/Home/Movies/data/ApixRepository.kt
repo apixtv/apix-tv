@@ -154,6 +154,36 @@ val GLOBAL_STUDIOS = listOf(
     ApixStudio("apple", "Apple TV+", logo = "https://image.tmdb.org/t/p/w500/bngHRFi794mnMq34gfVcm9nDxN1.png", accent = "#FFFFFF", overview = "إنتاجات آبل الأصلية") 
 )
 
+/** Curated home cards with app-drawn logos (see BuiltinStudioLogo); always appended. */
+val CURATED_STUDIOS = listOf(
+    ApixStudio("pixar", "Pixar", logo = "builtin:pixar", accent = "#2F80ED", overview = "أفلام بيكسار"),
+    ApixStudio("imdb_top", "أعلى تقييمات IMDb", logo = "builtin:imdb_top", accent = "#F5C518", overview = "الأعلى تقييماً"),
+    ApixStudio("oscar", "جوائز الأوسكار", logo = "builtin:oscar", accent = "#D4AF37", overview = "الأفلام الفائزة بأوسكار أفضل فيلم"),
+)
+
+/** Studios from the catalogue + the curated cards (no duplicates). */
+fun List<ApixStudio>.withCuratedStudios(): List<ApixStudio> =
+    this + CURATED_STUDIOS.filter { c -> none { it.id.equals(c.id, true) } }
+
+/** Studios whose page has films only (no «المسلسلات» tab). */
+val MOVIES_ONLY_STUDIOS = setOf("pixar", "oscar")
+
+/** Best Picture winners (film title, release year), newest first. */
+val OSCAR_BEST_PICTURE: List<Pair<String, String>> = listOf(
+    "Anora" to "2024", "Oppenheimer" to "2023", "Everything Everywhere All at Once" to "2022", "CODA" to "2021",
+    "Nomadland" to "2020", "Parasite" to "2019", "Green Book" to "2018", "The Shape of Water" to "2017",
+    "Moonlight" to "2016", "Spotlight" to "2015", "Birdman" to "2014", "12 Years a Slave" to "2013",
+    "Argo" to "2012", "The Artist" to "2011", "The King's Speech" to "2010", "The Hurt Locker" to "2008",
+    "Slumdog Millionaire" to "2008", "No Country for Old Men" to "2007", "The Departed" to "2006", "Crash" to "2004",
+    "Million Dollar Baby" to "2004", "The Lord of the Rings: The Return of the King" to "2003", "Chicago" to "2002",
+    "A Beautiful Mind" to "2001", "Gladiator" to "2000", "American Beauty" to "1999", "Shakespeare in Love" to "1998",
+    "Titanic" to "1997", "The English Patient" to "1996", "Braveheart" to "1995", "Forrest Gump" to "1994",
+    "Schindler's List" to "1993", "Unforgiven" to "1992", "The Silence of the Lambs" to "1991", "Dances with Wolves" to "1990",
+    "Rain Man" to "1988", "The Last Emperor" to "1987", "Platoon" to "1986", "Amadeus" to "1984",
+    "Gandhi" to "1982", "Rocky" to "1976", "One Flew Over the Cuckoo's Nest" to "1975", "The Godfather Part II" to "1974",
+    "The Godfather" to "1972", "Ben-Hur" to "1959", "Casablanca" to "1942",
+)
+
 /** OSN and Shahid were removed from the app; also drop them if a server catalogue still sends them. */
 fun List<ApixStudio>.withoutRemovedStudios(): List<ApixStudio> = filterNot { s ->
     val key = "${s.id} ${s.name}".lowercase(java.util.Locale.ROOT)
@@ -527,7 +557,19 @@ class ApixRepository(private val context: Context) {
     suspend fun fetchStudioItems(studioId: String, kind: ApixKind, token: String = "", page: Int = 1, sort: ApixSort = ApixSort.POPULAR): List<ApixItem> {
         val t = tmdbToken(token)
         if (!gateway.config().timpdEnabled) return emptyList()
+        when (studioId.lowercase()) {
+            "oscar" -> return if (kind == ApixKind.MOVIE) fetchOscarWinners(page) else emptyList()
+            "imdb_top" -> if (sort == ApixSort.POPULAR) {
+                // Highest-rated titles with a very large number of votes (the IMDb Top style list).
+                val base = if (kind == ApixKind.MOVIE) "/3/discover/movie?sort_by=vote_average.desc&vote_count.gte=8000&without_genres=$BLOCKED_GENRES,16&page=$page"
+                    else "/3/discover/tv?sort_by=vote_average.desc&vote_count.gte=3000&without_genres=$BLOCKED_GENRES,16&page=$page"
+                val top = tmdbCall(t, base) ?: error("تعذر تحميل أعلى التقييمات")
+                return mapTmdb(top.optJSONArray("results"), kind, "studio_imdb_top_${kind.name.lowercase()}").map { it.copy(studioId = studioId) }
+            }
+        }
         val path = when (studioId.lowercase()) {
+            "pixar" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=3&sort_by=popularity.desc" else "/3/discover/tv?with_companies=3&sort_by=popularity.desc"
+            "imdb_top" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?vote_count.gte=8000&without_genres=$BLOCKED_GENRES,16&sort_by=popularity.desc" else "/3/discover/tv?vote_count.gte=3000&without_genres=$BLOCKED_GENRES,16&sort_by=popularity.desc"
             "netflix" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=178464&sort_by=popularity.desc" else "/3/discover/tv?with_networks=213&sort_by=popularity.desc&vote_count.gte=10"
             "prime" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=20580&sort_by=popularity.desc&vote_count.gte=10" else "/3/discover/tv?with_networks=1024&sort_by=popularity.desc&vote_count.gte=10"
             "disney" -> if (kind == ApixKind.MOVIE) "/3/discover/movie?with_companies=2&sort_by=popularity.desc&vote_count.gte=10" else "/3/discover/tv?with_networks=2739&sort_by=popularity.desc&vote_count.gte=10"
@@ -557,6 +599,109 @@ class ApixRepository(private val context: Context) {
         val json = tmdbCall(t, BrowseRules.orderedPath(freshPopularPath(path, sort), sort, page)) ?: error("تعذر تحميل التصنيف")
         val prefix = "genre_${slug}_${if (isMovie) "movie" else "series"}"
         return mapTmdb(json.optJSONArray("results"), kind, prefix).filter { !it.isUnreleased() }
+    }
+
+    // ------------------------------------------------------------------ similar / occasions / curated
+
+    /**
+     * «محتوى مشابه»: TMDB recommendations + similar titles of the same work, ranked by how
+     * many genres they share with it (so a crime drama gets crime dramas, not random hits).
+     * AniList-only anime use AniList's own recommendations.
+     */
+    suspend fun fetchSimilarItems(item: ApixItem): List<ApixItem> {
+        if (item.tmdbId <= 0) {
+            return if (item.aniListId > 0) runCatching {
+                com.apix.app.ui.Home.Movies.data.anime.AniListService.getRecommendations(item.aniListId)
+            }.getOrDefault(emptyList()).filter { it.id != item.id }.take(20) else emptyList()
+        }
+        val isFilm = item.kind == ApixKind.MOVIE || item.isAnimeMovie()
+        val path = (if (isFilm) "/3/movie/" else "/3/tv/") + item.tmdbId + "?append_to_response=recommendations,similar"
+        val json = tmdbCall(tmdbToken(), path) ?: return emptyList()
+        val genres = json.optJSONArray("genres")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optInt("id") } }.orEmpty().toSet()
+        val lang = json.optString("original_language")
+        fun scored(arr: JSONArray?, bonus: Int): List<Pair<JSONObject, Int>> = (0 until (arr?.length() ?: 0)).mapNotNull { i ->
+            val o = arr!!.optJSONObject(i) ?: return@mapNotNull null
+            if (o.optInt("id") == item.tmdbId) return@mapNotNull null
+            val g = o.optJSONArray("genre_ids")?.let { a -> (0 until a.length()).map { a.optInt(it) } }.orEmpty()
+            val shared = g.count { it in genres }
+            if (genres.isNotEmpty() && shared == 0) return@mapNotNull null
+            val score = shared * 10 + bonus + (if (o.optString("original_language") == lang) 3 else 0) +
+                (o.optDouble("vote_average", 0.0)).toInt()
+            o to score
+        }
+        val ranked = (scored(json.optJSONObject("recommendations")?.optJSONArray("results"), 6) +
+            scored(json.optJSONObject("similar")?.optJSONArray("results"), 0))
+            .distinctBy { it.first.optInt("id") }
+            .filter { it.first.optInt("vote_count", 0) >= 15 }
+            .sortedByDescending { it.second }
+            .map { it.first }
+        val kind = if (item.isAnime() && !isFilm) ApixKind.ANIME else if (isFilm) (if (item.kind == ApixKind.ANIME) ApixKind.ANIME else ApixKind.MOVIE) else ApixKind.SERIES
+        val prefix = if (isFilm) "similar_movie" else if (kind == ApixKind.ANIME) "similar_anime_series" else "similar_series"
+        return mapTmdb(JSONArray(ranked), kind, prefix).filter { !it.isUnreleased() && it.posterUrl.isNotBlank() }.take(20)
+    }
+
+    private fun firstMovieIdByTitle(title: String, year: String): Int? {
+        val q = java.net.URLEncoder.encode(title, "UTF-8")
+        val arr = tmdbCall("", "/3/search/multi?query=$q&page=1", language = "en-US")?.optJSONArray("results") ?: return null
+        val movies = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.optString("media_type") == "movie" }
+        val wanted = year.toIntOrNull()
+        fun yearOf(o: JSONObject) = o.optString("release_date").take(4).toIntOrNull()
+        return (movies.firstOrNull { yearOf(it) == wanted }
+            ?: movies.firstOrNull { val y = yearOf(it); y != null && wanted != null && kotlin.math.abs(y - wanted) <= 1 }
+            ?: movies.firstOrNull())?.optInt("id")?.takeIf { it > 0 }
+    }
+
+    /** TMDB keyword ids of an occasion, read from its seed films (cached for 30 days). */
+    private fun seasonalKeywordIds(event: SeasonalEvent): List<Int> {
+        val cacheKey = "seasonal_kw_${event.id}"
+        prefs.getString(cacheKey, null)?.let { raw ->
+            val (at, ids) = raw.substringBefore('|') to raw.substringAfter('|', "")
+            if (System.currentTimeMillis() - (at.toLongOrNull() ?: 0L) < 30L * 86_400_000L) {
+                return ids.split(',').mapNotNull { it.toIntOrNull() }
+            }
+        }
+        val found = LinkedHashSet<Int>()
+        for ((title, year) in event.seeds) {
+            val id = firstMovieIdByTitle(title, year) ?: continue
+            val kws = tmdbCall("", "/3/movie/$id?append_to_response=keywords", language = "en-US")
+                ?.optJSONObject("keywords")?.optJSONArray("keywords") ?: continue
+            for (i in 0 until kws.length()) {
+                val k = kws.optJSONObject(i) ?: continue
+                val name = k.optString("name").lowercase(Locale.ROOT)
+                if (event.keywordHints.any { name.contains(it) }) found += k.optInt("id")
+            }
+            if (found.size >= 3) break
+        }
+        if (found.isNotEmpty()) prefs.edit().putString(cacheKey, "${System.currentTimeMillis()}|${found.joinToString(",")}").apply()
+        return found.toList()
+    }
+
+    /** Films for an occasion rail («أفلام رأس السنة» …). */
+    suspend fun fetchSeasonalItems(eventId: String, page: Int = 1): List<ApixItem> {
+        if (!gateway.config().timpdEnabled) return emptyList()
+        val event = SeasonalEvents.byId(eventId) ?: return emptyList()
+        val keywords = if (event.seeds.isEmpty()) emptyList() else seasonalKeywordIds(event)
+        val path = if (keywords.isNotEmpty())
+            "/3/discover/movie?with_keywords=${keywords.joinToString("|")}&sort_by=popularity.desc&vote_count.gte=30&without_genres=$BLOCKED_GENRES&without_keywords=$BLOCKED_KEYWORDS&page=$page"
+        else "/3/discover/movie?with_genres=${event.fallbackGenres}&sort_by=popularity.desc&vote_count.gte=300&without_genres=$BLOCKED_GENRES,27&without_keywords=$BLOCKED_KEYWORDS&page=$page"
+        val json = tmdbCall(tmdbToken(), path) ?: error("تعذر تحميل أفلام المناسبة")
+        return mapTmdb(json.optJSONArray("results"), ApixKind.MOVIE, "seasonal_movie_${event.id}")
+            .filter { !it.isUnreleased() && it.posterUrl.isNotBlank() }
+    }
+
+    /** «جوائز الأوسكار»: Best Picture winners, newest first (looked up by title + year). */
+    private suspend fun fetchOscarWinners(page: Int): List<ApixItem> = kotlinx.coroutines.coroutineScope {
+        val perPage = 12
+        val slice = OSCAR_BEST_PICTURE.drop((page - 1) * perPage).take(perPage)
+        if (slice.isEmpty()) return@coroutineScope emptyList()
+        slice.map { (title, year) ->
+            async(kotlinx.coroutines.Dispatchers.IO) {
+                val id = firstMovieIdByTitle(title, year) ?: return@async null
+                val detail = tmdbCall("", "/3/movie/$id") ?: return@async null
+                mapTmdb(JSONArray().put(detail), ApixKind.MOVIE, "studio_oscar_movie").firstOrNull()
+                    ?.copy(subtitle = "فائز بأوسكار أفضل فيلم", studioId = "oscar")
+            }
+        }.mapNotNull { it.await() }
     }
 
     fun persist(catalog: ApixCatalog) {
