@@ -1100,6 +1100,13 @@ struct MoviesDetailScreen: View {
                 ApixTopBar(title: current.title, subtitle: kindLabel(current), onBack: actions.back)
                 hero
                     .padding(.horizontal, 18)
+                #if !os(tvOS)
+                if lockedText == nil {
+                    downloadButton
+                        .padding(.horizontal, 18)
+                        .padding(.top, -8)
+                }
+                #endif
                 notificationButton
                     .padding(.horizontal, 18)
                 infoBlock
@@ -1244,23 +1251,6 @@ struct MoviesDetailScreen: View {
                                 .clipShape(Circle())
                         }
                         .apixPlainButton()
-                        #if !os(tvOS)
-                        if lockedText == nil {
-                            // «تحميل»: films open the quality list, series pick an episode first.
-                            Button {
-                                if isEpisodic { showEpisodePicker = true } else { actions.push(.download(current, nil)) }
-                            } label: {
-                                Image(systemName: "arrow.down.to.line")
-                                    .font(.system(size: 18, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 46, height: 46)
-                                    .background(Color.white.opacity(0.14))
-                                    .clipShape(Circle())
-                            }
-                            .apixPlainButton()
-                            .accessibilityLabel("تحميل")
-                        }
-                        #endif
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1268,6 +1258,28 @@ struct MoviesDetailScreen: View {
             .padding(18)
             }
         .clipShape(RoundedRectangle(cornerRadius: 30))
+    }
+
+    /// «تحميل» under the hero card, full width (Android DetailScreen): films open the quality
+    /// list, series pick a season then an episode first.
+    private var downloadButton: some View {
+        Button {
+            if isEpisodic { showEpisodePicker = true } else { actions.push(.download(current, nil)) }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.to.line.circle.fill")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(ApixColors.gold)
+                Text("تحميل").font(.system(size: 15, weight: .black)).foregroundStyle(.white)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(Color.white.opacity(0.06))
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color(white: 0.29), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .contentShape(RoundedRectangle(cornerRadius: 20))
+        }
+        .apixPlainButton()
+        .accessibilityLabel("تحميل")
     }
 
     private var infoBlock: some View {

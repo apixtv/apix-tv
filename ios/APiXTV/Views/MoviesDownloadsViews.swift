@@ -157,6 +157,8 @@ struct MoviesDownloadSourceScreen: View {
     let actions: MoviesActions
     @ObservedObject private var manager = OfflineDownloadManager.shared
     @State private var options: [OfflineDownloadOption] = []
+    /// Every source found, before options keeps one per quality: the fallbacks of a download.
+    @State private var allOptions: [OfflineDownloadOption] = []
     @State private var subtitles: [PlayerSubtitleTrack] = []
     @State private var resolving = true
     @State private var startedID: String?
@@ -338,6 +340,7 @@ struct MoviesDownloadSourceScreen: View {
     // MARK: Logic
 
     private func addOption(_ option: OfflineDownloadOption) {
+        if !allOptions.contains(where: { $0.id == option.id }) { allOptions.append(option) }
         if let index = options.firstIndex(where: { $0.height == option.height }) {
             if options[index].fps == nil, option.fps != nil {
                 let o = options[index]
@@ -409,6 +412,22 @@ struct MoviesDownloadSourceScreen: View {
         }
     }
 
+    /// Other servers/qualities to try automatically if this one refuses: closest quality first.
+    private func fallbacks(for option: OfflineDownloadOption) -> [OfflineDownloadAlternateIOS] {
+        allOptions
+            .filter { $0.id != option.id }
+            .sorted { a, b in
+                let da = abs(a.height - option.height), db = abs(b.height - option.height)
+                return da != db ? da < db : a.height > b.height
+            }
+            .prefix(6)
+            .map { o in
+                let fps = o.fps.map { $0 > 0 ? " • \(Int($0.rounded()))fps" : "" } ?? ""
+                return OfflineDownloadAlternateIOS(url: o.url, type: o.type, bitrate: o.bitrate, headers: o.headers,
+                                                   label: o.label + fps, height: o.height)
+            }
+    }
+
     private func start(_ option: OfflineDownloadOption) {
         if let existing, existing.status == .downloading || existing.status == .queued {
             show("جاري تحميل هذا العمل بالفعل (\(existing.qualityLabel))")
@@ -421,7 +440,8 @@ struct MoviesDownloadSourceScreen: View {
             episodeTitle: episode?.title ?? "", qualityLabel: option.label + fps, qualityHeight: option.height,
             sourceURL: option.url, bitrate: option.bitrate, sourceType: option.type, headers: option.headers,
             subtitles: picked, status: .queued, progress: 0, downloadedBytes: 0, totalBytes: 0,
-            localPath: nil, error: nil, createdAt: Date()
+            localPath: nil, error: nil, createdAt: Date(),
+            alternates: fallbacks(for: option)
         )
         manager.start(entry)
         startedID = downloadID
@@ -495,8 +515,10 @@ struct MoviesDownloadsScreen: View {
             }
             Button("إغلاق", role: .cancel) {}
         } message: { entry in
-            if entry.isSeriesEpisode { Text("الموسم \(entry.season ?? 1) • الحلقة \(entry.episode ?? 1)") }
-            else if let error = entry.error, entry.status == .failed { Text(error) }
+            let place = entry.isSeriesEpisode ? "الموسم \(entry.season ?? 1) • الحلقة \(entry.episode ?? 1)" : ""
+            if let error = entry.error, entry.status == .failed {
+                Text(place.isEmpty ? "سبب الفشل: \(error)" : "\(place)\nسبب الفشل: \(error)")
+            } else if !place.isEmpty { Text(place) }
         }
         .fullScreenCover(item: $offline) { entry in OfflinePlaybackView(entry: entry) }
     }
@@ -519,7 +541,9 @@ struct OfflineDownloadCard: View {
                 if entry.totalBytes > 0 { text += " • \(OfflineDownloadManager.formatBytes(entry.downloadedBytes)) / \(OfflineDownloadManager.formatBytes(entry.totalBytes))" }
                 return text
             case .queued: return "في قائمة الانتظار"
-            case .failed: return "فشل التحميل • اضغط مطولاً"
+            case .failed:
+                if let error = entry.error, !error.isEmpty { return "فشل: \(error)" }
+                return "فشل التحميل • اضغط مطولاً"
             }
         }()
         let bar = min(1, max(0, entry.status == .completed ? (MediaProgressStoreIOS.progress(for: entry.progressKey) ?? 0) : entry.progress))

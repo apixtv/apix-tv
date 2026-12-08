@@ -1,6 +1,5 @@
 package com.apix.app.player
 
-import android.app.ActivityManager
 import android.content.Context
 import android.media.MediaCodecList
 import android.net.ConnectivityManager
@@ -25,43 +24,97 @@ object VideoQualityPolicy {
     private const val TAG = "VideoQualityPolicy"
 
     @Volatile private var cached4K: Boolean? = null
+    private const val PREFS = "apix_video_caps"
+    private const val KEY_4K = "hw4k_v2"
+    private const val KEY_4K_CONFIRMED = "hw4k_played"
 
     /** Last computed value; true until the first check so nothing is capped by mistake. */
     val lastKnown4K: Boolean get() = cached4K ?: true
 
+    /**
+     * Real 4K check, in this order (any yes = supported):
+     *  1. this device already played a 2160p picture in our player (remembered);
+     *  2. Media3's own decoder table (the same check the player uses to accept a track)
+     *     has a hardware decoder for H.264/HEVC/VP9/AV1 that handles 3840x2160;
+     *  3. the platform codec list reports such a hardware decoder;
+     *  4. the device outputs a 4K display mode (4K TV boxes and TVs).
+     * The old check returned "no" on low-RAM devices and on decoders that only accepted
+     * 23.976/30 fps, which showed the warning on devices that play 4K fine.
+     */
     fun supports4K(context: Context): Boolean {
         cached4K?.let { return it }
-        val result = runCatching { detect4K(context.applicationContext) }.getOrElse {
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_4K_CONFIRMED, false)) { cached4K = true; return true }
+        val result = runCatching { detect4K(app) }.getOrElse {
             Log.w(TAG, "4K capability check failed", it)
             true
         }
         cached4K = result
+        runCatching { prefs.edit().putBoolean(KEY_4K, result).apply() }
         Log.i(TAG, "Device 4K hardware decode: $result")
         return result
     }
 
-    private fun detect4K(context: Context): Boolean {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        if (am?.isLowRamDevice == true) return false
-        val types = setOf("video/avc", "video/hevc", "video/x-vnd.on2.vp9", "video/av01")
+    /** Called by the player once a 2160p picture is actually being rendered. */
+    fun confirm4KPlayback(context: Context) {
+        if (cached4K == true && confirmedOnce) return
+        confirmedOnce = true
+        cached4K = true
+        runCatching {
+            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_4K_CONFIRMED, true).putBoolean(KEY_4K, true).apply()
+        }
+    }
+    @Volatile private var confirmedOnce = false
+
+    private fun detect4K(context: Context): Boolean =
+        media3Hardware4K() || platformHardware4K() || display4K(context)
+
+    private val MIMES = listOf("video/hevc", "video/avc", "video/x-vnd.on2.vp9", "video/av01")
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun media3Hardware4K(): Boolean = MIMES.any { mime ->
+        val infos = runCatching {
+            androidx.media3.exoplayer.mediacodec.MediaCodecUtil.getDecoderInfos(mime, false, false)
+        }.getOrDefault(emptyList())
+        infos.any { info ->
+            !info.softwareOnly && (info.hardwareAccelerated || Build.VERSION.SDK_INT < 29) &&
+                fourKFrameRates.any { fps ->
+                    runCatching { info.isVideoSizeAndRateSupportedV21(3840, 2160, fps) }.getOrDefault(false)
+                }
+        }
+    }
+
+    private val fourKFrameRates = doubleArrayOf(23.976, 24.0, 25.0, 30.0)
+
+    private fun platformHardware4K(): Boolean {
         val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
         for (info in list.codecInfos) {
             if (info.isEncoder) continue
             val name = info.name.lowercase(Locale.ROOT)
             val software = name.startsWith("omx.google.") || name.startsWith("c2.android.") ||
-                name.contains(".sw.") || name.contains("ffmpeg") ||
-                (Build.VERSION.SDK_INT >= 29 && info.isSoftwareOnly)
+                name.contains("ffmpeg") || (Build.VERSION.SDK_INT >= 29 && info.isSoftwareOnly)
             if (software) continue
             for (type in info.supportedTypes) {
-                if (type.lowercase(Locale.ROOT) !in types) continue
+                if (type.lowercase(Locale.ROOT) !in MIMES) continue
                 val video = runCatching { info.getCapabilitiesForType(type).videoCapabilities }.getOrNull() ?: continue
-                val ok = runCatching { video.areSizeAndRateSupported(3840, 2160, 24.0) }.getOrDefault(false) ||
-                    runCatching { video.areSizeAndRateSupported(2160, 3840, 24.0) }.getOrDefault(false)
-                if (ok) return true
+                val sizeOk = runCatching { video.isSizeSupported(3840, 2160) }.getOrDefault(false) ||
+                    runCatching { video.isSizeSupported(2160, 3840) }.getOrDefault(false)
+                if (!sizeOk) continue
+                val rates = runCatching { video.getSupportedFrameRatesFor(3840, 2160) }.getOrNull()
+                if (rates == null || rates.upper >= 23.0) return true
             }
         }
         return false
     }
+
+    private fun display4K(context: Context): Boolean = runCatching {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
+        dm.displays.any { d ->
+            d.supportedModes.any { m -> maxOf(m.physicalWidth, m.physicalHeight) >= 3840 }
+        }
+    }.getOrDefault(false)
 
     /** Highest height Auto may reach on this device. */
     fun deviceCapHeight(context: Context): Int = if (supports4K(context)) 2160 else 1080

@@ -196,6 +196,14 @@ final class CloudAPI {
         return config.isActive ? config : nil
     }
 
+    /// Admin switch for the player's HDR colour button (system_settings.playerUiConfig.showHdrButton).
+    func fetchShowHdrButton() async -> Bool? {
+        guard let value = try? await fetchSettingValue(key: "playerUiConfig") as? [String: Any] else { return nil }
+        if let flag = value["showHdrButton"] as? Bool { return flag }
+        if let number = value["showHdrButton"] as? NSNumber { return number.boolValue }
+        return false
+    }
+
     private func fetchSettingValue(key: String) async throws -> Any? {
         let safeKey = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
         let data = try await request(path: "/rest/v1/system_settings?key=eq.\(safeKey)&select=value")

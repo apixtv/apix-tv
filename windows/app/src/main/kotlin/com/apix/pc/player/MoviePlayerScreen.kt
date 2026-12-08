@@ -257,6 +257,10 @@ fun MoviePlayerScreen(onClose: () -> Unit) {
             }
         }
 
+        // HDR colour layer (only when the control panel shows the button and the user turned it on).
+        LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { HdrSettings.refresh() } }
+        if (HdrSettings.active && started) HdrColorLayer(Modifier.fillMaxSize())
+
         val cueText by remember(cues, subtitleDelayMs) {
             derivedStateOf { SubtitleCues.at(cues, engine.positionMs - subtitleDelayMs) }
         }
@@ -329,6 +333,7 @@ fun MoviePlayerScreen(onClose: () -> Unit) {
                             }
                             if (servers.isNotEmpty()) PlayerControlButton(icon = CastOutlineIcon, contentDescription = "Server", size = 32) { showServerDialog = true }
                             PlayerControlButton(icon = Icons.Default.ClosedCaption, contentDescription = "Subtitles", size = 32) { showSubtitleDialog = true }
+                            if (HdrSettings.buttonEnabled) HdrToggleButton(on = HdrSettings.userOn, size = 32) { HdrSettings.toggle(); poke() }
                             PlayerControlButton(icon = SettingsOutlineIcon, contentDescription = "Quality", size = 32) { showTrackDialog = true }
                             PlayerControlButton(icon = ResizeOutlineIcon, contentDescription = "Resize", size = 32) { resizeMode = (resizeMode + 1) % 3 }
                             PlayerControlButton(

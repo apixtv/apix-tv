@@ -42,12 +42,24 @@ struct OfflineDownloadIOS: Codable, Identifiable, Hashable {
     var localPath: String?
     var error: String?
     var createdAt: Date
+    /// Remaining fallback sources (optional so downloads saved by older builds still decode).
+    var alternates: [OfflineDownloadAlternateIOS]? = nil
 
     var isMovie: Bool { season == nil && episode == nil }
     var isSeriesEpisode: Bool { !isMovie }
     var progressKey: String {
         MediaProgressStoreIOS.progressKey(itemID: item.id, season: season, episode: episode)
     }
+}
+
+/// Another server/quality tried automatically when the chosen source refuses the download.
+struct OfflineDownloadAlternateIOS: Codable, Hashable {
+    var url: String
+    var type: String
+    var bitrate: Double
+    var headers: [String: String]
+    var label: String
+    var height: Int
 }
 
 /// One downloadable quality offered on the download screen (Android `DownloadOption`).
@@ -231,11 +243,48 @@ final class OfflineDownloadManager: NSObject, ObservableObject {
         } else {
             var request = URLRequest(url: url)
             entry.headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
+            // The background session's default agent ("APiXTV CFNetwork") is refused by many CDNs
+            // that accept the player; send a regular Safari agent when the source gave none.
+            if !entry.headers.keys.contains(where: { $0.caseInsensitiveCompare("User-Agent") == .orderedSame }) {
+                request.setValue(Self.safariAgent, forHTTPHeaderField: "User-Agent")
+            }
             let task = fileSession.downloadTask(with: request)
             task.taskDescription = entry.id
             task.resume()
         }
         Task { await self.saveSubtitles(entry.id) }
+    }
+
+    nonisolated static let safariAgent =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+
+    /// Moves a failed download to its next fallback source. Returns false when none is left.
+    private func tryNextSource(_ id: String) -> Bool {
+        guard var entry = self.entry(id), var rest = entry.alternates, !rest.isEmpty else { return false }
+        let next = rest.removeFirst()
+        // Drop the half-written video of the failed source; saved subtitles stay.
+        if entry.sourceType == "hls", let path = entry.localPath {
+            try? FileManager.default.removeItem(at: URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(path))
+        } else if let path = entry.localPath {
+            try? FileManager.default.removeItem(at: Self.folder(for: id).appendingPathComponent(path))
+        }
+        entry.sourceURL = next.url
+        entry.sourceType = next.type
+        entry.bitrate = next.bitrate
+        entry.headers = next.headers
+        if !next.label.isEmpty { entry.qualityLabel = next.label }
+        entry.qualityHeight = next.height
+        entry.alternates = rest
+        entry.localPath = nil
+        entry.status = .downloading
+        entry.progress = 0
+        entry.downloadedBytes = 0
+        entry.totalBytes = 0
+        entry.error = nil
+        update(id) { $0 = entry }
+        save(force: true)
+        launch(entry)
+        return true
     }
 
     func retry(_ id: String) {
@@ -333,6 +382,20 @@ final class OfflineDownloadManager: NSObject, ObservableObject {
         }
     }
 
+    /// Short, readable reason shown on the card so a failure can be reported precisely.
+    static func describe(_ error: Error) -> String {
+        let ns = error as NSError
+        switch ns.code {
+        case NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost: return "انقطع الإنترنت"
+        case NSURLErrorTimedOut: return "انتهت مهلة الاتصال بالمصدر"
+        case NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost: return "تعذر الوصول إلى المصدر"
+        case NSURLErrorBadServerResponse: return "رد غير صالح من المصدر"
+        default: break
+        }
+        if ns.domain == "APiX.Download" { return ns.localizedDescription }
+        return "\(ns.localizedDescription) (\(ns.domain) \(ns.code))"
+    }
+
     static func formatBytes(_ bytes: Int64) -> String {
         guard bytes > 0 else { return "—" }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
@@ -359,10 +422,12 @@ final class OfflineDownloadManager: NSObject, ObservableObject {
         guard let entry = self.entry(id) else { return }
         if let error {
             if (error as NSError).code == NSURLErrorCancelled { return }
-            update(id) { $0.status = .failed; $0.error = error.localizedDescription }
+            if tryNextSource(id) { return }
+            update(id) { $0.status = .failed; $0.error = Self.describe(error) }
         } else if entry.localPath != nil {
             update(id) { $0.status = .completed; $0.progress = 1 }
         } else {
+            if tryNextSource(id) { return }
             update(id) { $0.status = .failed; $0.error = "لم يكتمل حفظ الملف" }
         }
         save(force: true)

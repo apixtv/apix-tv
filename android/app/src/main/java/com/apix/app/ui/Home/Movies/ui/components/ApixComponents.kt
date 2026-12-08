@@ -75,7 +75,7 @@ fun ApixActionButton(
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
     val active = focused || pressed
-    val scale by animateFloatAsState(if (active) 1.06f else 1f, label = "action_scale")
+    val scale by animateFloatAsState(1f, label = "action_scale")
     val bg by animateColorAsState(if (active) ApixGold else Color.Transparent, label = "action_bg")
     val borderColor by animateColorAsState(
         when { active -> ApixGold; highlighted -> ApixGold; else -> Color(0xFF4A4A4A) },
@@ -332,7 +332,7 @@ fun SectionHeader(
 fun StudioCard(studio: ApixStudio, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "studio_scale")
+    val scale by animateFloatAsState(1f, label = "studio_scale")
     val studioColor = remember(studio.accent) {
         runCatching { Color(android.graphics.Color.parseColor(studio.accent)) }.getOrDefault(ApixGold)
     }
@@ -390,7 +390,7 @@ fun CollectionCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "col_scale")
+    val scale by animateFloatAsState(1f, label = "col_scale")
     val border by animateColorAsState(if (focused) ApixGold else Color(0xFF2A2A2A), label = "col_border")
 
     Box(
@@ -445,7 +445,7 @@ fun PosterCard(item: ApixItem, focused: Boolean = false, onClick: () -> Unit, mo
     val interaction = remember { MutableInteractionSource() }
     val hasFocus by interaction.collectIsFocusedAsState()
     val active = focused || hasFocus
-    val scale by animateFloatAsState(if (active) 1.08f else 1f, label = "poster_scale")
+    val scale by animateFloatAsState(1f, label = "poster_scale")
     val border by animateColorAsState(if (active) ApixGold else Color(0xFF2A2A2A), label = "poster_border")
     val borderWidth = if (active) 3.dp else 1.dp
     Column(modifier = modifier.width(160.dp).clickable(interactionSource = interaction, indication = null, onClick = onClick).focusable(interactionSource = interaction).scale(scale)) {
@@ -643,7 +643,7 @@ fun EpisodeRow(episode: ApixEpisode, onPlay: () -> Unit, modifier: Modifier = Mo
     val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (focused) 1.02f else 1f, label = "ep_scale")
+    val scale by animateFloatAsState(1f, label = "ep_scale")
     val border by animateColorAsState(if (focused) ApixGold else Color(0xFF262626), label = "ep_border")
     val borderWidth = if (focused) 2.5.dp else 1.dp
     val rowClick: () -> Unit = {

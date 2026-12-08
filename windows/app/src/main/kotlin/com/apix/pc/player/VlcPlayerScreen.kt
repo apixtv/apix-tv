@@ -295,6 +295,10 @@ fun VlcPlayerScreen(
             }
         }
 
+        // HDR colour layer (only when the control panel shows the button and the user turned it on).
+        LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { HdrSettings.refresh() } }
+        if (HdrSettings.active && frame != null) HdrColorLayer(Modifier.fillMaxSize())
+
         // ── External subtitles (Android-style appearance + delay) ──
         val cueText by remember(cues, subtitleDelayMs) {
             derivedStateOf { if (activeSubtitleUrl?.startsWith(EMBEDDED_PREFIX) == true) null else SubtitleCues.at(cues, engine.positionMs - subtitleDelayMs) }
@@ -377,6 +381,7 @@ fun VlcPlayerScreen(
                             if (allSubtitles.isNotEmpty()) {
                                 PlayerControlButton(icon = Icons.Default.ClosedCaption, contentDescription = "Subtitles", size = 32) { showSubtitleDialog = true }
                             }
+                            if (HdrSettings.buttonEnabled) HdrToggleButton(on = HdrSettings.userOn, size = 32) { HdrSettings.toggle(); poke() }
                             PlayerControlButton(icon = SettingsOutlineIcon, contentDescription = "Quality", size = 32) { showTrackDialog = true }
                             if (canChangeResize) {
                                 PlayerControlButton(icon = ResizeOutlineIcon, contentDescription = "Resize", size = 32) { currentResizeMode = (currentResizeMode + 1) % 3 }

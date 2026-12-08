@@ -98,7 +98,7 @@ fun ContinueWatchingCard(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val keyState = remember { mutableStateOf(0) }
-    val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "history_scale")
+    val scale by animateFloatAsState(1f, label = "history_scale")
     val border by animateColorAsState(
         if (focused) ApixGold else Color.White.copy(alpha = 0.10f), label = "history_border",
     )

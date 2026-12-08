@@ -451,6 +451,11 @@ fun PlayerScreen(
     var retryCountSameServer by remember { mutableStateOf(0) }
     var retryScheduled by remember { mutableStateOf(false) }
     var showServersButtonEnabled by remember { mutableStateOf(false) }
+    // HDR colour layer: the button exists only when the control panel enables it
+    // (playerUiConfig.showHdrButton); the user's on/off choice is remembered.
+    val playerUiPrefs = remember { context.getSharedPreferences("apix_player_ui", android.content.Context.MODE_PRIVATE) }
+    var showHdrButton by remember { mutableStateOf(playerUiPrefs.getBoolean("show_hdr_button", false)) }
+    var hdrOn by remember { mutableStateOf(playerUiPrefs.getBoolean("hdr_on", false)) }
     var okVideoQualities by remember { mutableStateOf<List<com.apix.app.OkVideoQuality>>(emptyList()) }
 
     var currentOkQualityIndex by remember { mutableStateOf(0) }
@@ -487,7 +492,9 @@ fun PlayerScreen(
                             val v = arr.get(0).asJsonObject.getAsJsonObject("value")
                             val flag = v?.get("showServersButton")?.asBoolean ?: false
                             showServersButtonEnabled = flag
-                            sp.edit().putBoolean("show_servers_button", flag).apply()
+                            val hdrFlag = runCatching { v?.get("showHdrButton")?.asBoolean }.getOrNull() ?: false
+                            showHdrButton = hdrFlag
+                            sp.edit().putBoolean("show_servers_button", flag).putBoolean("show_hdr_button", hdrFlag).apply()
                         }
                     }
                 } catch (_: Throwable) {}
@@ -498,12 +505,15 @@ fun PlayerScreen(
     var controlsResetKey by remember { mutableStateOf(0L) }
     val pipFocusRequester = remember { FocusRequester() }
 
+    // Movies and episodes open stretched to the full screen (cinematic look); the user
+    // can still cycle modes. Live channels keep their configured/default mode.
+    val isVodContent = !config.isLive && (config.isMovie || !config.progressKey.isNullOrBlank())
     val initialResizeMode = remember {
         when (config.forcedAspectRatio) {
             "fit" -> 0
             "stretch", "fill" -> 1
             "16:9", "4:3" -> 2
-            else -> 0
+            else -> if (isVodContent) 1 else 0
         }
     }
 
@@ -534,12 +544,15 @@ fun PlayerScreen(
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
-        // Use Media3's standard LoadControl. The previous custom live buffer policy
-        // changed startup/rebuffer thresholds and was not a decoder-performance fix.
-        ExoPlayer.Builder(context)
+        // Live keeps Media3's standard LoadControl. Movies/episodes read further ahead from
+        // the moment the stream opens (also while paused or on the quality/subtitle menus):
+        // a longer forward buffer, a quicker start, and a byte cap sized to this device's
+        // memory so TV boxes don't run out of RAM. Nothing is re-encoded.
+        val builder = ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
             .setTrackSelector(trackSelector)
-            .build()
+        if (!config.isLive) builder.setLoadControl(buildVodLoadControl(context))
+        builder.build()
     }
     val externalAudioPlayer = remember(config.isLive) {
         val audioTrackSelector = DefaultTrackSelector(context).apply {
@@ -984,6 +997,12 @@ fun PlayerScreen(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) { subtitleTracks = tracks }
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                // A 2160p picture is really being decoded here: remember that this device plays 4K.
+                if (maxOf(videoSize.width, videoSize.height) >= 3800 && minOf(videoSize.width, videoSize.height) >= 1600) {
+                    com.apix.app.player.VideoQualityPolicy.confirm4KPlayback(context)
+                }
+            }
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
                 playerReady = state == Player.STATE_READY
@@ -1250,6 +1269,11 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
+            // Colour layer only; disabled for everyone when the control panel hides the button.
+            if (showHdrButton && hdrOn) {
+                com.apix.app.player.HdrColorLayer(Modifier.fillMaxSize())
+            }
+
             resolvedConfig.logoOverlay?.let { logo ->
                 if (!logo.url.isNullOrEmpty()) {
                     val alignment = when (logo.position) {
@@ -1418,6 +1442,13 @@ fun PlayerScreen(
 
                                 if (!resolvedConfig.subtitles.isNullOrEmpty() || !resolvedConfig.subtitleUrl.isNullOrEmpty() || hasEmbeddedSubtitles) {
                                     PlayerControlButton(icon = Icons.Default.ClosedCaption, contentDescription = "Subtitles", size = 32) { showSubtitleDialog = true }
+                                }
+
+                                if (showHdrButton) {
+                                    com.apix.app.player.HdrToggleButton(on = hdrOn, size = 32) {
+                                        hdrOn = !hdrOn
+                                        playerUiPrefs.edit().putBoolean("hdr_on", hdrOn).apply()
+                                    }
                                 }
 
                                 PlayerControlButton(icon = SettingsOutlineIcon, contentDescription = "Quality", size = 32) { showTrackDialog = true }
@@ -2867,4 +2898,25 @@ fun CinematicProgressBar(
                 .background(Color.White)
         )
     }
+}
+
+
+/** Forward-buffer policy for movies/episodes (see the player builder). */
+@OptIn(UnstableApi::class)
+private fun buildVodLoadControl(context: android.content.Context): androidx.media3.exoplayer.DefaultLoadControl {
+    val am = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+    val lowRam = am?.isLowRamDevice == true
+    val maxBufferMs = if (lowRam) 60_000 else 120_000
+    return androidx.media3.exoplayer.DefaultLoadControl.Builder()
+        .setBufferDurationsMs(
+            /* minBufferMs = */ if (lowRam) 30_000 else 50_000,
+            /* maxBufferMs = */ maxBufferMs,
+            /* bufferForPlaybackMs = */ 1_500,
+            /* bufferForPlaybackAfterRebufferMs = */ 3_000,
+        )
+        // Byte cap stays Media3's default (sized from the selected tracks), so the longer time
+        // window can never use more memory than the standard player would.
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .setBackBuffer(20_000, true)
+        .build()
 }

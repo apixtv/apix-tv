@@ -1085,6 +1085,7 @@ struct NativePlayerView: View {
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var viewModel = NativePlayerCoordinator()
+    @ObservedObject private var hdr = HdrSettingsIOS.shared
     @State private var activeChannel: Channel?
     @State private var showControls = true
     @State private var hideTimer: Timer?
@@ -1127,6 +1128,8 @@ struct NativePlayerView: View {
                 #endif
                 .zIndex(0.5)
 
+            if hdr.active { HdrColorLayerIOS().zIndex(0.8) }
+
             subtitleLayer.zIndex(1)
 
             if let logo = viewModel.logo, let url = URL(string: logo.url ?? "") {
@@ -1162,6 +1165,7 @@ struct NativePlayerView: View {
             forcePortrait(); viewModel.cleanupAll(); hideTimer?.invalidate()
         }
         .task { await resolveAndPlay(current) }
+        .task { await hdr.refresh() }
         .onReceive(feed?.$servers.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { viewModel.appendServers($0) }
         .onReceive(feed?.$subtitles.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()) { viewModel.mergeSubtitles($0) }
         .onChange(of: anyDialog) { open in
@@ -1285,6 +1289,9 @@ struct NativePlayerView: View {
                             }
                             if !viewModel.subtitleTracks.isEmpty || !viewModel.embeddedSubtitles.isEmpty {
                                 PlayerImageButton(systemName: "captions.bubble", size: 32) { showSubtitleDialog = true }
+                            }
+                            if hdr.buttonEnabled {
+                                HdrToggleButtonIOS(on: hdr.userOn, size: 32) { hdr.toggle(); resetTimer() }
                             }
                             PlayerIconButton(type: .settings, size: 32) { showTrackDialog = true }
                             if current.lockAspectRatio != true {

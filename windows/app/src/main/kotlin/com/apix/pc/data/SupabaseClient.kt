@@ -50,6 +50,12 @@ object SupabaseClient {
      * codes (letters and digits) are checked by the `verify-access-code` edge function,
      * bound to this PC's hardware id. Returns null when the server could not be reached.
      */
+    /** One public system_settings value (e.g. playerUiConfig), or null when unreachable. */
+    fun fetchSettingValue(key: String): JSONObject? = runCatching {
+        val raw = get("system_settings?key=eq.${java.net.URLEncoder.encode(key, "UTF-8")}&select=value") ?: return null
+        JSONArray(raw).optJSONObject(0)?.optJSONObject("value")
+    }.getOrNull()
+
     /** Gate screen settings without the master code (Supabase RPC get_public_gate_config). */
     fun fetchGateConfig(): JSONObject? {
         val raw = get("rpc/get_public_gate_config")?.trim() ?: return null

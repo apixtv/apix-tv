@@ -443,7 +443,7 @@ private fun QualityRow(option: DownloadOption, warn: Boolean, waiting: Boolean, 
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
     val active = focused || pressed
-    val scale by animateFloatAsState(if (focused) 1.02f else 1f, label = "q_scale")
+    val scale by animateFloatAsState(1f, label = "q_scale")
     val border by animateColorAsState(if (active) ApixGold else Color.White.copy(alpha = 0.10f), label = "q_border")
     val shape = RoundedCornerShape(18.dp)
     Row(
@@ -597,7 +597,7 @@ private fun DownloadCard(entry: OfflineDownload, onClick: () -> Unit, onLongPres
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val keyState = remember { mutableStateOf(0) }
-    val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "dl_scale")
+    val scale by animateFloatAsState(1f, label = "dl_scale")
     val border by animateColorAsState(if (focused) ApixGold else Color.White.copy(alpha = 0.10f), label = "dl_border")
     val shape = RoundedCornerShape(22.dp)
     val context = LocalContext.current
