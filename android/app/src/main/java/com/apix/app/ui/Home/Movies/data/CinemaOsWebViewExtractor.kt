@@ -266,6 +266,8 @@ object CinemaOsWebViewExtractor {
         onLink: (ExtractorLink) -> Unit,
         onProgress: (String) -> Unit = {},
         onSubtitle: (Subtitle) -> Unit = {},
+        /** Public server label; the default keeps the existing (anime) naming unchanged. */
+        serverLabel: (Int) -> String = { n -> "مصدر سيرفري $n" },
     ) {
         // CinemaOS uses /player/{id} for movies and /player/{id}/{season}/{episode} for episodes.
         val mediaId = resolveTmdbId(item)
@@ -316,7 +318,7 @@ object CinemaOsWebViewExtractor {
             }
             onLink(
                 newExtractorLink(
-                    source = "مصدر سيرفري $serverIndex",
+                    source = serverLabel(serverIndex),
                     name = "Auto",
                     url = candidate.url,
                     type = linkType,

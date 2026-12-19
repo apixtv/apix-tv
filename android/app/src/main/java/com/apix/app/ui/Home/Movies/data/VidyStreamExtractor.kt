@@ -32,6 +32,14 @@ import java.util.concurrent.TimeUnit
 object VidyStreamExtractor {
     private const val TAG = "VidyStream"
     private const val SOURCE_NAME = "سيرفر الرئيسي"
+    /** Stable identity used for server ordering/readiness; never derived from the label text. */
+    const val SOURCE_ID = "vidy_server1"
+    /**
+     * Vidy's API (behind Cloudflare) answers /seed with HTTP 403 {"error":"forbidden"} when the
+     * request carries no Accept-Language. Browsers always send one; verified live: the same
+     * request succeeds with this header and fails without it.
+     */
+    internal const val ACCEPT_LANGUAGE = "en-US,en;q=0.9"
     private const val VIDY_ORIGIN = "https://www.vidy.st"
     private const val API_ORIGIN = "https://api.wecollege.net"
     private const val API_REGION = "miami"
@@ -60,9 +68,10 @@ object VidyStreamExtractor {
         val totalSeasons: Int,
     )
 
-    private data class QualitySource(
+    internal data class QualitySource(
         val label: String,
         val url: String,
+        /** 0 = Auto (adaptive master playlist). */
         val height: Int,
     )
 
@@ -83,6 +92,7 @@ object VidyStreamExtractor {
         withTimeout(RESOLVE_TIMEOUT_MS) {
             withContext(Dispatchers.IO) {
                 val tmdbId = resolveTmdbId(item)
+                stage("TMDB", "id=$tmdbId kind=${item.kind} season=$season episode=$episode")
                 if (tmdbId <= 0) {
                     onProgress("Vidy: TMDB ID غير متوفر")
                     return@withContext
@@ -97,6 +107,7 @@ object VidyStreamExtractor {
                     imdbOverride = imdbId,
                 )
 
+                stage("Metadata", "titleChars=${metadata.title.length} year=${metadata.year.ifBlank { "-" }} imdb=${metadata.imdbId.isNotBlank()} seasons=${metadata.totalSeasons}")
                 if (metadata.title.isBlank()) {
                     onProgress("Vidy: تعذر تحديد عنوان العمل")
                     return@withContext
@@ -117,50 +128,44 @@ object VidyStreamExtractor {
                 )
 
                 val sources = parseQualitySources(sourcesJson)
+                val renditions = sources.count { it.height > 0 }
+                val hasAuto = sources.any { it.height == 0 }
+                stage("JSON", "sources=${sourcesJson.optJSONArray("sources")?.length() ?: 0} playlist=${sourcesJson.has("playlist")}")
+                stage("Quality", "valid=${sources.size} renditions=$renditions auto=$hasAuto")
                 if (sources.isEmpty()) {
-                    val playlist = sourcesJson.optString("playlist").takeIf(::isHttpsUrl)
-                    if (playlist != null) {
-                        onLink(
-                            newExtractorLink(
-                                source = SOURCE_NAME,
-                                name = SOURCE_NAME,
-                                url = playlist,
-                                type = ExtractorLinkType.M3U8,
-                            ) {
-                                quality = 0
-                                referer = "$VIDY_ORIGIN/"
-                                headers = playbackHeaders()
-                            }
-                        )
-                        onProgress("Vidy: لم تُرجع الواجهة جودات منفصلة؛ أُعيد رابط Auto")
-                    } else {
-                        onProgress("Vidy: API لم يُرجع روابط تشغيل")
-                    }
+                    onProgress("Vidy: API لم يُرجع روابط تشغيل")
                     return@withContext
                 }
 
-                // Emit highest resolution first: 4K/2160p down to the lowest advertised quality.
-                sources.sortedByDescending { it.height }.forEach { source ->
+                // Auto (real master playlist) first, then 4K/2160p down to the lowest rendition.
+                // The individual renditions stay selectable; the master stays the Auto choice.
+                sources.forEach { source ->
                     onLink(
                         newExtractorLink(
                             source = SOURCE_NAME,
-                            name = SOURCE_NAME,
+                            name = if (source.height == 0) "Auto" else SOURCE_NAME,
                             url = source.url,
                             type = ExtractorLinkType.M3U8,
                         ) {
+                            sourceId = SOURCE_ID
                             quality = source.height
                             referer = "$VIDY_ORIGIN/"
                             headers = playbackHeaders()
                         }
                     )
                 }
+                stage("Bridge", "emitted=${sources.size}")
 
-                val labels = sources.sortedByDescending { it.height }
-                    .joinToString(", ") { it.label }
-                Log.i(TAG, "Vidy returned ${sources.size} rendition(s): $labels")
-                onProgress("Vidy: تم استخراج ${sources.size} دقات: $labels")
+                val labels = sources.joinToString(", ") { it.label }
+                Log.i(TAG, "Vidy returned ${sources.size} link(s): $labels")
+                onProgress("Vidy: تم استخراج ${sources.size} روابط: $labels")
             }
         }
+    }
+
+    /** Stage log for diagnosis. Never logs seeds, cookies, tokens or signed stream URLs. */
+    private fun stage(name: String, detail: String) {
+        Log.i(TAG, "[$name] $detail")
     }
 
     private fun resolveTmdbId(item: ApixItem): Int {
@@ -247,8 +252,9 @@ object VidyStreamExtractor {
         val seedUrl = "$API_ORIGIN/seed".toHttpUrl().newBuilder()
             .addQueryParameter("mediaId", metadata.tmdbId.toString())
             .build()
-        val seedJson = getText(seedUrl.toString())
+        val seedJson = getText(seedUrl.toString(), "Seed")
         val seed = JSONObject(seedJson).optString("seed")
+        stage("Seed", "valid=${seed.isNotBlank()} chars=${seed.length}")
         require(seed.isNotBlank()) { "Vidy seed API returned an empty seed" }
 
         val builder = "$API_ORIGIN/$API_REGION/sources".toHttpUrl().newBuilder()
@@ -272,29 +278,41 @@ object VidyStreamExtractor {
             builder.addQueryParameter("imdbId", metadata.imdbId)
         }
 
-        val encryptedPayload = getText(builder.build().toString())
-        val decryptedJson = VidyPayload.decode(
-            encodedPayload = encryptedPayload,
-            seed = seed,
-            mediaId = metadata.tmdbId,
-        )
+        val encryptedPayload = getText(builder.build().toString(), "Sources")
+        val decryptedJson = runCatching {
+            VidyPayload.decode(
+                encodedPayload = encryptedPayload,
+                seed = seed,
+                mediaId = metadata.tmdbId,
+            )
+        }.onFailure { stage("VidyPayload", "decode failed: ${it.javaClass.simpleName}") }
+            .getOrThrow()
+        stage("VidyPayload", "decoded chars=${decryptedJson.length}")
         return JSONObject(decryptedJson)
     }
 
-    private fun getText(url: String): String {
-        val request = Request.Builder()
-            .url(url)
-            .get()
-            .header("User-Agent", USER_AGENT)
-            .header("Origin", VIDY_ORIGIN)
-            .header("Referer", "$VIDY_ORIGIN/")
-            // Ask Cloudflare for an uncompressed response. This avoids requiring a Zstandard
-            // library in the Android app; the endpoint's payload itself remains base64 text.
-            .header("Accept-Encoding", "identity")
-            .header("Accept", "*/*")
-            .build()
+    /** Request headers sent to Vidy's API. Exposed for unit tests. */
+    internal fun apiHeaders(): Map<String, String> = linkedMapOf(
+        "User-Agent" to USER_AGENT,
+        "Origin" to VIDY_ORIGIN,
+        "Referer" to "$VIDY_ORIGIN/",
+        "Accept-Language" to ACCEPT_LANGUAGE,
+        // Ask Cloudflare for an uncompressed response. This avoids requiring a Zstandard
+        // library in the Android app; the endpoint's payload itself remains base64 text.
+        "Accept-Encoding" to "identity",
+        "Accept" to "*/*",
+    )
+
+    private fun getText(url: String, stageName: String): String {
+        val builder = Request.Builder().url(url).get()
+        apiHeaders().forEach { (name, value) -> builder.header(name, value) }
+        val request = builder.build()
 
         http.newCall(request).execute().use { response ->
+            stage(
+                stageName,
+                "http=${response.code} encoding=${response.header("Content-Encoding").orEmpty().ifBlank { "identity" }}"
+            )
             if (!response.isSuccessful) {
                 throw IOException("Vidy API HTTP ${response.code} for ${request.url.encodedPath}")
             }
@@ -309,20 +327,40 @@ object VidyStreamExtractor {
         }
     }
 
-    private fun parseQualitySources(root: JSONObject): List<QualitySource> {
-        val array = root.optJSONArray("sources") ?: return emptyList()
+    /**
+     * Parses the decoded payload. Vidy returns BOTH `sources[]` (one HLS media playlist per
+     * resolution) and `playlist` (the real adaptive master). The master is kept as Auto
+     * (quality 0) even when `sources` is not empty; it used to be dropped in that case, which
+     * removed the automatic quality. Result order: Auto first, then highest resolution first.
+     */
+    internal fun parseQualitySources(root: JSONObject): List<QualitySource> {
         val result = LinkedHashMap<String, QualitySource>()
-        for (index in 0 until array.length()) {
+        root.optString("playlist").trim()
+            .takeIf { isHttpsUrl(it) && isHlsPlaylistUrl(it) }
+            ?.let { result[it] = QualitySource(label = "Auto", url = it, height = 0) }
+
+        val array = root.optJSONArray("sources")
+        val renditions = ArrayList<QualitySource>()
+        if (array != null) for (index in 0 until array.length()) {
             val entry = array.optJSONObject(index) ?: continue
             val url = entry.optString("url").trim()
-            if (!isHttpsUrl(url) || !url.contains(".m3u8", ignoreCase = true)) continue
+            if (!isHttpsUrl(url) || !isHlsPlaylistUrl(url) || result.containsKey(url)) continue
 
             val label = entry.optString("quality").ifBlank { "Auto" }
             val height = qualityHeight(label).takeIf { it > 0 } ?: qualityHeight(url)
-            val source = QualitySource(label = label, url = url, height = height)
-            result.putIfAbsent(url, source)
+            if (renditions.none { it.url == url }) {
+                renditions += QualitySource(label = label, url = url, height = height)
+            }
         }
+        renditions.sortedByDescending { it.height }.forEach { result.putIfAbsent(it.url, it) }
         return result.values.toList()
+    }
+
+    /** A playable HLS playlist, never an init segment (init.mp4) or a media segment (.m4s/.ts). */
+    internal fun isHlsPlaylistUrl(url: String): Boolean {
+        val path = runCatching { url.toHttpUrl().encodedPath }.getOrDefault(url).lowercase()
+        if (path.endsWith(".m4s") || path.endsWith(".ts") || path.endsWith(".mp4")) return false
+        return url.contains(".m3u8", ignoreCase = true) || url.contains(".txt", ignoreCase = true)
     }
 
     private fun qualityHeight(value: String): Int {

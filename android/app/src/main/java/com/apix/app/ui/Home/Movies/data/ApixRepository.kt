@@ -1406,37 +1406,70 @@ class ApixRepository(private val context: Context) {
         val vidySucceeded = java.util.concurrent.atomic.AtomicBoolean(false)
         val vixsrcSucceeded = java.util.concurrent.atomic.AtomicBoolean(false)
 
+        // One attempt at a time per primary engine: the retry starts only after the previous
+        // attempt has finished without producing a link (never in parallel with it), at most once,
+        // and is cancelled with this scope when playback is closed.
+        val primaryAttempts = 2
+        val emitVixSrc: (ExtractorLink) -> Unit = { link ->
+            vixsrcSucceeded.set(true)
+            emit(newExtractorLink("سيرفر الأساسي 2", "Auto", link.url, link.type) {
+                sourceId = "vixsrc_server2"
+                quality = 0; referer = link.referer; headers = link.headers
+            })
+        }
+        val onVixSrcSub: (SubtitleData) -> Unit = { sub ->
+            val lang = sub.languageCode?.lowercase(java.util.Locale.ROOT) ?: ""
+            if (lang in setOf("ar", "en")) {
+                val s = sub.copy(source = "internal")
+                if (seenSubtitles.add("${s.languageCode}|${s.url}")) {
+                    onSub(s)
+                }
+            }
+        }
         if (config.enabled && config.vidyEnabled && (tmdb > 0 || item.aniListId > 0)) launch {
-            try {
-                VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, {
-                    vidySucceeded.set(true)
-                    emit(it)
-                }, onProgress)
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Log.w(TAG, "Vidy resolution failed", e) }
+            for (attempt in 1..primaryAttempts) {
+                try {
+                    VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, {
+                        vidySucceeded.set(true)
+                        emit(it)
+                    }, onProgress)
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { Log.w(TAG, "Vidy attempt $attempt failed: ${e.javaClass.simpleName}: ${e.message}") }
+                if (vidySucceeded.get()) break
+                if (attempt < primaryAttempts) { Log.i(TAG, "Retrying Vidy after a failed attempt"); delay(1_500L) }
+            }
         }
         if (config.enabled && config.vixsrcEnabled && tmdb > 0) launch {
-            try {
-                VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
-                    season, episode, { link ->
-                        vixsrcSucceeded.set(true)
-                        emit(newExtractorLink("سيرفر الأساسي 2", "Auto", link.url, link.type) {
-                            quality = 0; referer = link.referer; headers = link.headers
-                        })
-                    }, { sub ->
-                        val lang = sub.languageCode?.lowercase(java.util.Locale.ROOT) ?: ""
-                        if (lang in setOf("ar", "en")) {
-                            val s = sub.copy(source = "internal")
-                            if (seenSubtitles.add("${s.languageCode}|${s.url}")) {
-                                onSub(s)
-                            }
-                        }
-                    })
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Log.w(TAG, "VixSrc resolution failed", e) }
+            for (attempt in 1..primaryAttempts) {
+                try {
+                    VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
+                        season, episode, emitVixSrc, onVixSrcSub)
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { Log.w(TAG, "VixSrc attempt $attempt failed", e) }
+                if (vixsrcSucceeded.get()) break
+                if (attempt < primaryAttempts) { Log.i(TAG, "Retrying VixSrc after a failed attempt"); delay(1_500L) }
+            }
         }
         val isMovie = item.kind == ApixKind.MOVIE && season == null && episode == null
         val isEpisode = item.kind != ApixKind.MOVIE && season != null && episode != null
+        // VidQueen — main source 3 (movies and series episodes only, never anime).
+        if (config.enabled && !isAnime && (isMovie || isEpisode) && tmdb > 0) launch {
+            try {
+                VidQueenWebViewExtractor.resolve(
+                    context = cinemaOsActivity ?: context,
+                    tmdbId = tmdb,
+                    season = if (isEpisode) season else null,
+                    episode = if (isEpisode) episode else null,
+                    onLink = emit,
+                    onSubtitle = { sub ->
+                        // Dedupe by the real file URL only: Arabic, Arabic2, Arabic3… all stay.
+                        if (seenSubtitles.add("${sub.languageCode}|${sub.url}")) onSub(sub)
+                    },
+                    onProgress = onProgress,
+                )
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Log.w(TAG, "VidQueen resolution failed: ${e.javaClass.simpleName}") }
+        }
         if (config.enabled && config.cinemaOsEnabled && (isMovie || isEpisode) && tmdb > 0) launch {
             try {
                 CinemaOsWebViewExtractor.resolve(
@@ -1451,41 +1484,18 @@ class ApixRepository(private val context: Context) {
                         if (seenSubtitles.add("${s.languageCode}|${s.url}")) {
                             onSub(s)
                         }
-                    }
+                    },
+                    // Movies/series: CinemaOS is main source 4 (anime keeps its own labels).
+                    serverLabel = { n ->
+                        when {
+                            isAnime -> "مصدر سيرفري $n"
+                            n <= 1 -> "سيرفر الأساسي 4"
+                            else -> "سيرفر الأساسي 4 - $n"
+                        }
+                    },
                 )
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Log.w(TAG, "CinemaOS resolution failed", e) }
-        }
-
-
-        // Retry in background if one primary server didn't succeed in initial pass
-        launch(Dispatchers.IO) {
-            delay(3500L)
-            if (!vidySucceeded.get() && config.enabled && config.vidyEnabled && (tmdb > 0 || item.aniListId > 0)) {
-                try {
-                    Log.i(TAG, "Retrying Vidy in background...")
-                    VidyStreamExtractor.resolve(context, item.copy(tmdbId = tmdb), season, episode, emit, onProgress)
-                } catch (_: Exception) {}
-            }
-            if (!vixsrcSucceeded.get() && config.enabled && config.vixsrcEnabled && tmdb > 0) {
-                try {
-                    Log.i(TAG, "Retrying VixSrc in background...")
-                    VixSrcResolver.resolve(context, tmdb, item.kind == ApixKind.MOVIE,
-                        season, episode, { link ->
-                            emit(newExtractorLink("سيرفر الأساسي 2", "Auto", link.url, link.type) {
-                                quality = 0; referer = link.referer; headers = link.headers
-                            })
-                        }, { sub ->
-                            val lang = sub.languageCode?.lowercase(java.util.Locale.ROOT) ?: ""
-                            if (lang in setOf("ar", "en")) {
-                                val s = sub.copy(source = "internal")
-                                if (seenSubtitles.add("${s.languageCode}|${s.url}")) {
-                                    onSub(s)
-                                }
-                            }
-                        })
-                } catch (_: Exception) {}
-            }
         }
 
                 // Movie Engine 3 is a separate, ordered Worker failover path. It never calls the

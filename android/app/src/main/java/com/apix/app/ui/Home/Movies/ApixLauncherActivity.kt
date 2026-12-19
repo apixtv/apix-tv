@@ -279,14 +279,18 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String, downloadsSignal: 
                                 val hasAnimeSource2 = currentLinks.any {
                                     it.sourceId == "anime_animeembed" || it.source.contains("مصدر رئيسي 2")
                                 }
-                                val hasServer1 = currentLinks.any { it.source.contains("سيرفر الأساسي") || it.source.contains("Vidy") }
-                                val hasServer2 = currentLinks.any { it.source.contains("سيرفر الأساسي 2") || it.source.contains("VixSrc") }
-                                val hasServer3 = currentLinks.any { it.sourceId?.startsWith("cinemaos") == true || it.source.contains("CinemaOS") || it.source.contains("مصدر سيرفري") }
+                                // Identity by stable sourceId (1 Vidy, 2 VixSrc, 3 VidQueen, 4 CinemaOS),
+                                // never by label text: Vidy's label "سيرفر الرئيسي" never matched
+                                // "سيرفر الأساسي", while VixSrc's "سيرفر الأساسي 2" counted as server 1.
+                                val slots = currentLinks.mapNotNull { com.apix.app.ui.Home.Movies.player.ApixUnifiedPlayback.primarySlot(it) }.toSet()
+                                val hasServer1 = 1 in slots
+                                val hasServer2 = 2 in slots
+                                val hasExtraServer = 3 in slots || 4 in slots
                                 val isAnimeItem = item.isAnime() || item.kind == ApixKind.ANIME || item.isAniList() || item.aniListId > 0
                                 val primaryReady = if (isAnimeItem) {
                                     hasAnimeSource1 && hasAnimeSource2
                                 } else {
-                                    (hasServer1 && hasServer2) || (isMovie && hasServer3 && (hasServer1 || hasServer2))
+                                    (hasServer1 && hasServer2) || (isMovie && hasExtraServer && (hasServer1 || hasServer2))
                                 }
                                 if (primaryReady) {
                                     launchJob?.cancel()

@@ -130,6 +130,25 @@ object ApixUnifiedPlayback {
         return match?.groupValues?.getOrNull(1)?.toIntOrNull()
     }
 
+    /**
+     * Movie/series main sources by stable identity: 1 Vidy, 2 VixSrc, 3 VidQueen, 4 CinemaOS.
+     * Legacy links without these ids are still recognised by their historical labels.
+     */
+    fun primarySlot(link: ExtractorLink): Int? {
+        val sid = link.sourceId.orEmpty()
+        val src = link.source.trim()
+        return when {
+            sid == "vidy_server1" -> 1
+            sid == "vixsrc_server2" -> 2
+            sid == "vidqueen_server3" -> 3
+            sid.startsWith("cinemaos") || extractCinemaServerNumber(link) != null -> 4
+            sid.startsWith("anime_") -> null
+            src == "سيرفر الرئيسي" || src == "سيرفر الأساسي" -> 1
+            src == "سيرفر الأساسي 2" -> 2
+            else -> null
+        }
+    }
+
     fun group(links: List<ExtractorLink>): List<Server> {
         val servers = LinkedHashMap<String, Server>()
         val seenUrls = HashSet<String>()
@@ -147,9 +166,7 @@ object ApixUnifiedPlayback {
                 sid.startsWith("anime_aniembed") -> 4
                 sid.startsWith("anime_animeembed") -> 5
                 sid.startsWith("anime_") -> 6
-                src == "سيرفر الرئيسي" || src == "سيرفر الأساسي" -> 7
-                src == "سيرفر الأساسي 2" -> 8
-                else -> if (extractCinemaServerNumber(link) != null) 9 else 10
+                else -> primarySlot(link)?.let { 6 + it } ?: 11
             }
         }.thenBy { link ->
             extractCinemaServerNumber(link) ?: Int.MAX_VALUE
@@ -190,6 +207,9 @@ object ApixUnifiedPlayback {
                         val qTag = if (link.quality > 0) "${link.quality}p" else link.name.trim()
                         "$baseName - سيرفر ثانوي $qTag"
                     }
+                } else if (link.sourceId == "vidy_server1" || link.sourceId == "vixsrc_server2") {
+                    // Keep the historical public names of servers 1 and 2.
+                    serverName(link.source.ifBlank { link.name }).ifBlank { link.name }
                 } else if (!link.sourceId.isNullOrBlank()) {
                     link.source.trim().ifBlank { link.name }
                 } else {
