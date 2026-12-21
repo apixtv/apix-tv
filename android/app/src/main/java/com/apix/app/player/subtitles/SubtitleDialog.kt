@@ -533,36 +533,11 @@ private fun ChoiceRow(label: String, selected: Boolean, modifier: Modifier = Mod
     }
 }
 
-private fun normalizeLanguageKey(track: SubtitleTrack): String {
-    val lang = track.language.trim().lowercase(Locale.ROOT).substringBefore('-')
-    val label = track.label.trim().lowercase(Locale.ROOT)
-    return when {
-        lang in setOf("ar", "ara", "arb") || label.contains("عرب") || label.contains("arab") -> "ar"
-        lang in setOf("en", "eng") || label.contains("eng") || label.contains("إنجليز") || label.contains("انكليز") -> "en"
-        lang in setOf("fr", "fra", "fre") -> "fr"
-        lang in setOf("es", "spa") -> "es"
-        lang in setOf("de", "ger", "deu") -> "de"
-        lang in setOf("tr", "tur") -> "tr"
-        lang in setOf("it", "ita") -> "it"
-        lang in setOf("ru", "rus") -> "ru"
-        lang.isNotBlank() && lang != "und" -> lang
-        else -> "other"
-    }
-}
+private fun normalizeLanguageKey(track: SubtitleTrack): String =
+    SubtitleLanguages.code(track.language, track.label) ?: "other"
 
-private fun languageDisplayName(key: String): String {
-    return when (key) {
-        "ar" -> "عربي"
-        "en" -> "إنجليزي"
-        "fr" -> "فرنسي"
-        "es" -> "إسباني"
-        "de" -> "ألماني"
-        "tr" -> "تركي"
-        "it" -> "إيطالي"
-        "ru" -> "روسي"
-        else -> "ترجمة إضافية"
-    }
-}
+private fun languageDisplayName(key: String): String =
+    if (key == "other") "ترجمة إضافية" else SubtitleLanguages.nameOf(key) ?: key
 
 private fun formatTrackCount(count: Int): String {
     return when (count) {

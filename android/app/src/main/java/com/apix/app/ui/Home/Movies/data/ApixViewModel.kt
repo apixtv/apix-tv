@@ -151,9 +151,15 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
 
     private val browseVersions = mutableMapOf<String, Int>()
 
+    private val seasonalLoadedDay = HashMap<String, Long>()
+
     fun ensureBrowse(key: String, sort: ApixSort = ApixSort.POPULAR) {
         val old = state.value.browsePages[key]
-        if (old != null && old.sort == sort && (old.loading || old.page > 0)) return
+        // The occasion rail changes every day: a page loaded on an earlier day is reloaded.
+        val staleSeasonal = key.startsWith("seasonal:") && old != null && !old.loading &&
+            seasonalLoadedDay[key] != SeasonalEvents.rotationDay()
+        if (!staleSeasonal && old != null && old.sort == sort && (old.loading || old.page > 0)) return
+        if (key.startsWith("seasonal:")) seasonalLoadedDay[key] = SeasonalEvents.rotationDay()
         fetchBrowse(key, sort, reset = true)
     }
 
@@ -181,7 +187,14 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val more = withContext(Dispatchers.IO) {
-                    if (key.startsWith("seasonal:")) {
+                    if (key == ApixCreators.LIST_KEY) {
+                        repo.fetchCreators(next)
+                    } else if (key == GENRE_ART_KEY) {
+                        repo.fetchGenreArtwork(next)
+                    } else if (key.startsWith("creator:")) {
+                        val parts = key.split(':')
+                        repo.fetchCreatorItems(parts[1], ApixKind.valueOf(parts[2]), next)
+                    } else if (key.startsWith("seasonal:")) {
                         repo.fetchSeasonalItems(key.removePrefix("seasonal:"), next)
                     } else if (key.startsWith("studio:")) {
                         val parts = key.split(':')
@@ -429,3 +442,5 @@ class ApixViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
+/** Browse key of the genre tiles' pictures («استكشف حسب التصنيف»). */
+const val GENRE_ART_KEY = "genreart"

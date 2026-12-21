@@ -601,6 +601,109 @@ class ApixRepository(private val context: Context) {
         return mapTmdb(json.optJSONArray("results"), kind, prefix).filter { !it.isUnreleased() }
     }
 
+    // ------------------------------------------------------------------ «أعظم المنتجين»
+
+    /** TMDB person id + photo path of a creator, cached for 30 days. */
+    private fun creatorPerson(creator: ApixCreator): Pair<Int, String>? {
+        val cacheKey = "creator_person_${creator.slug}"
+        prefs.getString(cacheKey, null)?.split('|')?.let { parts ->
+            val at = parts.getOrNull(0)?.toLongOrNull() ?: 0L
+            val id = parts.getOrNull(1)?.toIntOrNull() ?: 0
+            if (id > 0 && System.currentTimeMillis() - at < 30L * 86_400_000L) return id to parts.getOrNull(2).orEmpty()
+        }
+        val q = java.net.URLEncoder.encode(creator.searchName, "UTF-8")
+        val arr = tmdbCall("", "/3/search/multi?query=$q&page=1", language = "en-US")?.optJSONArray("results") ?: return null
+        val people = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.optString("media_type") == "person" }
+        val person = people.firstOrNull { it.optString("name").equals(creator.searchName, ignoreCase = true) } ?: people.firstOrNull() ?: return null
+        val id = person.optInt("id").takeIf { it > 0 } ?: return null
+        val photo = person.optString("profile_path").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+        prefs.edit().putString(cacheKey, "${System.currentTimeMillis()}|$id|$photo").apply()
+        return id to photo
+    }
+
+    /** The «أعظم المنتجين» list: one item per creator, with the person's photo. */
+    suspend fun fetchCreators(page: Int = 1): List<ApixItem> = kotlinx.coroutines.coroutineScope {
+        if (page > 1 || !gateway.config().timpdEnabled) return@coroutineScope emptyList()
+        ApixCreators.all.map { creator ->
+            async(kotlinx.coroutines.Dispatchers.IO) {
+                val person = runCatching { creatorPerson(creator) }.getOrNull()
+                ApixItem(
+                    id = ApixCreators.itemId(creator),
+                    tmdbId = person?.first ?: 0,
+                    title = creator.name,
+                    originalTitle = creator.searchName,
+                    subtitle = creator.searchName,
+                    posterUrl = person?.second?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w342$it" }.orEmpty(),
+                    tags = listOf("creator"),
+                )
+            }
+        }.awaitAll()
+    }
+
+    /**
+     * A creator's films (TMDB crew credits, highest box office first) or series (the
+     * creator's known series, most-voted first).
+     */
+    suspend fun fetchCreatorItems(slug: String, kind: ApixKind, page: Int = 1): List<ApixItem> = kotlinx.coroutines.coroutineScope {
+        if (!gateway.config().timpdEnabled) return@coroutineScope emptyList()
+        val creator = ApixCreators.bySlug(slug) ?: return@coroutineScope emptyList()
+        if (kind == ApixKind.MOVIE) {
+            val personId = creatorPerson(creator)?.first ?: error("تعذر تحميل أعمال المنتج")
+            val path = "/3/discover/movie?with_crew=$personId&sort_by=revenue.desc&vote_count.gte=20" +
+                "&without_genres=$BLOCKED_GENRES&without_keywords=$BLOCKED_KEYWORDS&page=$page"
+            val json = tmdbCall(tmdbToken(), path) ?: error("تعذر تحميل أعمال المنتج")
+            return@coroutineScope mapTmdb(json.optJSONArray("results"), ApixKind.MOVIE, "creator_${slug.replace('-', '_')}_movie")
+                .filter { !it.isUnreleased() && it.posterUrl.isNotBlank() }
+        }
+        if (page > 1) return@coroutineScope emptyList()
+        val found = creator.series.map { (title, year) ->
+            async(kotlinx.coroutines.Dispatchers.IO) {
+                val q = java.net.URLEncoder.encode(title, "UTF-8")
+                val arr = tmdbCall("", "/3/search/multi?query=$q&page=1")?.optJSONArray("results") ?: return@async null
+                val shows = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { it.optString("media_type") == "tv" }
+                fun yearOf(o: JSONObject) = o.optString("first_air_date").take(4).toIntOrNull()
+                val wanted = year.toIntOrNull()
+                shows.firstOrNull { yearOf(it) == wanted }
+                    ?: shows.firstOrNull { val y = yearOf(it); y != null && wanted != null && kotlin.math.abs(y - wanted) <= 1 }
+            }
+        }.awaitAll().filterNotNull()
+            .distinctBy { it.optInt("id") }
+            .sortedByDescending { it.optInt("vote_count") }
+        mapTmdb(JSONArray(found), ApixKind.SERIES, "creator_${slug.replace('-', '_')}_series")
+            .filter { it.posterUrl.isNotBlank() }
+    }
+
+    /**
+     * Pictures for «استكشف حسب التصنيف»: a backdrop of a popular recent film of each genre,
+     * refreshed every 3 days.
+     */
+    suspend fun fetchGenreArtwork(page: Int = 1): List<ApixItem> = kotlinx.coroutines.coroutineScope {
+        if (page > 1 || !gateway.config().timpdEnabled) return@coroutineScope emptyList()
+        ApixGenres.all.map { genre ->
+            async(kotlinx.coroutines.Dispatchers.IO) {
+                val cacheKey = "genre_art_${genre.slug}"
+                prefs.getString(cacheKey, null)?.let { raw ->
+                    val at = raw.substringBefore('|').toLongOrNull() ?: 0L
+                    val url = raw.substringAfter('|', "")
+                    if (url.isNotBlank() && System.currentTimeMillis() - at < 3L * 86_400_000L) {
+                        return@async ApixItem(id = "genreart:${genre.slug}", title = genre.title, backdropUrl = url)
+                    }
+                }
+                val excluded = if (genre.movieGenreId == 16) BLOCKED_GENRES else "$BLOCKED_GENRES,16"
+                val path = "/3/discover/movie?with_genres=${genre.movieGenreId}&without_genres=$excluded" +
+                    "&sort_by=popularity.desc&vote_count.gte=300&primary_release_date.gte=${ReleaseDates.addDays(-5 * 365)}" +
+                    "&without_keywords=$BLOCKED_KEYWORDS&page=1"
+                val results = tmdbCall("", path)?.optJSONArray("results") ?: return@async null
+                val pick = (0 until results.length()).mapNotNull { results.optJSONObject(it) }
+                    .filterNot { isBlockedContent(it) }
+                    .firstOrNull { it.optString("backdrop_path").let { b -> b.isNotBlank() && b != "null" } } ?: return@async null
+                val url = "https://image.tmdb.org/t/p/w780" + pick.optString("backdrop_path")
+                prefs.edit().putString(cacheKey, "${System.currentTimeMillis()}|$url").apply()
+                ApixItem(id = "genreart:${genre.slug}", title = genre.title, backdropUrl = url)
+            }
+        }.awaitAll().filterNotNull()
+    }
+
     // ------------------------------------------------------------------ similar / occasions / curated
 
     /**
@@ -676,17 +779,38 @@ class ApixRepository(private val context: Context) {
         return found.toList()
     }
 
-    /** Films for an occasion rail («أفلام رأس السنة» …). */
-    suspend fun fetchSeasonalItems(eventId: String, page: Int = 1): List<ApixItem> {
-        if (!gateway.config().timpdEnabled) return emptyList()
-        val event = SeasonalEvents.byId(eventId) ?: return emptyList()
-        val keywords = if (event.seeds.isEmpty()) emptyList() else seasonalKeywordIds(event)
-        val path = if (keywords.isNotEmpty())
-            "/3/discover/movie?with_keywords=${keywords.joinToString("|")}&sort_by=popularity.desc&vote_count.gte=30&without_genres=$BLOCKED_GENRES&without_keywords=$BLOCKED_KEYWORDS&page=$page"
-        else "/3/discover/movie?with_genres=${event.fallbackGenres}&sort_by=popularity.desc&vote_count.gte=300&without_genres=$BLOCKED_GENRES,27&without_keywords=$BLOCKED_KEYWORDS&page=$page"
-        val json = tmdbCall(tmdbToken(), path) ?: error("تعذر تحميل أفلام المناسبة")
-        return mapTmdb(json.optJSONArray("results"), ApixKind.MOVIE, "seasonal_movie_${event.id}")
-            .filter { !it.isUnreleased() && it.posterUrl.isNotBlank() }
+    private val seasonalPools = java.util.concurrent.ConcurrentHashMap<String, List<ApixItem>>()
+
+    /**
+     * Films for an occasion rail («أفلام رأس السنة» …). The rail changes every day at
+     * 00:00 (Baghdad time): the day's list is a fresh, stable shuffle of the occasion's
+     * best-known films, so the same day shows the same films and the next day new ones.
+     */
+    suspend fun fetchSeasonalItems(eventId: String, page: Int = 1): List<ApixItem> = kotlinx.coroutines.coroutineScope {
+        if (!gateway.config().timpdEnabled) return@coroutineScope emptyList()
+        val event = SeasonalEvents.byId(eventId) ?: return@coroutineScope emptyList()
+        val day = SeasonalEvents.rotationDay()
+        val poolKey = "${event.id}@$day"
+        val pool = seasonalPools[poolKey] ?: run {
+            val keywords = if (event.seeds.isEmpty()) emptyList() else seasonalKeywordIds(event)
+            val pages = (1..SEASONAL_POOL_PAGES).map { p ->
+                async(kotlinx.coroutines.Dispatchers.IO) {
+                    val path = if (keywords.isNotEmpty())
+                        "/3/discover/movie?with_keywords=${keywords.joinToString("|")}&sort_by=popularity.desc&vote_count.gte=30&without_genres=$BLOCKED_GENRES&without_keywords=$BLOCKED_KEYWORDS&page=$p"
+                    else "/3/discover/movie?with_genres=${event.fallbackGenres}&sort_by=popularity.desc&vote_count.gte=300&without_genres=$BLOCKED_GENRES,27&without_keywords=$BLOCKED_KEYWORDS&page=$p"
+                    tmdbCall(tmdbToken(), path)?.let { mapTmdb(it.optJSONArray("results"), ApixKind.MOVIE, "seasonal_movie_${event.id}") }
+                }
+            }.awaitAll()
+            if (pages.all { it == null }) error("تعذر تحميل أفلام المناسبة")
+            val all = pages.filterNotNull().flatten()
+                .filter { !it.isUnreleased() && it.posterUrl.isNotBlank() }
+                .distinctBy { it.id }
+            SeasonalEvents.dailyOrder(all, event.id, day).also { list ->
+                seasonalPools.keys.removeAll { it.startsWith("${event.id}@") }
+                seasonalPools[poolKey] = list
+            }
+        }
+        pool.drop((page - 1) * SEASONAL_PAGE_SIZE).take(SEASONAL_PAGE_SIZE)
     }
 
     /** «جوائز الأوسكار»: Best Picture winners, newest first (looked up by title + year). */
@@ -2074,6 +2198,8 @@ class ApixRepository(private val context: Context) {
         private const val BLOCKED_GENRE_DOC = 99
         private const val BLOCKED_GENRE_MUSIC = 10402
         private const val BLOCKED_GENRES = "99,10402"
+        private const val SEASONAL_POOL_PAGES = 5
+        private const val SEASONAL_PAGE_SIZE = 20
 
         /**
          * TIMPD keyword ids removed from every browse request:

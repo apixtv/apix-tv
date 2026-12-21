@@ -497,7 +497,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String, downloadsSignal: 
         val activeRoute = route
         val isDedicatedScreen = activeRoute is ApixRoute.Detail || activeRoute is ApixRoute.Search ||
             activeRoute is ApixRoute.Download || activeRoute is ApixRoute.Downloads ||
-            (activeRoute is ApixRoute.Browse && (activeRoute.sectionId.startsWith("collection:") || activeRoute.sectionId.startsWith("studio:") || activeRoute.sectionId.startsWith("genre:"))) ||
+            (activeRoute is ApixRoute.Browse && (activeRoute.sectionId.startsWith("collection:") || activeRoute.sectionId.startsWith("studio:") || activeRoute.sectionId.startsWith("genre:") || activeRoute.sectionId.startsWith("creator:") || activeRoute.sectionId == com.apix.app.ui.Home.Movies.data.ApixCreators.LIST_KEY)) ||
             (activeRoute is ApixRoute.Browse && activeRoute.sectionId == com.apix.app.ui.Home.Movies.data.ApixSectionCategory.MOVIE_COLLECTIONS.key)
         if (isDedicatedScreen) {
             // Full-Screen Dedicated Screen for Detail: hide side nav and bottom nav completely

@@ -575,11 +575,7 @@ fun PlayerScreen(
                     val format = mediaGroup.getFormat(i)
                     val lang = format.language ?: "und"
                     val languageTag = lang.substringBefore('-').lowercase()
-                    val label = when (languageTag) {
-                        "ar", "ara" -> "عربي"
-                        "en", "eng" -> "انكليزي"
-                        else -> "ترجمة إضافية"
-                    }
+                    val label = com.apix.app.player.subtitles.SubtitleLanguages.displayName(lang, format.label)
                     list.add(com.apix.app.data.SubtitleTrack(url = "embedded:$groupIndex:$i", language = lang, label = label, source = "embedded"))
                 }
             }
@@ -927,6 +923,7 @@ fun PlayerScreen(
         }
     }
 
+    val brokenSubtitles = remember { mutableStateListOf<String>() }
     suspend fun selectExternalSubtitle(track: SubtitleTrack): Boolean {
         if (track.url.isBlank()) {
             Log.w("PlayerScreen", "Subtitle URL is empty")
@@ -934,6 +931,14 @@ fun PlayerScreen(
         }
         // Keep the provider's direct HTTP(S) URL. Do not download it into cache or convert it
         // to file://; the subtitle DataSource below applies Vidy's own request headers.
+        // A file whose text was already destroyed at its source (only "�" left) is skipped so
+        // it never replaces a working subtitle.
+        if (track.url.startsWith("http") &&
+            SubtitleProbe.check(resolvedConfig, track) == com.apix.app.player.subtitles.SubtitleText.Health.BROKEN) {
+            Log.w("PlayerScreen", "Skipping broken subtitle: ${track.url.substringBefore('?')}")
+            brokenSubtitles.add(track.url)
+            return false
+        }
         val position = player.currentPosition
         val playing = player.playWhenReady
         // Metadata can arrive in a separate StateFlow update from the first video link.
@@ -980,13 +985,17 @@ fun PlayerScreen(
                     language in setOf("ar", "ara", "arab", "arabic") ||
                         track.label.contains("عرب") || track.label.contains("arab", ignoreCase = true)
                 }
-                ?.firstOrNull { it.url.isNotBlank() && (subtitleAttempts[it.url] ?: 0) < 2 }
-            if (arabic != null) subScope.launch {
+                ?.filter { it.url.isNotBlank() && it.url !in brokenSubtitles && (subtitleAttempts[it.url] ?: 0) < 2 }
+                .orEmpty()
+            if (arabic.isNotEmpty()) subScope.launch {
                 subtitleSelecting = true
-                subtitleAttempts[arabic.url] = (subtitleAttempts[arabic.url] ?: 0) + 1
                 try {
-                    Log.i("PlayerScreen", "Auto-select Arabic subtitle: language=${arabic.language}, mime=${arabic.mimeType}, url=${arabic.url.substringBefore('?')}")
-                    if (selectExternalSubtitle(arabic)) subtitleChosen = true
+                    // Try the Arabic versions in order; a broken one is skipped for the next.
+                    for (candidate in arabic) {
+                        subtitleAttempts[candidate.url] = (subtitleAttempts[candidate.url] ?: 0) + 1
+                        Log.i("PlayerScreen", "Auto-select Arabic subtitle: language=${candidate.language}, mime=${candidate.mimeType}, url=${candidate.url.substringBefore('?')}")
+                        if (selectExternalSubtitle(candidate)) { subtitleChosen = true; break }
+                    }
                 } finally {
                     subtitleSelecting = false
                 }
@@ -1529,7 +1538,11 @@ fun PlayerScreen(
                                     .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                                     .addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(index))).build()
                             }
-                        } else subScope.launch { selectExternalSubtitle(track) }
+                        } else subScope.launch {
+                            if (!selectExternalSubtitle(track) && track.url in brokenSubtitles) {
+                                android.widget.Toast.makeText(context, "هذه الترجمة تالفة من مصدرها، اختر نسخة أخرى", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
                     },
                     onDismiss = { showSubtitleDialog = false },
                     onAddExternal = { track ->
@@ -1720,7 +1733,9 @@ fun FallbackServerSelectionDialog(
     onDismiss: () -> Unit
 ) {
     val isTv = isSystemInTvMode()
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // Two levels: main sources, then the servers of the opened source. Back closes the level.
+    var openGroup by remember { mutableStateOf<String?>(null) }
+    Dialog(onDismissRequest = { if (openGroup != null) openGroup = null else onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(modifier = Modifier
             .fillMaxWidth(0.5f)
             .fillMaxHeight(if (isTv) 0.6f else 0.85f)
@@ -1728,8 +1743,16 @@ fun FallbackServerSelectionDialog(
             .background(Color(0xFF111111))
             .border(if (isTv) 2.dp else 0.dp, Color.White.copy(0.2f), RoundedCornerShape(12.dp))) {
             Column(Modifier.fillMaxSize()) {
-                Text("اختر السيرفر", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp))
+                Text(openGroup ?: "اختر السيرفر", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp))
                 HorizontalDivider(color = Color(0xFF222222))
+                if (com.apix.app.player.ServerMenu.hasGroups(servers)) {
+                    GroupedServerList(
+                        servers = servers, currentUrl = currentUrl, primaryUrl = primaryUrl, isTv = isTv,
+                        openGroup = openGroup, onOpenGroup = { openGroup = it },
+                        onSelectPrimary = onSelectPrimary, onSelect = onSelect,
+                        modifier = Modifier.weight(1f).padding(8.dp),
+                    )
+                } else
                 LazyColumn(
                     Modifier
                         .weight(1f)
@@ -1782,6 +1805,102 @@ fun FallbackServerSelectionDialog(
                     .padding(12.dp), contentAlignment = Alignment.Center) {
                     Text("إغلاق", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServerMenuRow(
+    title: String,
+    subtitle: String? = null,
+    active: Boolean,
+    isTv: Boolean,
+    chevron: Boolean = false,
+    back: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isTv && isFocused) Color.White.copy(0.1f) else if (active) Color(0xFF2A2A2A) else Color.Transparent)
+            .then(if (isTv && isFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .clickable(interactionSource = interactionSource, indication = null) { onClick() }
+            .focusable(interactionSource = interactionSource)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (back) "‹ رجوع" else title,
+                color = if (active || isFocused) Gold else Color.White, fontSize = 14.sp,
+                fontWeight = if (chevron || active) FontWeight.Bold else FontWeight.Normal,
+            )
+            if (!subtitle.isNullOrBlank()) Text(subtitle, color = Color.White.copy(0.5f), fontSize = 11.sp)
+        }
+        when {
+            active -> Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
+            chevron -> Text("›", color = Color.White.copy(0.6f), fontSize = 20.sp)
+        }
+    }
+}
+
+/** «مصدر رئيسي 1…4» first; opening one lists its servers («سيرفر متعدد 1»، «سيرفر 1080»…). */
+@Composable
+private fun GroupedServerList(
+    servers: List<com.apix.app.data.FallbackServer>,
+    currentUrl: String,
+    primaryUrl: String,
+    isTv: Boolean,
+    openGroup: String?,
+    onOpenGroup: (String?) -> Unit,
+    onSelectPrimary: () -> Unit,
+    onSelect: (Int, com.apix.app.data.FallbackServer) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    fun isActive(s: com.apix.app.data.FallbackServer) = s.url == currentUrl || s.qualities.orEmpty().any { it.url == currentUrl }
+    val rows = remember(servers) { com.apix.app.player.ServerMenu.rows(servers) }
+    val firstFocus = remember(openGroup) { FocusRequester() }
+    LaunchedEffect(openGroup) { if (isTv) runCatching { firstFocus.requestFocus() } }
+    val group = rows.filterIsInstance<com.apix.app.player.ServerMenu.Row.Group>().firstOrNull { it.name == openGroup }
+    LazyColumn(modifier) {
+        if (group == null) {
+            if (servers.none { it.url == primaryUrl || it.qualities.orEmpty().any { q -> q.url == primaryUrl } }) item {
+                ServerMenuRow("السيرفر الأساسي", active = currentUrl == primaryUrl, isTv = isTv, onClick = onSelectPrimary)
+            }
+            itemsIndexed(rows) { pos, row ->
+                val fr = if (pos == 0) firstFocus else null
+                when (row) {
+                    is com.apix.app.player.ServerMenu.Row.Group -> {
+                        val count = row.indices.size
+                        ServerMenuRow(
+                            row.name,
+                            subtitle = if (count == 1) "سيرفر واحد" else if (count == 2) "سيرفران" else "$count سيرفرات",
+                            active = row.indices.any { isActive(servers[it]) }, isTv = isTv, chevron = true,
+                            focusRequester = fr, onClick = { onOpenGroup(row.name) },
+                        )
+                    }
+                    is com.apix.app.player.ServerMenu.Row.Single -> {
+                        val s = servers[row.index]
+                        ServerMenuRow(s.name ?: "سيرفر بديل ${row.index + 1}", active = isActive(s), isTv = isTv,
+                            focusRequester = fr, onClick = { onSelect(row.index, s) })
+                    }
+                }
+            }
+        } else {
+            item { ServerMenuRow("", active = false, isTv = isTv, back = true, onClick = { onOpenGroup(null) }) }
+            val entries = com.apix.app.player.ServerMenu.entries(servers, group.indices)
+            itemsIndexed(entries) { pos, entry ->
+                val s = servers[entry.index]
+                ServerMenuRow(entry.label, active = isActive(s), isTv = isTv,
+                    focusRequester = if (pos == 0) firstFocus else null,
+                    onClick = { onSelect(entry.index, s) })
             }
         }
     }
@@ -2465,8 +2584,13 @@ private fun buildMediaSourceWithDrm(
         .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
         .build()
     // DefaultDataSource adds file:// (shifted or unpacked subtitles) while HTTP(S) stays on OkHttp.
-    val subtitleDataSource = androidx.media3.datasource.DefaultDataSource.Factory(
-        context, buildDataSourceFactory(config, subtitleTrack?.headers.orEmpty())
+    // Every subtitle is converted to UTF-8 first (Windows-1256 Arabic, UTF-16, double-encoded
+    // files…), otherwise Media3 shows rows of "�" instead of the text.
+    val subtitleDataSource = com.apix.app.player.subtitles.Utf8SubtitleDataSource.Factory(
+        androidx.media3.datasource.DefaultDataSource.Factory(
+            context, buildDataSourceFactory(config, subtitleTrack?.headers.orEmpty())
+        ),
+        subtitleTrack?.language,
     )
     val subtitleSource = androidx.media3.exoplayer.source.SingleSampleMediaSource.Factory(subtitleDataSource)
         .createMediaSource(subtitleConfiguration, C.TIME_UNSET)
@@ -2919,4 +3043,39 @@ private fun buildVodLoadControl(context: android.content.Context): androidx.medi
         .setPrioritizeTimeOverSizeThresholds(false)
         .setBackBuffer(20_000, true)
         .build()
+}
+
+
+/** Downloads a subtitle once (with its own headers) to see whether its text survived. */
+private object SubtitleProbe {
+    private val client by lazy {
+        com.apix.app.security.SecureNetwork.builder()
+            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .followRedirects(true).followSslRedirects(true).build()
+    }
+
+    suspend fun check(config: PlayerConfig, track: SubtitleTrack): com.apix.app.player.subtitles.SubtitleText.Health? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val builder = okhttp3.Request.Builder().url(track.url)
+                var userAgent = config.headers?.userAgent
+                    ?: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                config.headers?.referer?.let { builder.header("Referer", it) }
+                config.headers?.cookie?.let { builder.header("Cookie", it) }
+                config.headers?.origin?.let { builder.header("Origin", it) }
+                (config.customHeaders.orEmpty() + track.headers.orEmpty()).forEach { (k, v) ->
+                    if (k.equals("User-Agent", true)) userAgent = v else builder.header(k, v)
+                }
+                builder.header("User-Agent", userAgent)
+                client.newCall(builder.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val bytes = resp.body?.bytes() ?: return@use null
+                    val result = com.apix.app.player.subtitles.SubtitleText.decode(bytes, track.language)
+                    // The converted text is reused by the player's subtitle source.
+                    com.apix.app.player.subtitles.SubtitleTextCache.put(track.url, result.text.toByteArray(Charsets.UTF_8))
+                    result.health
+                }
+            }.getOrNull()
+        }
 }

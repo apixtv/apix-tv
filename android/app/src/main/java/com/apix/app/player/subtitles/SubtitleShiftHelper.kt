@@ -59,12 +59,14 @@ object SubtitleShiftHelper {
         return try {
             if (url.startsWith("file://")) {
                 val path = Uri.parse(url).path ?: return null
-                return File(path).readText(Charsets.UTF_8)
+                return SubtitleText.decode(File(path).readBytes()).text
             }
             val builder = Request.Builder().url(url)
             headers.forEach { (k, v) -> builder.header(k, v) }
             client.newCall(builder.build()).execute().use { resp ->
-                if (resp.isSuccessful) resp.body?.string() else null
+                // Decode the bytes ourselves: body.string() assumes UTF-8 and garbles
+                // Windows-1256 Arabic files.
+                if (resp.isSuccessful) resp.body?.bytes()?.let { SubtitleText.decode(it).text } else null
             }
         } catch (e: Exception) {
             Log.w(TAG, "Error fetching subtitle for shifting: ${e.message}")

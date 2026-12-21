@@ -43,6 +43,31 @@ object SeasonalEvents {
         SeasonalEvent("eid_adha", "أفلام عيد الأضحى", fallbackGenres = "10751|35"),
     )
 
+    /** Hour (Baghdad time) at which the occasion rail switches to the next day's films. */
+    const val ROTATION_HOUR = 0
+
+    /** Day counter for the rail's daily rotation; it ticks over at [ROTATION_HOUR]. */
+    fun rotationDay(now: Calendar = Calendar.getInstance(zone)): Long {
+        val c = now.clone() as Calendar
+        c.add(Calendar.HOUR_OF_DAY, -ROTATION_HOUR)
+        return dayNumber(c)
+    }
+
+    /**
+     * The day's order of an occasion's films: a shuffle that is stable for one day and
+     * different the next, so the rail shows new films every day without repeating the
+     * previous day's first row when the pool is big enough.
+     */
+    fun <T> dailyOrder(items: List<T>, eventId: String, day: Long): List<T> {
+        if (items.size <= 1) return items
+        val rnd = java.util.Random(day * 1_000_003L + eventId.hashCode())
+        val shuffled = items.toMutableList()
+        java.util.Collections.shuffle(shuffled, rnd)
+        // Rotate by a day-dependent row so consecutive days never start on the same films.
+        val shift = ((day % 7) * 12 % shuffled.size).toInt()
+        return shuffled.drop(shift) + shuffled.take(shift)
+    }
+
     fun byId(id: String): SeasonalEvent? = all.firstOrNull { it.id == id }
     fun browseKey(event: SeasonalEvent) = "seasonal:${event.id}"
     fun fromKey(key: String): SeasonalEvent? = if (key.startsWith("seasonal:")) byId(key.removePrefix("seasonal:")) else null

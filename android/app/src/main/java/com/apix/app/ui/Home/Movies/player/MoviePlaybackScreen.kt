@@ -268,6 +268,7 @@ fun parseMovieConfig(root: JSONObject, context: Context? = null): PlayerConfig {
                 forcedAspectRatio = server.optString("forcedAspectRatio").takeIf { it.isNotBlank() },
                 lockAspectRatio = if (server.has("lockAspectRatio")) server.optBoolean("lockAspectRatio") else null,
                 webViewOrientation = server.optString("webViewOrientation").takeIf { it.isNotBlank() },
+                group = server.optString("group").takeIf { it.isNotBlank() },
             ))
         }
     }

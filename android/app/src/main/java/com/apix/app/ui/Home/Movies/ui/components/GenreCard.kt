@@ -53,7 +53,7 @@ fun genreIcon(slug: String): ImageVector = when (slug) {
 
 /** Genre tile for "استكشف حسب التصنيف": vector artwork on the genre's gradient, gold focus. */
 @Composable
-fun GenreCard(genre: ApixGenre, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun GenreCard(genre: ApixGenre, onClick: () -> Unit, modifier: Modifier = Modifier, imageUrl: String? = null) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "genre_scale")
@@ -71,15 +71,26 @@ fun GenreCard(genre: ApixGenre, onClick: () -> Unit, modifier: Modifier = Modifi
             .background(Brush.linearGradient(listOf(start, end)))
             .border(if (focused) 3.dp else 1.dp, border, RoundedCornerShape(20.dp)),
     ) {
-        // Large tilted artwork bleeding off the corner, plus a soft light glow behind it.
-        Box(
-            Modifier.align(Alignment.CenterEnd).offset(x = 26.dp).size(110.dp)
-                .background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)), CircleShape)
-        )
-        Icon(
-            icon, contentDescription = null, tint = Color.White.copy(alpha = 0.30f),
-            modifier = Modifier.align(Alignment.CenterEnd).offset(x = 18.dp, y = 10.dp).size(92.dp).rotate(-14f),
-        )
+        if (!imageUrl.isNullOrBlank()) {
+            // A still from a popular film of this genre, darkened so the name stays readable,
+            // with a light wash of the genre's colour.
+            coil.compose.AsyncImage(
+                model = imageUrl, contentDescription = genre.title,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            )
+            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(start.copy(alpha = 0.35f), Color.Transparent))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))))
+        } else {
+            // Large tilted artwork bleeding off the corner, plus a soft light glow behind it.
+            Box(
+                Modifier.align(Alignment.CenterEnd).offset(x = 26.dp).size(110.dp)
+                    .background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.28f), Color.Transparent)), CircleShape)
+            )
+            Icon(
+                icon, contentDescription = null, tint = Color.White.copy(alpha = 0.30f),
+                modifier = Modifier.align(Alignment.CenterEnd).offset(x = 18.dp, y = 10.dp).size(92.dp).rotate(-14f),
+            )
+        }
         Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
             Box(
                 Modifier.size(34.dp).background(Color.Black.copy(alpha = 0.28f), CircleShape),

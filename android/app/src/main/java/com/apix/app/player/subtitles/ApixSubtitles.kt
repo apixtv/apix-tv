@@ -39,18 +39,5 @@ object ApixSubtitles {
         } catch (_: Throwable) { null }
     }
 
-    fun decode(b: ByteArray): String {
-        if (b.size >= 3 && b[0] == 0xEF.toByte() && b[1] == 0xBB.toByte() && b[2] == 0xBF.toByte())
-            return String(b, 3, b.size - 3, Charsets.UTF_8)
-        if (b.size >= 2 && b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte()) return String(b, Charsets.UTF_16LE).trimStart('\uFEFF')
-        if (b.size >= 2 && b[0] == 0xFE.toByte() && b[1] == 0xFF.toByte()) return String(b, Charsets.UTF_16BE).trimStart('\uFEFF')
-        return try {
-            Charsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(b)).toString()
-        } catch (_: CharacterCodingException) {
-            String(b, Charset.forName("windows-1256"))
-        }
-    }
+    fun decode(b: ByteArray): String = SubtitleText.decode(b).text
 }

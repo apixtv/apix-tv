@@ -72,8 +72,11 @@ fun SectionScreen(
     val genre = if (sectionId?.startsWith("genre:") == true) ApixGenres.bySlug(sectionId.removePrefix("genre:")) else null
     // «أفلام رأس السنة»… opened from the occasion rail's «المزيد».
     val seasonal = sectionId?.let { SeasonalEvents.fromKey(it) }
-    val moviesOnly = seasonal != null || studioId?.lowercase() in MOVIES_ONLY_STUDIOS
-    val isGrouped = isStudio || genre != null || seasonal != null
+    // «أعظم المنتجين»: the list of creators, and one creator's films / series.
+    val isCreatorsList = sectionId == ApixCreators.LIST_KEY
+    val creator = if (sectionId?.startsWith("creator:") == true) ApixCreators.bySlug(sectionId.removePrefix("creator:")) else null
+    val moviesOnly = seasonal != null || studioId?.lowercase() in MOVIES_ONLY_STUDIOS || (creator != null && creator.series.isEmpty())
+    val isGrouped = isStudio || genre != null || seasonal != null || creator != null
 
     val isCollectionDetail = sectionId?.startsWith("collection:") == true
     val collectionId = if (isCollectionDetail) sectionId.orEmpty().removePrefix("collection:") else null
@@ -98,12 +101,13 @@ fun SectionScreen(
     }
 
     // For studio view: 0 = Movies, 1 = Series
-    var studioTab by rememberSaveable(studioId, genre?.slug) { mutableIntStateOf(0) }
+    var studioTab by rememberSaveable(studioId, genre?.slug, creator?.slug) { mutableIntStateOf(0) }
     val studioKind = if (studioTab == 0 || moviesOnly || (genre != null && genre.tvGenreId == null)) ApixKind.MOVIE else ApixKind.SERIES
     val browseKey = when {
         studioId != null -> BrowseRules.studioKey(studioId, studioKind)
         genre != null -> BrowseRules.genreKey(genre.slug, studioKind)
         seasonal != null -> SeasonalEvents.browseKey(seasonal)
+        creator != null -> ApixCreators.browseKey(creator.slug, studioKind)
         else -> sectionId
     }
     val selectorKey = sectionId ?: kind.name
@@ -130,13 +134,14 @@ fun SectionScreen(
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         AppTopBar(
-            title = studio?.name ?: genre?.title ?: seasonal?.title ?: collectionItem?.title ?: title,
+            title = studio?.name ?: genre?.title ?: seasonal?.title ?: creator?.name
+                ?: (if (isCreatorsList) "أعظم المنتجين" else null) ?: collectionItem?.title ?: title,
             onBack = if (sectionId != null) onBack else null,
         )
 
         // Sort lives only inside sub-sections (a category, studio…), never on the main tab screens.
         if (sectionId != null && !isCollectionDetail && sectionId != ApixSectionCategory.MOVIE_COLLECTIONS.key &&
-            seasonal == null && !studioId.equals("oscar", true)) {
+            seasonal == null && creator == null && !isCreatorsList && !studioId.equals("oscar", true)) {
             // Absolute left placement even though the surrounding screen is RTL.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)) {
@@ -172,7 +177,7 @@ fun SectionScreen(
             }
         }
 
-        if ((isStudio && studio != null) || genre != null || seasonal != null) {
+        if ((isStudio && studio != null) || genre != null || seasonal != null || creator != null) {
             // Dedicated Studio / Genre Screen split into Movies and Series
             if ((genre == null || genre.tvGenreId != null) && !moviesOnly) Row(
                 modifier = Modifier
@@ -231,6 +236,28 @@ fun SectionScreen(
                                 })
                             }
                         }
+                    }
+                }
+            }
+                } else if (isCreatorsList) {
+            // «أعظم المنتجين» → «المزيد»: every creator, in rank order.
+            val creators = studioPage?.items.orEmpty()
+            if (creators.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (studioPage?.loading != false) CircularProgressIndicator(color = ApixGold)
+                    else Text(studioPage?.error ?: "تعذر التحميل", color = Color.White)
+                }
+            } else {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(minSize = 124.dp),
+                    contentPadding = PaddingValues(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    itemsIndexed(creators, key = { _, item -> item.id }) { idx, item ->
+                        CreatorCard(item = item, rank = idx + 1, onClick = { onOpenSection(item.id) })
                     }
                 }
             }

@@ -56,6 +56,8 @@ object ApixUnifiedPlayback {
         val audioSources: List<AudioSource> = emptyList(),
         val forcedAspectRatio: String? = null,
         val lockAspectRatio: Boolean = false,
+        /** «مصدر رئيسي N» this server came from (display grouping only). */
+        val mainSource: String? = null,
         val webViewOrientation: String? = null,
         val drmLicenseHeaders: Map<String, String> = emptyMap(),
     )
@@ -149,6 +151,23 @@ object ApixUnifiedPlayback {
         }
     }
 
+    /**
+     * «مصدر رئيسي N» a link belongs to, for the player's two-level server menu. Only the
+     * label is derived here; links, ids and names stay exactly as the sources produced them.
+     */
+    fun mainSourceOf(link: ExtractorLink, display: String = link.source): String? {
+        val sid = link.sourceId.orEmpty().lowercase(Locale.ROOT)
+        if (sid.startsWith("anime_")) {
+            Regex("""مصدر\s*رئيسي\s*(\d+)""").find(display)?.groupValues?.get(1)?.let { return "مصدر رئيسي $it" }
+            return when {
+                sid.startsWith("anime_aniembed") -> "مصدر رئيسي 1"
+                sid.startsWith("anime_animeembed") -> "مصدر رئيسي 2"
+                else -> null
+            }
+        }
+        return primarySlot(link)?.let { "مصدر رئيسي $it" }
+    }
+
     fun group(links: List<ExtractorLink>): List<Server> {
         val servers = LinkedHashMap<String, Server>()
         val seenUrls = HashSet<String>()
@@ -219,6 +238,7 @@ object ApixUnifiedPlayback {
                     Server(
                         id = link.sourceId?.takeIf { it.isNotBlank() } ?: key,
                         name = display,
+                        mainSource = mainSourceOf(link, display),
                         referer = link.referer.takeIf { it.isNotBlank() },
                         userAgent = link.headers["User-Agent"] ?: link.headers["user-agent"],
                         headers = link.headers,
@@ -294,7 +314,8 @@ object ApixUnifiedPlayback {
         val base = when {
             code == "ar" || code == "ara" || raw.contains("عرب") || raw.contains("arab") -> "عربي"
             code == "en" || code == "eng" || raw.contains("english") -> "انكليزي"
-            else -> sub.originalName.takeIf { it.isNotBlank() } ?: "ترجمة إضافية"
+            // Every other language keeps its real name («الفرنسية»، «السويدية»…).
+            else -> com.apix.app.player.subtitles.SubtitleLanguages.displayName(sub.languageCode, sub.originalName)
         }
         val suffix = sub.nameSuffix.trim()
         return if (suffix.isBlank()) base else "$base $suffix"
@@ -380,6 +401,7 @@ object ApixUnifiedPlayback {
             val so = JSONObject()
             so.put("id", s.id)
             so.put("name", s.name)
+            s.mainSource?.let { so.put("group", it) }
             so.put("url", s.variants.first().url)
             so.put("playerType", s.playerType)
             s.referer?.let { so.put("referer", it) }

@@ -171,12 +171,26 @@ fun DashboardScreen(
             Spacer(Modifier.height(6.dp))
         }
         SectionHeader("استكشف حسب التصنيف")
+        LaunchedEffect(Unit) { onEnsureBrowse(GENRE_ART_KEY, ApixSort.POPULAR) }
+        val genreArt = state.browsePages[GENRE_ART_KEY]?.items.orEmpty().associate { it.id.removePrefix("genreart:") to it.backdropUrl }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
             items(ApixGenres.all, key = { it.slug }) { genre ->
-                GenreCard(genre = genre, onClick = { onOpen(ApixRoute.Browse("genre:${genre.slug}")) })
+                GenreCard(genre = genre, imageUrl = genreArt[genre.slug], onClick = { onOpen(ApixRoute.Browse("genre:${genre.slug}")) })
             }
         }
         Spacer(Modifier.height(6.dp))
+        // «أعظم المنتجين»: Christopher Nolan first; «المزيد» lists them all.
+        LaunchedEffect(Unit) { onEnsureBrowse(ApixCreators.LIST_KEY, ApixSort.POPULAR) }
+        val creators = state.browsePages[ApixCreators.LIST_KEY]?.items.orEmpty()
+        if (creators.isNotEmpty()) {
+            SectionHeader("أعظم المنتجين", onMore = { onOpen(ApixRoute.Browse(ApixCreators.LIST_KEY)) })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
+                itemsIndexed(creators.take(10), key = { _, it -> it.id }) { idx, creator ->
+                    CreatorCard(item = creator, rank = idx + 1, onClick = { onOpen(ApixRoute.Browse(creator.id)) })
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
         SectionHeader("سلاسل الأفلام", onMore = { onOpen(ApixRoute.Browse(ApixSectionCategory.MOVIE_COLLECTIONS.key)) })
         LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)) {
             val collections = state.catalog.sectionById(ApixSectionCategory.MOVIE_COLLECTIONS.key)?.items.orEmpty().ifEmpty { com.apix.app.ui.Home.Movies.data.FAMOUS_COLLECTIONS }
@@ -339,7 +353,13 @@ internal fun SeasonalRail(
 ) {
     val event = remember { SeasonalEvents.active() } ?: return
     val key = SeasonalEvents.browseKey(event)
-    LaunchedEffect(key) { onEnsureBrowse(key, ApixSort.POPULAR) }
+    LaunchedEffect(key) {
+        // Checked again every few minutes so an app left open picks up the next day's films.
+        while (true) {
+            onEnsureBrowse(key, ApixSort.POPULAR)
+            kotlinx.coroutines.delay(5 * 60_000L)
+        }
+    }
     val items = state.browsePages[key]?.items.orEmpty().filter { it.posterUrl.isNotBlank() }
     if (items.isEmpty()) return
     Spacer(Modifier.height(8.dp))

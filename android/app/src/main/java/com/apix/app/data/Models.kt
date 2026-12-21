@@ -143,7 +143,9 @@ data class FallbackServer(
     var subtitleTracks: List<SubtitleTrack>? = null,
     var forcedAspectRatio: String? = null,
     var lockAspectRatio: Boolean? = null,
-    var webViewOrientation: String? = null
+    var webViewOrientation: String? = null,
+    /** Main source this server belongs to («مصدر رئيسي 1»…); the player menu groups by it. */
+    var group: String? = null
 )
 
 data class SideMenu(
