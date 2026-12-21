@@ -36,7 +36,13 @@ class SubtitleTextTest {
     }
 
     @Test fun doubleEncodedArabicIsRepaired() {
-        val mangled = String(srt.toByteArray(Charsets.UTF_8), Charset.forName("windows-1252"))
+        // How editors mangle it: each UTF-8 byte read as Windows-1252, bytes that code page
+        // leaves undefined (0x81, 0x8D, 0x8F, 0x90, 0x9D) kept as the same Latin-1 character.
+        val cp = Charset.forName("windows-1252")
+        val mangled = srt.toByteArray(Charsets.UTF_8).joinToString("") { b ->
+            val c = String(byteArrayOf(b), cp)
+            if (c == "\uFFFD") (b.toInt() and 0xFF).toChar().toString() else c
+        }
         assertEquals(srt, SubtitleText.decode(mangled.toByteArray(Charsets.UTF_8)).text)
     }
 

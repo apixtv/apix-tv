@@ -60,6 +60,14 @@ object SubtitleText {
         if (latin == null) return arabic
         val arabicLetters = arabic.count(::isArabicLetter)
         val highBytes = b.count { (it.toInt() and 0xFF) >= 0x80 }
+        // Swedish "Här" read as Windows-1256 gives "Hنr": an Arabic letter wedged between
+        // Latin letters means the file is really Latin.
+        fun isAsciiLetter(c: Char) = c in 'a'..'z' || c in 'A'..'Z'
+        val wedged = arabic.indices.count { i ->
+            isArabicLetter(arabic[i]) &&
+                ((i > 0 && isAsciiLetter(arabic[i - 1])) || (i + 1 < arabic.length && isAsciiLetter(arabic[i + 1])))
+        }
+        if (arabicLetters > 0 && wedged * 2 > arabicLetters) return latin
         return if (highBytes > 0 && arabicLetters >= highBytes * 0.6) arabic else latin
     }
 
@@ -115,7 +123,10 @@ object SubtitleText {
         // Mostly UTF-8 with a few damaged bytes: keep UTF-8 rather than garbling the whole file.
         val lenient = String(b, Charsets.UTF_8)
         val bad = lenient.count { it == REPLACEMENT }
-        if (bad * 50 < letters(lenient)) return lenient
+        // Only when the file really holds UTF-8 (some valid multi-byte letters); a legacy
+        // French/Swedish file has a few high bytes and no valid UTF-8 sequences at all.
+        val utf8Chars = lenient.count { it.code >= 0x80 && it != REPLACEMENT && it != '\uFEFF' }
+        if (utf8Chars > bad && bad * 50 < letters(lenient)) return lenient
         codePageFor(language)?.let { cp -> charset(cp)?.let { return String(b, it) } }
         return guessLegacy(b)
     }
