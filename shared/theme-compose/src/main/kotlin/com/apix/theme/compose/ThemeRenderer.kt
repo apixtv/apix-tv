@@ -80,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.apix.theme.core.*
 import java.io.File
 
@@ -245,6 +246,7 @@ private fun expand(children: List<ThemeNode>, scope: ThemeDataScope): List<Tripl
 
 private val INTERACTIVE = setOf("button", "iconButton", "chip", "card", "listItem")
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun RenderNode(node: ThemeNode, scope: ThemeDataScope, ctx: ThemeRenderContext, slot: Slot, slotModifier: Modifier = Modifier) {
     if (node.condition != null && !ThemeConditions.eval(node.condition, ctx.env, scope, ctx::available)) return
