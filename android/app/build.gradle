@@ -129,6 +129,12 @@ android {
         }
     }
 
+    // Shared APiX theme engine (core + Compose renderer), also used by the Windows app.
+    sourceSets {
+        main.java.srcDirs += ['../../shared/theme-core/src/main/kotlin', '../../shared/theme-compose/src/main/kotlin']
+        test.java.srcDirs += ['../../shared/theme-core/src/test/kotlin']
+    }
+
     buildFeatures {
         compose true
         viewBinding true

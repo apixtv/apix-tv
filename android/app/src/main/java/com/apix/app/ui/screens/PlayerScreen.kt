@@ -1363,6 +1363,89 @@ fun PlayerScreen(
                 )
             }
 
+            // Theme engine: an active theme with a player.native screen draws this control layer.
+            // Same player, PlayerView, dialogs and drawers; Classic below is untouched.
+            val playerTheme = remember { com.apix.app.theme.AndroidThemeEngine.activeFor(context, "player.native") }
+            if (playerTheme != null) {
+                val hasFallbacksT = !config.fallbackServers.isNullOrEmpty() || !resolvedConfig.fallbackServers.isNullOrEmpty()
+                val hasSubsT = !resolvedConfig.subtitles.isNullOrEmpty() || !resolvedConfig.subtitleUrl.isNullOrEmpty() || hasEmbeddedSubtitles
+                var themeSpeed by remember { mutableStateOf(1f) }
+                val bridge = com.apix.app.theme.PlayerThemeBridge(
+                    data = { path ->
+                        when (path) {
+                            "player.title" -> resolvedConfig.title
+                            "player.subtitle" -> episodeNav?.let { "S${it.season} · E${it.episode}" }
+                            "player.isPlaying" -> isPlaying
+                            "player.isBuffering" -> isBuffering
+                            "player.playIcon" -> if (isPlaying) "pause" else "play"
+                            "player.position" -> currentPosition
+                            "player.duration" -> duration
+                            "player.buffered" -> bufferedPosition
+                            "player.positionText" -> formatTime(currentPosition)
+                            "player.durationText" -> formatTime(duration)
+                            "player.remainingText" -> if (duration > 0) "-" + formatTime((duration - currentPosition).coerceAtLeast(0)) else ""
+                            "player.progress" -> if (duration > 0) (currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
+                            "player.isLive" -> duration <= 0L
+                            "player.hasError" -> errorMessage != null
+                            "player.errorMessage" -> errorMessage
+                            "player.resizeMode" -> when (currentResizeMode) { 1 -> "fill"; 2 -> "zoom"; else -> "fit" }
+                            "player.hdrOn" -> hdrOn
+                            "player.speed" -> themeSpeed
+                            "player.hasEpisodes" -> episodeNav != null
+                            "player.hasNextEpisode" -> episodeNav?.next() != null
+                            else -> null
+                        }
+                    },
+                    available = { id ->
+                        when (id) {
+                            "player.back", "player.playPause", "player.seekBy", "player.seekTo", "player.openTrackSelection", "player.setSpeed" -> true
+                            "player.openSubtitles" -> hasSubsT
+                            "player.openAudioSource" -> !resolvedConfig.audioSources.isNullOrEmpty()
+                            "player.openPrimaryServers" -> !resolvedConfig.servers.isNullOrEmpty()
+                            "player.openFallbackServers" -> hasFallbacksT
+                            "player.openEpisodes" -> episodeNav != null
+                            "player.playNextEpisode" -> episodeNav?.next() != null
+                            "player.openChannels" -> !config.packageChannels.isNullOrEmpty() && onSwitchChannel != null
+                            "player.cycleResizeMode", "player.setResizeMode" -> canChangeResize
+                            "player.toggleHdr" -> showHdrButton
+                            "player.enterPictureInPicture" -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null
+                            "player.showErrorDetails" -> errorMessage != null
+                            else -> false // e.g. player.toggleLock / player.retry: not wired on Android yet → hidden
+                        }
+                    },
+                    invoke = { id, args ->
+                        when (id) {
+                            "player.back" -> onBack()
+                            "player.playPause" -> player.playWhenReady = !player.playWhenReady
+                            "player.seekBy" -> (args["ms"] as? Number)?.toLong()?.let { d ->
+                                val target = (player.currentPosition + d).coerceAtLeast(0L)
+                                player.seekTo(if (duration > 0) target.coerceAtMost(duration) else target)
+                            }
+                            "player.seekTo" -> (args["ms"] as? Number)?.toLong()?.let { player.seekTo(it.coerceAtLeast(0L)) }
+                            "player.openSubtitles" -> showSubtitleDialog = true
+                            "player.openTrackSelection" -> showTrackDialog = true
+                            "player.openAudioSource" -> showAudioSourceDialog = true
+                            "player.openPrimaryServers" -> showServerDialog = true
+                            "player.openFallbackServers" -> showFallbackServerDialog = true
+                            "player.openEpisodes" -> showEpisodesDrawer = true
+                            "player.playNextEpisode" -> episodeNav?.let { nav -> nav.next()?.let { nav.onPlay(it.first, it.second) } }
+                            "player.openChannels" -> showChannelsDrawer = true
+                            "player.cycleResizeMode" -> currentResizeMode = (currentResizeMode + 1) % resizeModes.size
+                            "player.setResizeMode" -> currentResizeMode = when (args["mode"]) { "fill" -> 1; "zoom" -> 2; else -> 0 }
+                            "player.setSpeed" -> (args["speed"] as? Number)?.toFloat()?.coerceIn(0.25f, 3f)?.let { themeSpeed = it; player.setPlaybackSpeed(it) }
+                            "player.toggleHdr" -> { hdrOn = !hdrOn; playerUiPrefs.edit().putBoolean("hdr_on", hdrOn).apply() }
+                            "player.enterPictureInPicture" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
+                                try { activity.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) } catch (_: Exception) {}
+                            }
+                            "player.showErrorDetails" -> showErrorDialog = true
+                        }
+                    },
+                    onInteraction = { controlsResetKey = System.currentTimeMillis() },
+                )
+                AnimatedVisibility(visible = showControls, enter = fadeIn(), exit = fadeOut()) {
+                    com.apix.app.theme.ThemedPlayerOverlay(playerTheme, bridge)
+                }
+            } else {
             AnimatedVisibility(visible = showControls, enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize()) {
                     Row(
@@ -1475,6 +1558,8 @@ fun PlayerScreen(
                         }
                     }
                 }
+            }
+
             }
 
             val navState = episodeNav

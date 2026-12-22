@@ -128,18 +128,28 @@ fun HomeRoot(onOpenLive: () -> Unit) {
                         ).show()
                     }
                 },
-                onSettings = { page = HomePage.Settings }
+                onSettings = { page = HomePage.Settings },
+                onThemes = { page = HomePage.Themes }
             )
 
             HomePage.Movies -> HomeScreen(
                 onLive = onOpenLive,
                 onMovies = { page = HomePage.Home },
-                onSettings = { page = HomePage.Settings }
+                onSettings = { page = HomePage.Settings },
+                onThemes = { page = HomePage.Themes }
             )
 
             HomePage.Settings -> SettingsScreen(
-                onBack = backToHome
+                onBack = backToHome,
+                onOpenThemes = { page = HomePage.Themes }
             )
+
+            HomePage.Themes -> {
+                var previewing by remember { mutableStateOf<com.apix.theme.core.ThemePackage?>(null) }
+                val pv = previewing
+                if (pv == null) com.apix.app.theme.ThemeManagerScreen(onBack = backToHome, onPreview = { previewing = it })
+                else com.apix.app.theme.ThemePreviewScreen(pv, onExit = { previewing = null })
+            }
         }
     }
 }
@@ -147,7 +157,8 @@ fun HomeRoot(onOpenLive: () -> Unit) {
 private enum class HomePage {
     Home,
     Movies,
-    Settings
+    Settings,
+    Themes
 }
 
 
@@ -157,7 +168,8 @@ private data class TileSpec(val title: String, val subtitle: String, val image: 
 private fun HomeScreen(
     onLive: () -> Unit,
     onMovies: () -> Unit,
-    onSettings: () -> Unit
+    onSettings: () -> Unit,
+    onThemes: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var now by remember { mutableStateOf(Date()) }
@@ -178,6 +190,41 @@ private fun HomeScreen(
     val live = TileSpec("بث مباشر", "جميع القنوات المباشرة وأقوى البطولات", com.apix.app.R.drawable.home_live_thumb, onLive)
     val movies = TileSpec("أفلام ومسلسلات", "أحدث الأفلام العالمية والمسلسلات", com.apix.app.R.drawable.home_movies_thumb, onMovies)
     val settings = TileSpec("الإعدادات", "الحساب والسيرفر وتخصيص التطبيق", com.apix.app.R.drawable.home_settings_thumb, onSettings)
+
+    // Active theme (if any) draws the hub; the dialogs below stay the app's own.
+    val themed = com.apix.app.theme.AndroidThemeEngine.activeFor(context, "app.home")
+    if (themed != null) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            com.apix.app.theme.ThemedHome(
+                themed, timeText, dateText, unreadCount,
+                com.apix.app.theme.HomeActions(
+                    openLive = onLive, openMovies = onMovies, openSettings = onSettings,
+                    openNotifications = { showNotificationsDialog = true },
+                    openProfile = { showProfileDialog = true },
+                    openThemes = onThemes,
+                ),
+            )
+            if (showProfileDialog) ProfileDialog(onDismiss = { showProfileDialog = false })
+            if (showNotificationsDialog) {
+                SmartNotificationsDialog(
+                    onDismiss = {
+                        showNotificationsDialog = false
+                        unreadCount = SmartNotificationManager.getUnreadCount(context)
+                    },
+                    onOpenItem = { targetItemId ->
+                        runCatching {
+                            context.startActivity(
+                                Intent(context, com.apix.app.ui.Home.Movies.ApixLauncherActivity::class.java).apply {
+                                    putExtra("open_item_id", targetItemId)
+                                }
+                            )
+                        }
+                    }
+                )
+            }
+        }
+        return
+    }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {

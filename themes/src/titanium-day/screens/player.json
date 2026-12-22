@@ -1,0 +1,373 @@
+{
+  "schemaVersion": 1,
+  "screen": "player.native",
+  "root": {
+    "id": "root",
+    "type": "stack",
+    "props": {
+      "width": "fill",
+      "height": "fill"
+    },
+    "children": [
+      {
+        "id": "video",
+        "type": "videoSlot"
+      },
+      {
+        "id": "bar",
+        "type": "column",
+        "props": {
+          "align": "bottomCenter",
+          "width": "fill",
+          "background": "$colors.bar",
+          "padding": [
+            20,
+            14
+          ],
+          "spacing": 8
+        },
+        "children": [
+          {
+            "id": "tl",
+            "type": "timeline",
+            "props": {
+              "width": "fill",
+              "position": "{{player.position}}",
+              "duration": "{{player.duration}}",
+              "buffered": "{{player.buffered}}",
+              "color": "$colors.accent",
+              "thumbColor": "$colors.accent",
+              "trackColor": "#22111318",
+              "bufferColor": "#44111318",
+              "thickness": 3,
+              "thumbSize": 12
+            },
+            "when": {
+              "not": {
+                "truthy": "player.isLive"
+              }
+            },
+            "on": {
+              "seek": {
+                "action": "player.seekTo",
+                "args": {
+                  "ms": "{{event.value}}"
+                }
+              }
+            },
+            "a11y": {
+              "label": "Timeline"
+            }
+          },
+          {
+            "id": "row",
+            "type": "row",
+            "props": {
+              "width": "fill",
+              "spacing": 6
+            },
+            "children": [
+              {
+                "id": "play",
+                "type": "iconButton",
+                "props": {
+                  "icon": "{{player.playIcon}}",
+                  "size": 52,
+                  "iconColor": "#FFFFFFFF",
+                  "background": "$colors.accent",
+                  "shape": "rounded",
+                  "radius": 14,
+                  "focusBorder": {
+                    "width": 3,
+                    "color": "$colors.ink"
+                  },
+                  "requestFocus": true
+                },
+                "on": {
+                  "click": {
+                    "action": "player.playPause"
+                  }
+                },
+                "a11y": {
+                  "label": "Play / Pause"
+                }
+              },
+              {
+                "id": "rw",
+                "type": "iconButton",
+                "props": {
+                  "icon": "replay10",
+                  "size": 44,
+                  "iconColor": "$colors.ink"
+                },
+                "on": {
+                  "click": {
+                    "action": "player.seekBy",
+                    "args": {
+                      "ms": -10000
+                    }
+                  }
+                },
+                "a11y": {
+                  "label": "-10s"
+                }
+              },
+              {
+                "id": "fw",
+                "type": "iconButton",
+                "props": {
+                  "icon": "forward10",
+                  "size": 44,
+                  "iconColor": "$colors.ink"
+                },
+                "on": {
+                  "click": {
+                    "action": "player.seekBy",
+                    "args": {
+                      "ms": 10000
+                    }
+                  }
+                },
+                "a11y": {
+                  "label": "+10s"
+                }
+              },
+              {
+                "id": "info",
+                "type": "column",
+                "props": {
+                  "weight": 1,
+                  "padding": [
+                    10,
+                    0
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "title",
+                    "type": "text",
+                    "props": {
+                      "text": "{{player.title}}",
+                      "size": 16,
+                      "fontWeight": "semibold",
+                      "color": "$colors.ink",
+                      "maxLines": 1
+                    }
+                  },
+                  {
+                    "id": "meta",
+                    "type": "text",
+                    "props": {
+                      "text": "{{player.positionText}} / {{player.durationText}}",
+                      "size": 12,
+                      "color": "$colors.sub",
+                      "direction": "ltr"
+                    },
+                    "when": {
+                      "not": {
+                        "truthy": "player.isLive"
+                      }
+                    }
+                  },
+                  {
+                    "id": "liveMeta",
+                    "type": "text",
+                    "props": {
+                      "text": "● LIVE",
+                      "size": 12,
+                      "fontWeight": "bold",
+                      "color": "#FFD92B2B"
+                    },
+                    "when": {
+                      "truthy": "player.isLive"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "bSubs",
+                "type": "button",
+                "props": {
+                  "label": "Subtitles",
+                  "icon": "subtitles",
+                  "color": "$colors.ink",
+                  "iconColor": "$colors.accent",
+                  "size": 13,
+                  "spacing": 6,
+                  "padding": [
+                    12,
+                    8
+                  ],
+                  "radius": 10,
+                  "focusBackground": "#1A1452FF",
+                  "focusBorder": {
+                    "width": 2,
+                    "color": "$colors.accent"
+                  }
+                },
+                "on": {
+                  "click": {
+                    "action": "player.openSubtitles"
+                  }
+                },
+                "a11y": {
+                  "label": "Subtitles"
+                }
+              },
+              {
+                "id": "bQuality",
+                "type": "button",
+                "props": {
+                  "label": "Quality",
+                  "icon": "quality",
+                  "color": "$colors.ink",
+                  "iconColor": "$colors.accent",
+                  "size": 13,
+                  "spacing": 6,
+                  "padding": [
+                    12,
+                    8
+                  ],
+                  "radius": 10,
+                  "focusBackground": "#1A1452FF",
+                  "focusBorder": {
+                    "width": 2,
+                    "color": "$colors.accent"
+                  }
+                },
+                "on": {
+                  "click": {
+                    "action": "player.openTrackSelection"
+                  }
+                },
+                "a11y": {
+                  "label": "Quality"
+                }
+              },
+              {
+                "id": "bSize",
+                "type": "button",
+                "props": {
+                  "label": "Fit",
+                  "icon": "aspectRatio",
+                  "color": "$colors.ink",
+                  "iconColor": "$colors.accent",
+                  "size": 13,
+                  "spacing": 6,
+                  "padding": [
+                    12,
+                    8
+                  ],
+                  "radius": 10,
+                  "focusBackground": "#1A1452FF",
+                  "focusBorder": {
+                    "width": 2,
+                    "color": "$colors.accent"
+                  }
+                },
+                "on": {
+                  "click": {
+                    "action": "player.cycleResizeMode"
+                  }
+                },
+                "a11y": {
+                  "label": "Fit"
+                }
+              },
+              {
+                "id": "bEp",
+                "type": "button",
+                "props": {
+                  "label": "Episodes",
+                  "icon": "episodes",
+                  "color": "$colors.ink",
+                  "iconColor": "$colors.accent",
+                  "size": 13,
+                  "spacing": 6,
+                  "padding": [
+                    12,
+                    8
+                  ],
+                  "radius": 10,
+                  "focusBackground": "#1A1452FF",
+                  "focusBorder": {
+                    "width": 2,
+                    "color": "$colors.accent"
+                  }
+                },
+                "on": {
+                  "click": {
+                    "action": "player.openEpisodes"
+                  }
+                },
+                "a11y": {
+                  "label": "Episodes"
+                }
+              },
+              {
+                "id": "bSrv",
+                "type": "button",
+                "props": {
+                  "label": "Sources",
+                  "icon": "server",
+                  "color": "$colors.ink",
+                  "iconColor": "$colors.accent",
+                  "size": 13,
+                  "spacing": 6,
+                  "padding": [
+                    12,
+                    8
+                  ],
+                  "radius": 10,
+                  "focusBackground": "#1A1452FF",
+                  "focusBorder": {
+                    "width": 2,
+                    "color": "$colors.accent"
+                  }
+                },
+                "on": {
+                  "click": {
+                    "action": "player.openFallbackServers"
+                  }
+                },
+                "a11y": {
+                  "label": "Sources"
+                }
+              },
+              {
+                "id": "bBack",
+                "type": "button",
+                "props": {
+                  "label": "Close",
+                  "icon": "close",
+                  "color": "$colors.ink",
+                  "iconColor": "$colors.accent",
+                  "size": 13,
+                  "spacing": 6,
+                  "padding": [
+                    12,
+                    8
+                  ],
+                  "radius": 10,
+                  "focusBackground": "#1A1452FF",
+                  "focusBorder": {
+                    "width": 2,
+                    "color": "$colors.accent"
+                  }
+                },
+                "on": {
+                  "click": {
+                    "action": "player.back"
+                  }
+                },
+                "a11y": {
+                  "label": "Close"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,630 @@
+{
+  "schemaVersion": 1,
+  "screen": "app.home",
+  "root": {
+    "id": "root",
+    "type": "stack",
+    "props": {
+      "width": "fill",
+      "height": "fill"
+    },
+    "children": [
+      {
+        "id": "tex",
+        "type": "image",
+        "props": {
+          "src": "asset://assets/images/titanium.jpg",
+          "fit": "cover",
+          "width": "fill",
+          "height": "fill"
+        }
+      },
+      {
+        "id": "body",
+        "type": "row",
+        "props": {
+          "width": "fill",
+          "height": "fill"
+        },
+        "children": [
+          {
+            "id": "rail",
+            "type": "column",
+            "props": {
+              "width": 96,
+              "height": "fill",
+              "background": "$colors.rail",
+              "padding": [
+                16,
+                24
+              ],
+              "spacing": 18,
+              "crossAlign": "center"
+            },
+            "children": [
+              {
+                "id": "mark",
+                "type": "image",
+                "props": {
+                  "src": "asset://assets/icons/mark.png",
+                  "width": 56,
+                  "height": 56
+                }
+              },
+              {
+                "id": "rsp",
+                "type": "spacer",
+                "props": {
+                  "weight": 1
+                }
+              },
+              {
+                "id": "rNotif",
+                "type": "iconButton",
+                "props": {
+                  "icon": "notifications",
+                  "size": 48,
+                  "iconColor": "$colors.ink",
+                  "shape": "rounded",
+                  "radius": 14
+                },
+                "on": {
+                  "click": {
+                    "action": "app.openNotifications"
+                  }
+                },
+                "variants": [
+                  {
+                    "when": {
+                      "truthy": "home.hasUnread"
+                    },
+                    "props": {
+                      "iconColor": "$colors.accent",
+                      "background": "#1A1452FF"
+                    }
+                  }
+                ],
+                "a11y": {
+                  "label": "الإشعارات"
+                }
+              },
+              {
+                "id": "rProfile",
+                "type": "iconButton",
+                "props": {
+                  "icon": "person",
+                  "size": 48,
+                  "iconColor": "$colors.ink",
+                  "shape": "rounded",
+                  "radius": 14
+                },
+                "on": {
+                  "click": {
+                    "action": "app.openProfile"
+                  }
+                },
+                "a11y": {
+                  "label": "الحساب"
+                }
+              },
+              {
+                "id": "rThemes",
+                "type": "iconButton",
+                "props": {
+                  "icon": "palette",
+                  "size": 48,
+                  "iconColor": "$colors.ink",
+                  "shape": "rounded",
+                  "radius": 14
+                },
+                "on": {
+                  "click": {
+                    "action": "app.openThemes"
+                  }
+                },
+                "a11y": {
+                  "label": "الثيمات"
+                }
+              }
+            ]
+          },
+          {
+            "id": "content",
+            "type": "column",
+            "props": {
+              "weight": 1,
+              "height": "fill",
+              "padding": [
+                40,
+                32
+              ],
+              "spacing": 22
+            },
+            "children": [
+              {
+                "id": "hello",
+                "type": "column",
+                "props": {
+                  "spacing": 4
+                },
+                "children": [
+                  {
+                    "id": "date",
+                    "type": "text",
+                    "props": {
+                      "text": "{{home.date}}",
+                      "size": 14,
+                      "color": "$colors.sub"
+                    }
+                  },
+                  {
+                    "id": "time",
+                    "type": "text",
+                    "props": {
+                      "text": "{{home.time}}",
+                      "size": 46,
+                      "fontWeight": "light",
+                      "color": "$colors.ink",
+                      "direction": "ltr"
+                    }
+                  },
+                  {
+                    "id": "name",
+                    "type": "text",
+                    "props": {
+                      "text": "APiX TV",
+                      "size": 15,
+                      "fontWeight": "semibold",
+                      "color": "$colors.accent",
+                      "letterSpacing": 6,
+                      "direction": "ltr"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "items",
+                "type": "column",
+                "props": {
+                  "spacing": 14,
+                  "width": "fill"
+                },
+                "children": [
+                  {
+                    "id": "iLive",
+                    "type": "listItem",
+                    "props": {
+                      "title": "Live TV · بث مباشر",
+                      "subtitle": "القنوات المباشرة",
+                      "icon": "live",
+                      "iconColor": "$colors.accent",
+                      "titleColor": "$colors.ink",
+                      "subtitleColor": "$colors.sub",
+                      "background": "$colors.card",
+                      "radius": 14,
+                      "padding": [
+                        18,
+                        16
+                      ],
+                      "width": "fill",
+                      "border": {
+                        "width": 1,
+                        "color": "$colors.line"
+                      },
+                      "focusBorder": {
+                        "width": 3,
+                        "color": "$colors.accent"
+                      },
+                      "focusScale": 1.02,
+                      "enter": "slideStart"
+                    },
+                    "on": {
+                      "click": {
+                        "action": "app.openLive"
+                      }
+                    },
+                    "a11y": {
+                      "label": "Live TV · بث مباشر"
+                    }
+                  },
+                  {
+                    "id": "iMovies",
+                    "type": "listItem",
+                    "props": {
+                      "title": "Movies & Series · أفلام ومسلسلات",
+                      "subtitle": "مكتبة الأفلام والمسلسلات",
+                      "icon": "movie",
+                      "iconColor": "$colors.accent",
+                      "titleColor": "$colors.ink",
+                      "subtitleColor": "$colors.sub",
+                      "background": "$colors.card",
+                      "radius": 14,
+                      "padding": [
+                        18,
+                        16
+                      ],
+                      "width": "fill",
+                      "border": {
+                        "width": 1,
+                        "color": "$colors.line"
+                      },
+                      "focusBorder": {
+                        "width": 3,
+                        "color": "$colors.accent"
+                      },
+                      "focusScale": 1.02,
+                      "enter": "slideStart"
+                    },
+                    "on": {
+                      "click": {
+                        "action": "app.openMovies"
+                      }
+                    },
+                    "a11y": {
+                      "label": "Movies & Series · أفلام ومسلسلات"
+                    }
+                  },
+                  {
+                    "id": "iSettings",
+                    "type": "listItem",
+                    "props": {
+                      "title": "Settings · الإعدادات",
+                      "subtitle": "الحساب والتفضيلات",
+                      "icon": "settings",
+                      "iconColor": "$colors.accent",
+                      "titleColor": "$colors.ink",
+                      "subtitleColor": "$colors.sub",
+                      "background": "$colors.card",
+                      "radius": 14,
+                      "padding": [
+                        18,
+                        16
+                      ],
+                      "width": "fill",
+                      "border": {
+                        "width": 1,
+                        "color": "$colors.line"
+                      },
+                      "focusBorder": {
+                        "width": 3,
+                        "color": "$colors.accent"
+                      },
+                      "focusScale": 1.02,
+                      "enter": "slideStart"
+                    },
+                    "on": {
+                      "click": {
+                        "action": "app.openSettings"
+                      }
+                    },
+                    "a11y": {
+                      "label": "Settings · الإعدادات"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "variants": [
+    {
+      "when": {
+        "orientation": "portrait"
+      },
+      "root": {
+        "id": "root",
+        "type": "stack",
+        "props": {
+          "width": "fill",
+          "height": "fill"
+        },
+        "children": [
+          {
+            "id": "tex",
+            "type": "image",
+            "props": {
+              "src": "asset://assets/images/titanium.jpg",
+              "fit": "cover",
+              "width": "fill",
+              "height": "fill"
+            }
+          },
+          {
+            "id": "body",
+            "type": "column",
+            "props": {
+              "width": "fill",
+              "height": "fill",
+              "padding": [
+                20,
+                16
+              ]
+            },
+            "children": [
+              {
+                "id": "rail",
+                "type": "row",
+                "props": {
+                  "width": "fill",
+                  "background": "$colors.rail",
+                  "padding": [
+                    16,
+                    12
+                  ],
+                  "spacing": 12,
+                  "radius": 18
+                },
+                "children": [
+                  {
+                    "id": "mark",
+                    "type": "image",
+                    "props": {
+                      "src": "asset://assets/icons/mark.png",
+                      "width": 56,
+                      "height": 56
+                    }
+                  },
+                  {
+                    "id": "rsp",
+                    "type": "spacer",
+                    "props": {
+                      "weight": 1
+                    }
+                  },
+                  {
+                    "id": "rNotif",
+                    "type": "iconButton",
+                    "props": {
+                      "icon": "notifications",
+                      "size": 48,
+                      "iconColor": "$colors.ink",
+                      "shape": "rounded",
+                      "radius": 14
+                    },
+                    "on": {
+                      "click": {
+                        "action": "app.openNotifications"
+                      }
+                    },
+                    "variants": [
+                      {
+                        "when": {
+                          "truthy": "home.hasUnread"
+                        },
+                        "props": {
+                          "iconColor": "$colors.accent",
+                          "background": "#1A1452FF"
+                        }
+                      }
+                    ],
+                    "a11y": {
+                      "label": "الإشعارات"
+                    }
+                  },
+                  {
+                    "id": "rProfile",
+                    "type": "iconButton",
+                    "props": {
+                      "icon": "person",
+                      "size": 48,
+                      "iconColor": "$colors.ink",
+                      "shape": "rounded",
+                      "radius": 14
+                    },
+                    "on": {
+                      "click": {
+                        "action": "app.openProfile"
+                      }
+                    },
+                    "a11y": {
+                      "label": "الحساب"
+                    }
+                  },
+                  {
+                    "id": "rThemes",
+                    "type": "iconButton",
+                    "props": {
+                      "icon": "palette",
+                      "size": 48,
+                      "iconColor": "$colors.ink",
+                      "shape": "rounded",
+                      "radius": 14
+                    },
+                    "on": {
+                      "click": {
+                        "action": "app.openThemes"
+                      }
+                    },
+                    "a11y": {
+                      "label": "الثيمات"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "content",
+                "type": "column",
+                "props": {
+                  "weight": 1,
+                  "height": "fill",
+                  "padding": [
+                    0,
+                    20
+                  ],
+                  "spacing": 22
+                },
+                "children": [
+                  {
+                    "id": "hello",
+                    "type": "column",
+                    "props": {
+                      "spacing": 4
+                    },
+                    "children": [
+                      {
+                        "id": "date",
+                        "type": "text",
+                        "props": {
+                          "text": "{{home.date}}",
+                          "size": 14,
+                          "color": "$colors.sub"
+                        }
+                      },
+                      {
+                        "id": "time",
+                        "type": "text",
+                        "props": {
+                          "text": "{{home.time}}",
+                          "size": 46,
+                          "fontWeight": "light",
+                          "color": "$colors.ink",
+                          "direction": "ltr"
+                        }
+                      },
+                      {
+                        "id": "name",
+                        "type": "text",
+                        "props": {
+                          "text": "APiX TV",
+                          "size": 15,
+                          "fontWeight": "semibold",
+                          "color": "$colors.accent",
+                          "letterSpacing": 6,
+                          "direction": "ltr"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "items",
+                    "type": "column",
+                    "props": {
+                      "spacing": 14,
+                      "width": "fill"
+                    },
+                    "children": [
+                      {
+                        "id": "iLive",
+                        "type": "listItem",
+                        "props": {
+                          "title": "Live TV · بث مباشر",
+                          "subtitle": "القنوات المباشرة",
+                          "icon": "live",
+                          "iconColor": "$colors.accent",
+                          "titleColor": "$colors.ink",
+                          "subtitleColor": "$colors.sub",
+                          "background": "$colors.card",
+                          "radius": 14,
+                          "padding": [
+                            18,
+                            16
+                          ],
+                          "width": "fill",
+                          "border": {
+                            "width": 1,
+                            "color": "$colors.line"
+                          },
+                          "focusBorder": {
+                            "width": 3,
+                            "color": "$colors.accent"
+                          },
+                          "focusScale": 1.02,
+                          "enter": "slideStart"
+                        },
+                        "on": {
+                          "click": {
+                            "action": "app.openLive"
+                          }
+                        },
+                        "a11y": {
+                          "label": "Live TV · بث مباشر"
+                        }
+                      },
+                      {
+                        "id": "iMovies",
+                        "type": "listItem",
+                        "props": {
+                          "title": "Movies & Series · أفلام ومسلسلات",
+                          "subtitle": "مكتبة الأفلام والمسلسلات",
+                          "icon": "movie",
+                          "iconColor": "$colors.accent",
+                          "titleColor": "$colors.ink",
+                          "subtitleColor": "$colors.sub",
+                          "background": "$colors.card",
+                          "radius": 14,
+                          "padding": [
+                            18,
+                            16
+                          ],
+                          "width": "fill",
+                          "border": {
+                            "width": 1,
+                            "color": "$colors.line"
+                          },
+                          "focusBorder": {
+                            "width": 3,
+                            "color": "$colors.accent"
+                          },
+                          "focusScale": 1.02,
+                          "enter": "slideStart"
+                        },
+                        "on": {
+                          "click": {
+                            "action": "app.openMovies"
+                          }
+                        },
+                        "a11y": {
+                          "label": "Movies & Series · أفلام ومسلسلات"
+                        }
+                      },
+                      {
+                        "id": "iSettings",
+                        "type": "listItem",
+                        "props": {
+                          "title": "Settings · الإعدادات",
+                          "subtitle": "الحساب والتفضيلات",
+                          "icon": "settings",
+                          "iconColor": "$colors.accent",
+                          "titleColor": "$colors.ink",
+                          "subtitleColor": "$colors.sub",
+                          "background": "$colors.card",
+                          "radius": 14,
+                          "padding": [
+                            18,
+                            16
+                          ],
+                          "width": "fill",
+                          "border": {
+                            "width": 1,
+                            "color": "$colors.line"
+                          },
+                          "focusBorder": {
+                            "width": 3,
+                            "color": "$colors.accent"
+                          },
+                          "focusScale": 1.02,
+                          "enter": "slideStart"
+                        },
+                        "on": {
+                          "click": {
+                            "action": "app.openSettings"
+                          }
+                        },
+                        "a11y": {
+                          "label": "Settings · الإعدادات"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

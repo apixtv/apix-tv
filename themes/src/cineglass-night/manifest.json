@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "themeId": "tv.apix.cineglass-night",
+  "name": "CineGlass Night",
+  "version": "1.0.0",
+  "author": "APiX",
+  "description": "زجاج داكن وذهبي: شاشة رئيسية بثلاث بطاقات وشريط تحكم زجاجي للمشغل.",
+  "runtimeCompatibility": {
+    "minRuntime": "1.0.0"
+  },
+  "targetPlatforms": [
+    "all"
+  ],
+  "screens": [
+    {
+      "id": "app.home",
+      "file": "screens/home.json"
+    },
+    {
+      "id": "player.native",
+      "file": "screens/player.json"
+    }
+  ],
+  "requiredComponents": [
+    "stack",
+    "row",
+    "column",
+    "text",
+    "iconButton",
+    "card",
+    "timeline",
+    "sheet",
+    "chip",
+    "listItem",
+    "videoSlot",
+    "image",
+    "badge"
+  ],
+  "requiredActions": [
+    "app.openLive",
+    "app.openMovies",
+    "app.openSettings",
+    "player.back",
+    "player.playPause",
+    "player.seekTo"
+  ],
+  "capabilityRequirements": {
+    "hard": [],
+    "soft": [
+      "player.pip",
+      "player.hdrLayer"
+    ]
+  },
+  "assets": [
+    {
+      "path": "assets/images/backdrop.jpg",
+      "type": "image"
+    }
+  ],
+  "previews": [
+    "previews/home.jpg"
+  ],
+  "fallbackBehavior": {
+    "missingScreen": "classic"
+  },
+  "integrity": {
+    "checksums": "integrity/checksums.json"
+  },
+  "platformOverrides": {
+    "tvos": {
+      "tokens": {
+        "radius": {
+          "card": 18
+        }
+      }
+    }
+  }
+}

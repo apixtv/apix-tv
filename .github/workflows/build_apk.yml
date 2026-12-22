@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - 'android/**'
+      - 'shared/**'
+      - 'themes/**'
   workflow_dispatch:
 
 jobs:

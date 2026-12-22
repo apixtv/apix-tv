@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "themeId": "tv.apix.titanium-day",
+  "name": "Titanium Day",
+  "version": "1.0.0",
+  "author": "APiX",
+  "description": "تصميم فاتح بشريط جانبي وقائمة أفقية، ومشغل بشريط سفلي واحد بأزرار نصية.",
+  "runtimeCompatibility": {
+    "minRuntime": "1.0.0"
+  },
+  "targetPlatforms": [
+    "android",
+    "ios",
+    "ipados",
+    "macCatalyst",
+    "windows",
+    "tvos"
+  ],
+  "screens": [
+    {
+      "id": "app.home",
+      "file": "screens/home.json"
+    },
+    {
+      "id": "player.native",
+      "file": "screens/player.json"
+    }
+  ],
+  "requiredComponents": [
+    "stack",
+    "row",
+    "column",
+    "text",
+    "image",
+    "listItem",
+    "iconButton",
+    "button",
+    "timeline",
+    "videoSlot"
+  ],
+  "requiredActions": [
+    "app.openLive",
+    "app.openMovies",
+    "player.playPause",
+    "player.back"
+  ],
+  "capabilityRequirements": {
+    "hard": [],
+    "soft": []
+  },
+  "assets": [
+    {
+      "path": "assets/images/titanium.jpg",
+      "type": "image"
+    },
+    {
+      "path": "assets/icons/mark.png",
+      "type": "icon"
+    }
+  ],
+  "previews": [
+    "previews/home.jpg"
+  ],
+  "fallbackBehavior": {
+    "missingScreen": "classic"
+  },
+  "integrity": {
+    "checksums": "integrity/checksums.json"
+  }
+}
