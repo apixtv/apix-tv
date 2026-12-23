@@ -1,0 +1,343 @@
+{
+ "schemaVersion": 1,
+ "screen": "app.settings",
+ "root": {
+  "id": "asroot",
+  "type": "stack",
+  "props": {
+   "width": "fill",
+   "height": "fill"
+  },
+  "children": [
+   {
+    "id": "asbg",
+    "type": "box",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "background": "$colors.bg"
+    }
+   },
+   {
+    "id": "asglow",
+    "type": "box",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "background": {
+      "type": "vertical",
+      "colors": [
+       "#1AF4C84A",
+       "#00F4C84A",
+       "#00000000"
+      ],
+      "stops": [
+       0,
+       0.3,
+       1
+      ]
+     }
+    }
+   },
+   {
+    "id": "asmain",
+    "type": "column",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "scroll": true,
+     "padding": [
+      0,
+      0,
+      0,
+      40
+     ],
+     "spacing": 10
+    },
+    "children": [
+     {
+      "id": "ashd",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 10,
+       "padding": [
+        20,
+        14,
+        20,
+        4
+       ],
+       "crossAlign": "center"
+      },
+      "children": [
+       {
+        "id": "asbk",
+        "type": "iconButton",
+        "props": {
+         "icon": "iosBack",
+         "label": "رجوع",
+         "size": 44,
+         "iconSize": 22,
+         "iconColor": "$colors.text",
+         "shape": "circle",
+         "background": "$colors.glass2",
+         "border": {
+          "width": 1,
+          "color": "$colors.lineHi"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 2,
+          "color": "$colors.gold"
+         }
+        },
+        "on": {
+         "click": {
+          "action": "navigation.back"
+         }
+        },
+        "when": {
+         "action": "navigation.back"
+        }
+       },
+       {
+        "id": "ashi",
+        "type": "icon",
+        "props": {
+         "icon": "iosSettings",
+         "size": 26,
+         "color": "$colors.gold"
+        }
+       },
+       {
+        "id": "asht",
+        "type": "text",
+        "props": {
+         "text": "الإعدادات",
+         "size": 24,
+         "color": "$colors.text",
+         "font": "cairoBold",
+         "weight": 1
+        }
+       }
+      ]
+     },
+     {
+      "id": "ashs",
+      "type": "text",
+      "props": {
+       "text": "الحساب وكود الدخول والإشعارات",
+       "size": 12,
+       "color": "$colors.text2",
+       "font": "cairo",
+       "padding": [
+        20,
+        0,
+        20,
+        10
+       ]
+      }
+     },
+     {
+      "id": "aslist",
+      "type": "column",
+      "props": {
+       "width": "fill",
+       "spacing": 10,
+       "padding": [
+        16,
+        4,
+        16,
+        4
+       ],
+       "maxWidth": 760,
+       "align": "topCenter"
+      },
+      "children": [
+       {
+        "id": "ascard",
+        "type": "column",
+        "props": {
+         "width": "fill",
+         "spacing": 8,
+         "padding": [
+          20,
+          18,
+          20,
+          18
+         ],
+         "radius": 24,
+         "background": "$colors.glassCard",
+         "border": {
+          "width": 1,
+          "color": "$colors.goldLine"
+         }
+        },
+        "children": [
+         {
+          "id": "ascl",
+          "type": "text",
+          "props": {
+           "text": "حساب VIP / كود التفعيل",
+           "size": 13,
+           "color": "$colors.text2",
+           "font": "cairoSemi"
+          }
+         },
+         {
+          "id": "ascode",
+          "type": "text",
+          "props": {
+           "text": "{{account.code}}",
+           "size": 22,
+           "color": "$colors.gold",
+           "font": "cairoBold",
+           "direction": "ltr"
+          }
+         },
+         {
+          "id": "asrow",
+          "type": "row",
+          "props": {
+           "spacing": 8,
+           "crossAlign": "center"
+          },
+          "children": [
+           {
+            "id": "asst",
+            "type": "badge",
+            "props": {
+             "text": "{{account.status}}",
+             "size": 12,
+             "color": "$colors.ink",
+             "background": "$gradients.gold",
+             "radius": 999,
+             "padding": [
+              12,
+              3,
+              12,
+              3
+             ],
+             "font": "cairoBold"
+            },
+            "when": {
+             "truthy": "account.active"
+            }
+           },
+           {
+            "id": "asst2",
+            "type": "badge",
+            "props": {
+             "text": "{{account.status}}",
+             "size": 12,
+             "color": "$colors.text",
+             "background": "$colors.glass3",
+             "radius": 999,
+             "padding": [
+              12,
+              3,
+              12,
+              3
+             ],
+             "font": "cairoBold"
+            },
+            "when": {
+             "not": {
+              "truthy": "account.active"
+             }
+            }
+           },
+           {
+            "id": "asdev",
+            "type": "text",
+            "props": {
+             "text": "{{account.devices}}",
+             "size": 13,
+             "color": "$colors.text2",
+             "font": "cairo"
+            }
+           }
+          ]
+         },
+         {
+          "id": "asref",
+          "type": "chip",
+          "props": {
+           "label": "تحديث الحالة",
+           "size": 12,
+           "color": "$colors.gold",
+           "background": "$colors.goldSoft",
+           "radius": 999,
+           "padding": [
+            14,
+            5,
+            14,
+            5
+           ],
+           "border": {
+            "width": 1,
+            "color": "$colors.goldLine"
+           },
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           }
+          },
+          "on": {
+           "click": {
+            "action": "account.refresh"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "asli",
+        "type": "listItem",
+        "props": {
+         "icon": "{{s.icon}}",
+         "title": "{{s.label}}",
+         "subtitle": "{{s.subtitle}}",
+         "trailing": "›",
+         "width": "fill",
+         "iconColor": "$colors.gold",
+         "background": "$colors.glass1",
+         "radius": 18,
+         "padding": [
+          16,
+          14,
+          16,
+          14
+         ],
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 2,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.02
+        },
+        "on": {
+         "click": {
+          "action": "settings.open",
+          "args": {
+           "id": "{{s.id}}"
+          }
+         }
+        },
+        "repeat": {
+         "items": "account.items",
+         "as": "s",
+         "key": "id"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -66,12 +66,12 @@
           "id": "backT",
           "type": "iconButton",
           "props": {
-           "icon": "backOutline",
+           "icon": "iosBack",
            "size": 52,
-           "iconSize": 26,
+           "iconSize": 22,
            "iconColor": "$colors.text",
            "shape": "circle",
-           "background": "$colors.glass2",
+           "background": "#2EFFFFFF",
            "border": {
             "width": 1,
             "color": "$colors.line"
@@ -204,15 +204,15 @@
             "id": "rewT",
             "type": "iconButton",
             "props": {
-             "icon": "replay10Outline",
+             "icon": "iosReplay10",
              "size": 76,
-             "iconSize": 40,
+             "iconSize": 38,
              "iconColor": "$colors.text",
              "shape": "circle",
-             "background": "#40101217",
+             "background": "#38FFFFFF",
              "border": {
               "width": 1,
-              "color": "$colors.line"
+              "color": "#26FFFFFF"
              },
              "focusBackground": "$colors.goldSoft",
              "focusBorder": {
@@ -242,9 +242,9 @@
                "width": 108,
                "height": 108,
                "shape": "circle",
-               "background": "$gradients.ring",
+               "background": "#47FFFFFF",
                "border": {
-                "width": 2.5,
+                "width": 3,
                 "color": "$colors.gold"
                },
                "contentAlign": "center"
@@ -271,14 +271,14 @@
               "id": "playT",
               "type": "iconButton",
               "props": {
-               "icon": "{{player.playIcon}}",
+               "icon": "{{player.playIconIos}}",
                "size": 108,
-               "iconSize": 50,
+               "iconSize": 43,
                "iconColor": "$colors.text",
                "shape": "circle",
-               "background": "$gradients.ring",
+               "background": "#47FFFFFF",
                "border": {
-                "width": 2.5,
+                "width": 3,
                 "color": "$colors.gold"
                },
                "shadow": 22,
@@ -304,15 +304,15 @@
             "id": "fwdT",
             "type": "iconButton",
             "props": {
-             "icon": "forward10Outline",
+             "icon": "iosForward10",
              "size": 76,
-             "iconSize": 40,
+             "iconSize": 38,
              "iconColor": "$colors.text",
              "shape": "circle",
-             "background": "#40101217",
+             "background": "#38FFFFFF",
              "border": {
               "width": 1,
-              "color": "$colors.line"
+              "color": "#26FFFFFF"
              },
              "focusBackground": "$colors.goldSoft",
              "focusBorder": {
@@ -443,7 +443,7 @@
               "type": "button",
               "props": {
                "label": "تغيير المصدر",
-               "icon": "serverOutline",
+               "icon": "iosServer",
                "iconSize": 18,
                "size": 13,
                "font": "cairoBold",
@@ -476,7 +476,7 @@
               "type": "button",
               "props": {
                "label": "التفاصيل",
-               "icon": "infoOutline",
+               "icon": "iosInfo",
                "iconSize": 18,
                "size": 13,
                "font": "cairoBold",
@@ -685,9 +685,9 @@
             "id": "subsT",
             "type": "iconButton",
             "props": {
-             "icon": "subtitlesOutline",
+             "icon": "iosSubtitles",
              "size": 46,
-             "iconSize": 26,
+             "iconSize": 25,
              "iconColor": "$colors.text",
              "shape": "circle",
              "focusBackground": "$colors.goldSoft",
@@ -713,9 +713,9 @@
             "id": "qaT",
             "type": "iconButton",
             "props": {
-             "icon": "settingsOutline",
+             "icon": "iosAudio",
              "size": 46,
-             "iconSize": 26,
+             "iconSize": 25,
              "iconColor": "$colors.text",
              "shape": "circle",
              "focusBackground": "$colors.goldSoft",
@@ -741,9 +741,9 @@
             "id": "aspectT",
             "type": "iconButton",
             "props": {
-             "icon": "aspectRatioOutline",
+             "icon": "iosFullscreen",
              "size": 46,
-             "iconSize": 26,
+             "iconSize": 25,
              "iconColor": "$colors.text",
              "shape": "circle",
              "focusBackground": "$colors.goldSoft",
@@ -773,12 +773,43 @@
             }
            },
            {
+            "id": "epsBtnT",
+            "type": "iconButton",
+            "props": {
+             "icon": "iosEpisodes",
+             "size": 46,
+             "iconSize": 26,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "الحلقات",
+             "background": "#00000000",
+             "border": {
+              "width": 0,
+              "color": "#00000000"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.openEpisodes"
+             }
+            },
+            "when": {
+             "action": "player.openEpisodes"
+            }
+           },
+           {
             "id": "moreT",
             "type": "iconButton",
             "props": {
-             "icon": "moreOutline",
+             "icon": "iosMore",
              "size": 46,
-             "iconSize": 26,
+             "iconSize": 25,
              "iconColor": "$colors.text",
              "shape": "circle",
              "focusBackground": "$colors.goldSoft",
@@ -886,7 +917,7 @@
           "id": "asTTX",
           "type": "iconButton",
           "props": {
-           "icon": "closeOutline",
+           "icon": "iosClose",
            "size": 38,
            "iconSize": 20,
            "iconColor": "$colors.text2",
@@ -939,7 +970,7 @@
           "type": "listItem",
           "props": {
            "title": "ملاءمة",
-           "icon": "aspectRatioOutline",
+           "icon": "iosAspect",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -992,7 +1023,7 @@
           "type": "listItem",
           "props": {
            "title": "ملء الشاشة",
-           "icon": "fullscreenOutline",
+           "icon": "iosFullscreen",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -1186,7 +1217,7 @@
           "id": "mTTX",
           "type": "iconButton",
           "props": {
-           "icon": "closeOutline",
+           "icon": "iosClose",
            "size": 38,
            "iconSize": 20,
            "iconColor": "$colors.text2",
@@ -1225,7 +1256,7 @@
           "type": "listItem",
           "props": {
            "title": "المصادر",
-           "icon": "serverOutline",
+           "icon": "iosServer",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -1260,50 +1291,11 @@
           }
          },
          {
-          "id": "mvepisodesT",
-          "type": "listItem",
-          "props": {
-           "title": "المواسم والحلقات",
-           "icon": "tvOutline",
-           "iconColor": "$colors.gold",
-           "titleColor": "$colors.text",
-           "titleSize": 15,
-           "padding": [
-            14,
-            12
-           ],
-           "radius": 16,
-           "width": "fill",
-           "background": "$colors.glass1",
-           "border": {
-            "width": 1,
-            "color": "#14FFFFFF"
-           },
-           "focusBackground": "$colors.goldSoft",
-           "focusBorder": {
-            "width": 1.5,
-            "color": "$colors.gold"
-           },
-           "focusScale": 1.0,
-           "subtitleColor": "$colors.text2",
-           "selectedColor": "$colors.gold",
-           "selectedBackground": "#1FF4C84A"
-          },
-          "on": {
-           "click": {
-            "action": "player.openEpisodes"
-           }
-          },
-          "when": {
-           "action": "player.openEpisodes"
-          }
-         },
-         {
           "id": "mvchannelsT",
           "type": "listItem",
           "props": {
            "title": "القنوات",
-           "icon": "gridOutline",
+           "icon": "iosGrid",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -1669,7 +1661,7 @@
           "type": "listItem",
           "props": {
            "title": "السيرفرات الرئيسية",
-           "icon": "serverOutline",
+           "icon": "iosServer",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -1706,7 +1698,7 @@
           "type": "listItem",
           "props": {
            "title": "مصدر صوت خارجي",
-           "icon": "audioOutline",
+           "icon": "iosAudio",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -1779,7 +1771,7 @@
           "type": "listItem",
           "props": {
            "title": "صورة داخل صورة",
-           "icon": "pipOutline",
+           "icon": "iosPip",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -1863,7 +1855,7 @@
           "type": "listItem",
           "props": {
            "title": "قفل عناصر التحكم",
-           "icon": "lockOutline",
+           "icon": "iosLock",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -1899,7 +1891,7 @@
           "type": "listItem",
           "props": {
            "title": "معلومات الخطأ",
-           "icon": "infoOutline",
+           "icon": "iosInfo",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -2014,12 +2006,12 @@
           "id": "backP",
           "type": "iconButton",
           "props": {
-           "icon": "backOutline",
+           "icon": "iosBack",
            "size": 40,
-           "iconSize": 26,
+           "iconSize": 22,
            "iconColor": "$colors.text",
            "shape": "circle",
-           "background": "$colors.glass2",
+           "background": "#2EFFFFFF",
            "border": {
             "width": 1,
             "color": "$colors.line"
@@ -2152,15 +2144,15 @@
             "id": "rewP",
             "type": "iconButton",
             "props": {
-             "icon": "replay10Outline",
+             "icon": "iosReplay10",
              "size": 56,
-             "iconSize": 40,
+             "iconSize": 28,
              "iconColor": "$colors.text",
              "shape": "circle",
-             "background": "#40101217",
+             "background": "#38FFFFFF",
              "border": {
               "width": 1,
-              "color": "$colors.line"
+              "color": "#26FFFFFF"
              },
              "focusBackground": "$colors.goldSoft",
              "focusBorder": {
@@ -2190,9 +2182,9 @@
                "width": 76,
                "height": 76,
                "shape": "circle",
-               "background": "$gradients.ring",
+               "background": "#47FFFFFF",
                "border": {
-                "width": 2.5,
+                "width": 3,
                 "color": "$colors.gold"
                },
                "contentAlign": "center"
@@ -2219,14 +2211,14 @@
               "id": "playP",
               "type": "iconButton",
               "props": {
-               "icon": "{{player.playIcon}}",
+               "icon": "{{player.playIconIos}}",
                "size": 76,
-               "iconSize": 35,
+               "iconSize": 30,
                "iconColor": "$colors.text",
                "shape": "circle",
-               "background": "$gradients.ring",
+               "background": "#47FFFFFF",
                "border": {
-                "width": 2.5,
+                "width": 3,
                 "color": "$colors.gold"
                },
                "shadow": 22,
@@ -2252,15 +2244,15 @@
             "id": "fwdP",
             "type": "iconButton",
             "props": {
-             "icon": "forward10Outline",
+             "icon": "iosForward10",
              "size": 56,
-             "iconSize": 40,
+             "iconSize": 28,
              "iconColor": "$colors.text",
              "shape": "circle",
-             "background": "#40101217",
+             "background": "#38FFFFFF",
              "border": {
               "width": 1,
-              "color": "$colors.line"
+              "color": "#26FFFFFF"
              },
              "focusBackground": "$colors.goldSoft",
              "focusBorder": {
@@ -2391,7 +2383,7 @@
               "type": "button",
               "props": {
                "label": "تغيير المصدر",
-               "icon": "serverOutline",
+               "icon": "iosServer",
                "iconSize": 18,
                "size": 13,
                "font": "cairoBold",
@@ -2424,7 +2416,7 @@
               "type": "button",
               "props": {
                "label": "التفاصيل",
-               "icon": "infoOutline",
+               "icon": "iosInfo",
                "iconSize": 18,
                "size": 13,
                "font": "cairoBold",
@@ -2641,9 +2633,9 @@
             "id": "subsP",
             "type": "iconButton",
             "props": {
-             "icon": "subtitlesOutline",
+             "icon": "iosSubtitles",
              "size": 46,
-             "iconSize": 26,
+             "iconSize": 25,
              "iconColor": "$colors.text",
              "shape": "circle",
              "focusBackground": "$colors.goldSoft",
@@ -2669,9 +2661,9 @@
             "id": "qaP",
             "type": "iconButton",
             "props": {
-             "icon": "settingsOutline",
+             "icon": "iosAudio",
              "size": 46,
-             "iconSize": 26,
+             "iconSize": 25,
              "iconColor": "$colors.text",
              "shape": "circle",
              "focusBackground": "$colors.goldSoft",
@@ -2697,9 +2689,9 @@
             "id": "aspectP",
             "type": "iconButton",
             "props": {
-             "icon": "aspectRatioOutline",
+             "icon": "iosFullscreen",
              "size": 46,
-             "iconSize": 26,
+             "iconSize": 25,
              "iconColor": "$colors.text",
              "shape": "circle",
              "focusBackground": "$colors.goldSoft",
@@ -2729,12 +2721,43 @@
             }
            },
            {
+            "id": "epsBtnP",
+            "type": "iconButton",
+            "props": {
+             "icon": "iosEpisodes",
+             "size": 46,
+             "iconSize": 26,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "الحلقات",
+             "background": "#00000000",
+             "border": {
+              "width": 0,
+              "color": "#00000000"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.openEpisodes"
+             }
+            },
+            "when": {
+             "action": "player.openEpisodes"
+            }
+           },
+           {
             "id": "moreP",
             "type": "iconButton",
             "props": {
-             "icon": "moreOutline",
+             "icon": "iosMore",
              "size": 46,
-             "iconSize": 26,
+             "iconSize": 25,
              "iconColor": "$colors.text",
              "shape": "circle",
              "focusBackground": "$colors.goldSoft",
@@ -2842,7 +2865,7 @@
           "id": "asTPX",
           "type": "iconButton",
           "props": {
-           "icon": "closeOutline",
+           "icon": "iosClose",
            "size": 38,
            "iconSize": 20,
            "iconColor": "$colors.text2",
@@ -2895,7 +2918,7 @@
           "type": "listItem",
           "props": {
            "title": "ملاءمة",
-           "icon": "aspectRatioOutline",
+           "icon": "iosAspect",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -2948,7 +2971,7 @@
           "type": "listItem",
           "props": {
            "title": "ملء الشاشة",
-           "icon": "fullscreenOutline",
+           "icon": "iosFullscreen",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -3142,7 +3165,7 @@
           "id": "mTPX",
           "type": "iconButton",
           "props": {
-           "icon": "closeOutline",
+           "icon": "iosClose",
            "size": 38,
            "iconSize": 20,
            "iconColor": "$colors.text2",
@@ -3181,7 +3204,7 @@
           "type": "listItem",
           "props": {
            "title": "المصادر",
-           "icon": "serverOutline",
+           "icon": "iosServer",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -3216,50 +3239,11 @@
           }
          },
          {
-          "id": "mvepisodesP",
-          "type": "listItem",
-          "props": {
-           "title": "المواسم والحلقات",
-           "icon": "tvOutline",
-           "iconColor": "$colors.gold",
-           "titleColor": "$colors.text",
-           "titleSize": 15,
-           "padding": [
-            14,
-            12
-           ],
-           "radius": 16,
-           "width": "fill",
-           "background": "$colors.glass1",
-           "border": {
-            "width": 1,
-            "color": "#14FFFFFF"
-           },
-           "focusBackground": "$colors.goldSoft",
-           "focusBorder": {
-            "width": 1.5,
-            "color": "$colors.gold"
-           },
-           "focusScale": 1.0,
-           "subtitleColor": "$colors.text2",
-           "selectedColor": "$colors.gold",
-           "selectedBackground": "#1FF4C84A"
-          },
-          "on": {
-           "click": {
-            "action": "player.openEpisodes"
-           }
-          },
-          "when": {
-           "action": "player.openEpisodes"
-          }
-         },
-         {
           "id": "mvchannelsP",
           "type": "listItem",
           "props": {
            "title": "القنوات",
-           "icon": "gridOutline",
+           "icon": "iosGrid",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -3625,7 +3609,7 @@
           "type": "listItem",
           "props": {
            "title": "السيرفرات الرئيسية",
-           "icon": "serverOutline",
+           "icon": "iosServer",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -3662,7 +3646,7 @@
           "type": "listItem",
           "props": {
            "title": "مصدر صوت خارجي",
-           "icon": "audioOutline",
+           "icon": "iosAudio",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -3735,7 +3719,7 @@
           "type": "listItem",
           "props": {
            "title": "صورة داخل صورة",
-           "icon": "pipOutline",
+           "icon": "iosPip",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -3819,7 +3803,7 @@
           "type": "listItem",
           "props": {
            "title": "قفل عناصر التحكم",
-           "icon": "lockOutline",
+           "icon": "iosLock",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -3855,7 +3839,7 @@
           "type": "listItem",
           "props": {
            "title": "معلومات الخطأ",
-           "icon": "infoOutline",
+           "icon": "iosInfo",
            "iconColor": "$colors.gold",
            "titleColor": "$colors.text",
            "titleSize": 15,
@@ -3967,12 +3951,12 @@
         "id": "backL",
         "type": "iconButton",
         "props": {
-         "icon": "backOutline",
+         "icon": "iosBack",
          "size": 44,
-         "iconSize": 26,
+         "iconSize": 22,
          "iconColor": "$colors.text",
          "shape": "circle",
-         "background": "$colors.glass2",
+         "background": "#2EFFFFFF",
          "border": {
           "width": 1,
           "color": "$colors.line"
@@ -4105,15 +4089,15 @@
           "id": "rewL",
           "type": "iconButton",
           "props": {
-           "icon": "replay10Outline",
+           "icon": "iosReplay10",
            "size": 62,
-           "iconSize": 40,
+           "iconSize": 31,
            "iconColor": "$colors.text",
            "shape": "circle",
-           "background": "#40101217",
+           "background": "#38FFFFFF",
            "border": {
             "width": 1,
-            "color": "$colors.line"
+            "color": "#26FFFFFF"
            },
            "focusBackground": "$colors.goldSoft",
            "focusBorder": {
@@ -4143,9 +4127,9 @@
              "width": 88,
              "height": 88,
              "shape": "circle",
-             "background": "$gradients.ring",
+             "background": "#47FFFFFF",
              "border": {
-              "width": 2.5,
+              "width": 3,
               "color": "$colors.gold"
              },
              "contentAlign": "center"
@@ -4172,14 +4156,14 @@
             "id": "playL",
             "type": "iconButton",
             "props": {
-             "icon": "{{player.playIcon}}",
+             "icon": "{{player.playIconIos}}",
              "size": 88,
-             "iconSize": 40,
+             "iconSize": 35,
              "iconColor": "$colors.text",
              "shape": "circle",
-             "background": "$gradients.ring",
+             "background": "#47FFFFFF",
              "border": {
-              "width": 2.5,
+              "width": 3,
               "color": "$colors.gold"
              },
              "shadow": 22,
@@ -4205,15 +4189,15 @@
           "id": "fwdL",
           "type": "iconButton",
           "props": {
-           "icon": "forward10Outline",
+           "icon": "iosForward10",
            "size": 62,
-           "iconSize": 40,
+           "iconSize": 31,
            "iconColor": "$colors.text",
            "shape": "circle",
-           "background": "#40101217",
+           "background": "#38FFFFFF",
            "border": {
             "width": 1,
-            "color": "$colors.line"
+            "color": "#26FFFFFF"
            },
            "focusBackground": "$colors.goldSoft",
            "focusBorder": {
@@ -4344,7 +4328,7 @@
             "type": "button",
             "props": {
              "label": "تغيير المصدر",
-             "icon": "serverOutline",
+             "icon": "iosServer",
              "iconSize": 18,
              "size": 13,
              "font": "cairoBold",
@@ -4377,7 +4361,7 @@
             "type": "button",
             "props": {
              "label": "التفاصيل",
-             "icon": "infoOutline",
+             "icon": "iosInfo",
              "iconSize": 18,
              "size": 13,
              "font": "cairoBold",
@@ -4586,9 +4570,9 @@
           "id": "subsL",
           "type": "iconButton",
           "props": {
-           "icon": "subtitlesOutline",
+           "icon": "iosSubtitles",
            "size": 46,
-           "iconSize": 26,
+           "iconSize": 25,
            "iconColor": "$colors.text",
            "shape": "circle",
            "focusBackground": "$colors.goldSoft",
@@ -4614,9 +4598,9 @@
           "id": "qaL",
           "type": "iconButton",
           "props": {
-           "icon": "settingsOutline",
+           "icon": "iosAudio",
            "size": 46,
-           "iconSize": 26,
+           "iconSize": 25,
            "iconColor": "$colors.text",
            "shape": "circle",
            "focusBackground": "$colors.goldSoft",
@@ -4642,9 +4626,9 @@
           "id": "aspectL",
           "type": "iconButton",
           "props": {
-           "icon": "aspectRatioOutline",
+           "icon": "iosFullscreen",
            "size": 46,
-           "iconSize": 26,
+           "iconSize": 25,
            "iconColor": "$colors.text",
            "shape": "circle",
            "focusBackground": "$colors.goldSoft",
@@ -4674,12 +4658,43 @@
           }
          },
          {
+          "id": "epsBtnL",
+          "type": "iconButton",
+          "props": {
+           "icon": "iosEpisodes",
+           "size": 46,
+           "iconSize": 26,
+           "iconColor": "$colors.text",
+           "shape": "circle",
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.08,
+           "label": "الحلقات",
+           "background": "#00000000",
+           "border": {
+            "width": 0,
+            "color": "#00000000"
+           }
+          },
+          "on": {
+           "click": {
+            "action": "player.openEpisodes"
+           }
+          },
+          "when": {
+           "action": "player.openEpisodes"
+          }
+         },
+         {
           "id": "moreL",
           "type": "iconButton",
           "props": {
-           "icon": "moreOutline",
+           "icon": "iosMore",
            "size": 46,
-           "iconSize": 26,
+           "iconSize": 25,
            "iconColor": "$colors.text",
            "shape": "circle",
            "focusBackground": "$colors.goldSoft",
@@ -4787,7 +4802,7 @@
         "id": "asTLX",
         "type": "iconButton",
         "props": {
-         "icon": "closeOutline",
+         "icon": "iosClose",
          "size": 38,
          "iconSize": 20,
          "iconColor": "$colors.text2",
@@ -4840,7 +4855,7 @@
         "type": "listItem",
         "props": {
          "title": "ملاءمة",
-         "icon": "aspectRatioOutline",
+         "icon": "iosAspect",
          "iconColor": "$colors.gold",
          "titleColor": "$colors.text",
          "titleSize": 15,
@@ -4893,7 +4908,7 @@
         "type": "listItem",
         "props": {
          "title": "ملء الشاشة",
-         "icon": "fullscreenOutline",
+         "icon": "iosFullscreen",
          "iconColor": "$colors.gold",
          "titleColor": "$colors.text",
          "titleSize": 15,
@@ -5087,7 +5102,7 @@
         "id": "mTLX",
         "type": "iconButton",
         "props": {
-         "icon": "closeOutline",
+         "icon": "iosClose",
          "size": 38,
          "iconSize": 20,
          "iconColor": "$colors.text2",
@@ -5126,7 +5141,7 @@
         "type": "listItem",
         "props": {
          "title": "المصادر",
-         "icon": "serverOutline",
+         "icon": "iosServer",
          "iconColor": "$colors.gold",
          "titleColor": "$colors.text",
          "titleSize": 15,
@@ -5161,50 +5176,11 @@
         }
        },
        {
-        "id": "mvepisodesL",
-        "type": "listItem",
-        "props": {
-         "title": "المواسم والحلقات",
-         "icon": "tvOutline",
-         "iconColor": "$colors.gold",
-         "titleColor": "$colors.text",
-         "titleSize": 15,
-         "padding": [
-          14,
-          12
-         ],
-         "radius": 16,
-         "width": "fill",
-         "background": "$colors.glass1",
-         "border": {
-          "width": 1,
-          "color": "#14FFFFFF"
-         },
-         "focusBackground": "$colors.goldSoft",
-         "focusBorder": {
-          "width": 1.5,
-          "color": "$colors.gold"
-         },
-         "focusScale": 1.0,
-         "subtitleColor": "$colors.text2",
-         "selectedColor": "$colors.gold",
-         "selectedBackground": "#1FF4C84A"
-        },
-        "on": {
-         "click": {
-          "action": "player.openEpisodes"
-         }
-        },
-        "when": {
-         "action": "player.openEpisodes"
-        }
-       },
-       {
         "id": "mvchannelsL",
         "type": "listItem",
         "props": {
          "title": "القنوات",
-         "icon": "gridOutline",
+         "icon": "iosGrid",
          "iconColor": "$colors.gold",
          "titleColor": "$colors.text",
          "titleSize": 15,
@@ -5570,7 +5546,7 @@
         "type": "listItem",
         "props": {
          "title": "السيرفرات الرئيسية",
-         "icon": "serverOutline",
+         "icon": "iosServer",
          "iconColor": "$colors.gold",
          "titleColor": "$colors.text",
          "titleSize": 15,
@@ -5607,7 +5583,7 @@
         "type": "listItem",
         "props": {
          "title": "مصدر صوت خارجي",
-         "icon": "audioOutline",
+         "icon": "iosAudio",
          "iconColor": "$colors.gold",
          "titleColor": "$colors.text",
          "titleSize": 15,
@@ -5680,7 +5656,7 @@
         "type": "listItem",
         "props": {
          "title": "صورة داخل صورة",
-         "icon": "pipOutline",
+         "icon": "iosPip",
          "iconColor": "$colors.gold",
          "titleColor": "$colors.text",
          "titleSize": 15,
@@ -5764,7 +5740,7 @@
         "type": "listItem",
         "props": {
          "title": "قفل عناصر التحكم",
-         "icon": "lockOutline",
+         "icon": "iosLock",
          "iconColor": "$colors.gold",
          "titleColor": "$colors.text",
          "titleSize": 15,
@@ -5800,7 +5776,7 @@
         "type": "listItem",
         "props": {
          "title": "معلومات الخطأ",
-         "icon": "infoOutline",
+         "icon": "iosInfo",
          "iconColor": "$colors.gold",
          "titleColor": "$colors.text",
          "titleSize": 15,

@@ -23,7 +23,7 @@ class CineGlassPremiumThemeTest {
 
     @Test fun coversEveryScreenFromOneZip() {
         assertEquals(setOf("app.home", "player.native", "movies.home", "movies.section", "media.detail", "media.search",
-            "favorites", "live.main", "live.subchannels"), load().screens.keys)
+            "favorites", "live.main", "live.subchannels", "settings", "app.settings"), load().screens.keys)
     }
 
     @Test fun playerKeepsExtraButtonsInsideMoreAndTimelineOnTheLeft() {
@@ -31,11 +31,12 @@ class CineGlassPremiumThemeTest {
         for (root in listOf(player.root) + player.variants.map { it.second }) {
             val ext = all(root).mapNotNull { click(it) }.toSet()
             val top = all(root).first { it.id.startsWith("top") && it.type == "row" }
-            // Only "back" on the top bar; servers / episodes / channels moved to the ⋯ sheet.
+            // Only "back" on the top bar; servers / channels in the ⋯ sheet, episodes on the bar (runtime 1.2).
             assertEquals(listOf("player.back"), all(top).mapNotNull { click(it) })
             val more = all(root).first { it.type == "sheet" && it.id.startsWith("moreSheet") }
             val inMore = all(more).mapNotNull { click(it) }.toSet()
-            assertTrue(inMore.containsAll(setOf("player.openFallbackServers", "player.openEpisodes", "player.openChannels")))
+            assertTrue(inMore.containsAll(setOf("player.openFallbackServers", "player.openChannels")))
+            assertFalse("player.openEpisodes" in inMore)
             val bottom = all(root).first { it.id.startsWith("bottom") }
             assertEquals("ltr", bottom.props["layoutDirection"])
             assertEquals("timeline", all(bottom.children.first()).first { it.type == "timeline" }.type)
@@ -43,7 +44,7 @@ class CineGlassPremiumThemeTest {
             assertEquals("ltr", centre.props["layoutDirection"])
             assertEquals(-10000, (all(centre).first { click(it) == "player.seekBy" }.on["click"]!!.args["ms"] as Number).toInt())
             // Everything outside the ⋯ sheet is the essential set only.
-            assertTrue((ext - inMore).all { it in setOf("player.back", "player.playPause", "player.seekBy", "player.openSubtitles", "player.openTrackSelection", "player.setResizeMode", "player.retry") })
+            assertTrue((ext - inMore).all { it in setOf("player.back", "player.playPause", "player.seekBy", "player.openSubtitles", "player.openTrackSelection", "player.setResizeMode", "player.retry", "player.openEpisodes") })
         }
     }
 }

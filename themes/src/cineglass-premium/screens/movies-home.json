@@ -798,16 +798,21 @@
         "id": "mhst23",
         "type": "card",
         "props": {
-         "width": 124,
-         "height": 70,
-         "radius": 18,
+         "width": 156,
+         "height": 104,
+         "radius": 22,
          "clip": true,
          "background": "$colors.glassCard",
          "border": {
           "width": 1,
           "color": "$colors.line"
          },
-         "padding": 12,
+         "padding": [
+          10,
+          12,
+          10,
+          10
+         ],
          "contentAlign": "center",
          "label": "{{s.title}}",
          "focusBorder": {
@@ -826,21 +831,49 @@
         },
         "children": [
          {
-          "id": "mhsti22",
-          "type": "image",
+          "id": "mhstc24",
+          "type": "column",
           "props": {
-           "src": "{{s.logo}}",
-           "fit": "contain",
            "width": "fill",
-           "height": "fill"
-          }
+           "height": "fill",
+           "spacing": 8,
+           "arrange": "center",
+           "crossAlign": "center"
+          },
+          "children": [
+           {
+            "id": "mhsti22",
+            "type": "image",
+            "props": {
+             "src": "{{s.logo}}",
+             "fit": "contain",
+             "width": 118,
+             "height": 44
+            },
+            "when": {
+             "truthy": "s.logo"
+            }
+           },
+           {
+            "id": "mhstt25",
+            "type": "text",
+            "props": {
+             "text": "{{s.title}}",
+             "size": 12.5,
+             "color": "$colors.text",
+             "font": "cairoBold",
+             "maxLines": 1,
+             "textAlign": "center"
+            }
+           }
+          ]
          }
         ],
         "repeat": {
          "items": "movies.studios",
          "as": "s",
          "key": "id",
-         "limit": 40
+         "limit": 60
         }
        }
       ]

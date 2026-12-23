@@ -58,9 +58,16 @@ object AndroidThemeEngine {
         repo = r
         recoveredFrom = runCatching { r.recoverFromCrash() }.getOrNull()
         active = runCatching { r.activePackage() }.getOrNull()
+        runCatching { ApixSkin.apply(active, context.applicationContext) }
     }
 
-    fun refresh(context: Context) { active = runCatching { repository(context).activePackage() }.getOrNull() }
+    fun refresh(context: Context) {
+        active = runCatching { repository(context).activePackage() }.getOrNull()
+        runCatching { ApixSkin.apply(active, context.applicationContext) }
+    }
+
+    /** The active theme (for skins of native screens) — loads the repository on first use. */
+    fun current(context: Context): ThemePackage? { repository(context); return active }
 
     fun activeFor(context: Context, screenId: String): ThemePackage? {
         repository(context)
@@ -101,6 +108,13 @@ object AndroidThemeEngine {
         @Composable
         override fun RemoteImage(url: String, contentScale: ContentScale, modifier: Modifier) {
             AsyncImage(model = url, contentDescription = null, contentScale = contentScale, modifier = modifier)
+        }
+
+        @Composable
+        override fun BuiltinImage(name: String, modifier: Modifier) {
+            androidx.compose.foundation.layout.Box(modifier, contentAlignment = androidx.compose.ui.Alignment.Center) {
+                com.apix.app.ui.Home.Movies.ui.components.BuiltinStudioLogo(name, androidx.compose.ui.Modifier.matchParentSize())
+            }
         }
     }
 }

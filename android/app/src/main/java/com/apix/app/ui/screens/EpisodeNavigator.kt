@@ -59,8 +59,13 @@ object EpisodeNavigator {
     fun clear() { _state.value = null }
 }
 
-private val PanelBg = Color(0xE6111111)
-private val Yellow = Color(0xFFFFC107)
+private val PanelBg: Color get() = com.apix.app.theme.ApixSkin.dialog?.panelColor ?: Color(0xE6111111)
+private val PanelBrush: androidx.compose.ui.graphics.Brush get() = com.apix.app.theme.ApixSkin.dialog?.panel ?: androidx.compose.ui.graphics.SolidColor(Color(0xE6111111))
+private val Yellow: Color get() = com.apix.app.theme.SkinDlg.accent(Color(0xFFFFC107))
+private val DlgText: Color get() = com.apix.app.theme.SkinDlg.text
+private val RowIdle: Color get() = com.apix.app.theme.ApixSkin.dialog?.rowBg ?: Color.White.copy(alpha = 0.06f)
+private val RowFocus: Color get() = com.apix.app.theme.ApixSkin.dialog?.rowFocus ?: Color.White.copy(alpha = 0.18f)
+private val RowActive: Color? get() = com.apix.app.theme.ApixSkin.dialog?.rowActive
 
 @Composable
 fun EpisodesDrawer(
@@ -80,7 +85,7 @@ fun EpisodesDrawer(
         ) {
             Column(
                 Modifier.align(Alignment.CenterEnd).padding(16.dp).fillMaxHeight(0.94f).width(340.dp)
-                    .clip(RoundedCornerShape(18.dp)).background(PanelBg)
+                    .clip(com.apix.app.theme.ApixSkin.dialog?.panelShape ?: RoundedCornerShape(18.dp)).background(PanelBrush)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                     .padding(12.dp)
             ) {
@@ -92,14 +97,14 @@ fun EpisodesDrawer(
                     val focused by src.collectIsFocusedAsState()
                     Row(
                         Modifier.clip(RoundedCornerShape(10.dp))
-                            .background(if (focused) Color.White.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f))
+                            .background(if (focused) Color.White.copy(alpha = 0.2f) else (com.apix.app.theme.ApixSkin.dialog?.chip ?: Color.White.copy(alpha = 0.08f)))
                             .border(1.dp, if (focused) Yellow else Color.Transparent, RoundedCornerShape(10.dp))
                             .clickable(interactionSource = src, indication = null) { seasonMenu = !seasonMenu }
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(if (seasonMenu) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown, null, tint = Color.White)
-                        Text("الموسم ${season?.number ?: shownSeason}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Icon(if (seasonMenu) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown, null, tint = DlgText)
+                        Text("الموسم ${season?.number ?: shownSeason}", color = DlgText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -157,13 +162,13 @@ private fun EpisodeRow(
 ) {
     val src = remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(12.dp)
+    val shape = com.apix.app.theme.ApixSkin.dialog?.rowShape ?: RoundedCornerShape(12.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape)
             .background(when {
-                active -> Yellow.copy(alpha = 0.16f)
-                focused -> Color.White.copy(alpha = 0.18f)
-                else -> Color.White.copy(alpha = 0.06f)
+                active -> RowActive ?: Yellow.copy(alpha = 0.16f)
+                focused -> RowFocus
+                else -> RowIdle
             })
             .border(if (active || focused) 2.dp else 0.dp, if (active || focused) Yellow else Color.Transparent, shape)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
@@ -174,12 +179,12 @@ private fun EpisodeRow(
         when {
             active -> Icon(Icons.Default.CheckCircle, null, tint = Yellow, modifier = Modifier.size(22.dp))
             locked -> Icon(Icons.Default.Lock, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
-            else -> Icon(Icons.Default.PlayCircleOutline, null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp))
+            else -> Icon(Icons.Default.PlayCircleOutline, null, tint = com.apix.app.theme.SkinDlg.subText, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-            Text(label, color = if (active) Yellow else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            if (sub.isNotBlank()) Text(sub, color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, maxLines = 1)
+            Text(label, color = if (active) Yellow else DlgText, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (sub.isNotBlank()) Text(sub, color = com.apix.app.theme.SkinDlg.subText, fontSize = 12.sp, maxLines = 1)
         }
     }
 }

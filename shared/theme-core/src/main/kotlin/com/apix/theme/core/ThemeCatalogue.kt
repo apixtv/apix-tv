@@ -140,6 +140,8 @@ object ThemeCatalogue {
         "notificationsOutline", "personOutline", "starOutline", "gridOutline", "fullscreenOutline", "fullscreenExit", "volumeOutline",
         "volumeOff", "volumeDown", "brightness", "brightnessLow", "skipNextOutline", "playCircle", "share", "calendar", "sports",
         "anime", "theaters", "trending", "explore", "menu", "apps", "radio", "news", "kids", "music", "globe",
+        // Runtime 1.2: thin iOS-style glyphs (hairline strokes, rounded caps).
+        "iosBack", "iosChevron", "iosChevronDown", "iosChevronUp", "iosClose", "iosCheck", "iosPlay", "iosPause", "iosReplay10", "iosForward10", "iosSubtitles", "iosAudio", "iosSpeed", "iosFullscreen", "iosExitFullscreen", "iosEpisodes", "iosStack", "iosMore", "iosQuality", "iosServer", "iosAspect", "iosLock", "iosPip", "iosSettings", "iosHome", "iosMovie", "iosTv", "iosLive", "iosHeart", "iosSearch", "iosPerson", "iosBell", "iosDownload", "iosHistory", "iosRefresh", "iosInfo", "iosLogout", "iosGrid",
     )
 
     val EVENTS = setOf("click", "longClick", "change", "submit", "seek", "dismiss")

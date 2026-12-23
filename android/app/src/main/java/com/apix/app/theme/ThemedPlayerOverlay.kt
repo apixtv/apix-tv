@@ -27,7 +27,7 @@ class PlayerThemeBridge(
 )
 
 @Composable
-fun ThemedPlayerOverlay(pkg: ThemePackage, bridge: PlayerThemeBridge, modifier: Modifier = Modifier) {
+fun ThemedPlayerOverlay(pkg: ThemePackage, bridge: PlayerThemeBridge, modifier: Modifier = Modifier, onSurfacesOpen: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val b = rememberUpdatedState(bridge)
     val data = remember { ThemeDataScope { path -> b.value.data(path) } }
@@ -51,6 +51,7 @@ fun ThemedPlayerOverlay(pkg: ThemePackage, bridge: PlayerThemeBridge, modifier: 
             pkg = pkg, screenId = "player.native", env = env, data = data, host = host,
             services = AndroidThemeEngine.services, assetResolver = AndroidThemeEngine.asset(context, pkg),
             onFirstFrame = { AndroidThemeEngine.onFirstFrame(context, pkg) },
+            onSurfacesOpen = onSurfacesOpen,
         )
     }
 }

@@ -80,7 +80,8 @@ object MoviesThemeData {
             mapOf("id" to "anime", "label" to "الأنمي", "icon" to "anime"),
             mapOf("id" to "favorites", "label" to "المفضلة", "icon" to "favoriteOutline"),
             mapOf("id" to "settings", "label" to "الإعدادات", "icon" to "settingsOutline"),
-        ).map { it + ("selected" to (it["id"] == current.name.lowercase())) },
+        ).let { com.apix.app.theme.ApixSkin.arrange(it, { m -> m["id"] as String }, com.apix.app.theme.ApixSkin.tabOrder, com.apix.app.theme.ApixSkin.hiddenTabs) }
+            .map { it + ("selected" to (it["id"] == current.name.lowercase())) },
     )
 
     fun sorts(current: ApixSort): List<Map<String, Any?>> = ApixSort.values().map {

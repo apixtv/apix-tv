@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -87,7 +88,8 @@ import androidx.media3.ui.PlayerView
 import coil.compose.rememberAsyncImagePainter
 import com.apix.app.SanitizingHlsPlaylistParserFactory
 import com.apix.app.data.*
-import com.apix.app.ui.theme.Gold
+import com.apix.app.ui.theme.Gold as ClassicGold
+import com.apix.app.theme.SkinDlg
 import com.apix.app.ui.theme.MediumRed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -102,6 +104,10 @@ import java.util.Locale
 import java.nio.charset.StandardCharsets
 
 // ===== Custom Helper =====
+
+
+/** Accent of the player and its menus: the theme's `ui.dialog.accent`, else Classic gold. */
+private val Gold: Color get() = SkinDlg.accent(ClassicGold)
 
 @Composable
 fun isSystemInTvMode(): Boolean {
@@ -504,6 +510,10 @@ fun PlayerScreen(
     }
 
     var controlsResetKey by remember { mutableStateOf(0L) }
+    // Themed player (runtime 1.2): a theme sheet (more / speed / aspect…) keeps the controls up,
+    // and the remote's first key only reveals the controls instead of also pressing something.
+    var themeSurfaceOpen by remember { mutableStateOf(false) }
+    val playerThemeActive = remember { com.apix.app.theme.AndroidThemeEngine.activeFor(context, "player.native") != null }
     val pipFocusRequester = remember { FocusRequester() }
 
     // Movies and episodes open stretched to the full screen (cinematic look); the user
@@ -1209,9 +1219,10 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(showControls, controlsResetKey, config.url) {
+    LaunchedEffect(showControls, controlsResetKey, config.url, themeSurfaceOpen) {
         if (showControls) {
-            delay(2000)
+            if (themeSurfaceOpen) return@LaunchedEffect
+            delay(com.apix.app.theme.ApixSkin.playerAutoHideMs ?: if (playerThemeActive) 4000L else 2000L)
             showControls = false
         }
         val window = activity?.window
@@ -1225,7 +1236,7 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(showControls) {
-        if (showControls && isTv) {
+        if (showControls && isTv && !playerThemeActive) {
             delay(100)
             try { pipFocusRequester.requestFocus() } catch (_: Exception) {}
         }
@@ -1256,6 +1267,12 @@ fun PlayerScreen(
                                 key == KeyEvent.KEYCODE_ENTER
 
                         if (isDpadKey) {
+                            if (!showControls && playerThemeActive) {
+                                // Reveal only; the themed overlay then focuses its main control.
+                                showControls = true
+                                controlsResetKey = System.currentTimeMillis()
+                                return@onPreviewKeyEvent true
+                            }
                             if (!showControls) showControls = true
                             controlsResetKey = System.currentTimeMillis()
                         }
@@ -1263,6 +1280,8 @@ fun PlayerScreen(
                     false
                 }
                 .playerLevelGestures(levelState, enabled = !isTv)
+                // With a themed overlay the background never takes remote focus (OK would hide the controls).
+                .then(if (playerThemeActive) Modifier.focusProperties { canFocus = false } else Modifier)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -1390,6 +1409,7 @@ fun PlayerScreen(
                             "player.isPlaying" -> isPlaying
                             "player.isBuffering" -> isBuffering
                             "player.playIcon" -> if (isPlaying) "pause" else "play"
+                            "player.playIconIos" -> if (isPlaying) "iosPause" else "iosPlay"
                             "player.position" -> currentPosition
                             "player.duration" -> duration
                             "player.buffered" -> bufferedPosition
@@ -1455,7 +1475,7 @@ fun PlayerScreen(
                     onInteraction = { controlsResetKey = System.currentTimeMillis() },
                 )
                 AnimatedVisibility(visible = showControls, enter = fadeIn(), exit = fadeOut()) {
-                    com.apix.app.theme.ThemedPlayerOverlay(playerTheme, bridge)
+                    com.apix.app.theme.ThemedPlayerOverlay(playerTheme, bridge, onSurfacesOpen = { themeSurfaceOpen = it })
                 }
             } else {
             AnimatedVisibility(visible = showControls, enter = fadeIn(), exit = fadeOut()) {
@@ -1836,12 +1856,12 @@ fun FallbackServerSelectionDialog(
         Box(modifier = Modifier
             .fillMaxWidth(0.5f)
             .fillMaxHeight(if (isTv) 0.6f else 0.85f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF111111))
-            .border(if (isTv) 2.dp else 0.dp, Color.White.copy(0.2f), RoundedCornerShape(12.dp))) {
+            .clip(SkinDlg.panelShape)
+            .background(SkinDlg.panel)
+            .border(if (isTv) 2.dp else 0.dp, SkinDlg.border, SkinDlg.panelShape)) {
             Column(Modifier.fillMaxSize()) {
                 Text(openGroup ?: "اختر السيرفر", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp))
-                HorizontalDivider(color = Color(0xFF222222))
+                HorizontalDivider(color = SkinDlg.divider)
                 if (com.apix.app.player.ServerMenu.hasGroups(servers)) {
                     GroupedServerList(
                         servers = servers, currentUrl = currentUrl, primaryUrl = primaryUrl, isTv = isTv,
@@ -1862,15 +1882,15 @@ fun FallbackServerSelectionDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 2.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isTv && isFocused) Color.White.copy(0.1f) else if (isActive) Color(0xFF2A2A2A) else Color.Transparent)
-                                .then(if (isTv && isFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+                                .clip(SkinDlg.rowShape)
+                                .background(if (isTv && isFocused) SkinDlg.rowFocus else if (isActive) SkinDlg.rowActive else Color.Transparent)
+                                .then(if (isTv && isFocused) Modifier.border(2.dp, SkinDlg.focusBorder, SkinDlg.rowShape) else Modifier)
                                 .clickable(interactionSource = interactionSource, indication = null) { onSelectPrimary() }
                                 .focusable(interactionSource = interactionSource)
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("السيرفر الأساسي", color = if (isActive || isFocused) Gold else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text("السيرفر الأساسي", color = if (isActive || isFocused) Gold else SkinDlg.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             if (isActive) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
                         }
                     }
@@ -1882,20 +1902,20 @@ fun FallbackServerSelectionDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 2.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isTv && isFocused) Color.White.copy(0.1f) else if (isActive) Color(0xFF2A2A2A) else Color.Transparent)
-                                .then(if (isTv && isFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+                                .clip(SkinDlg.rowShape)
+                                .background(if (isTv && isFocused) SkinDlg.rowFocus else if (isActive) SkinDlg.rowActive else Color.Transparent)
+                                .then(if (isTv && isFocused) Modifier.border(2.dp, SkinDlg.focusBorder, SkinDlg.rowShape) else Modifier)
                                 .clickable(interactionSource = interactionSource, indication = null) { onSelect(idx, server) }
                                 .focusable(interactionSource = interactionSource)
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(server.name ?: "سيرفر بديل ${idx + 1}", color = if (isActive || isFocused) Gold else Color.White, fontSize = 14.sp)
+                            Text(server.name ?: "سيرفر بديل ${idx + 1}", color = if (isActive || isFocused) Gold else SkinDlg.text, fontSize = 14.sp)
                             if (isActive) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
-                HorizontalDivider(color = Color(0xFF222222))
+                HorizontalDivider(color = SkinDlg.divider)
                 Box(Modifier
                     .fillMaxWidth()
                     .clickable { onDismiss() }
@@ -1924,9 +1944,9 @@ private fun ServerMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (isTv && isFocused) Color.White.copy(0.1f) else if (active) Color(0xFF2A2A2A) else Color.Transparent)
-            .then(if (isTv && isFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+            .clip(SkinDlg.rowShape)
+            .background(if (isTv && isFocused) SkinDlg.rowFocus else if (active) SkinDlg.rowActive else Color.Transparent)
+            .then(if (isTv && isFocused) Modifier.border(2.dp, SkinDlg.focusBorder, SkinDlg.rowShape) else Modifier)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clickable(interactionSource = interactionSource, indication = null) { onClick() }
             .focusable(interactionSource = interactionSource)
@@ -1936,14 +1956,14 @@ private fun ServerMenuRow(
         Column(Modifier.weight(1f)) {
             Text(
                 if (back) "‹ رجوع" else title,
-                color = if (active || isFocused) Gold else Color.White, fontSize = 14.sp,
+                color = if (active || isFocused) Gold else SkinDlg.text, fontSize = 14.sp,
                 fontWeight = if (chevron || active) FontWeight.Bold else FontWeight.Normal,
             )
-            if (!subtitle.isNullOrBlank()) Text(subtitle, color = Color.White.copy(0.5f), fontSize = 11.sp)
+            if (!subtitle.isNullOrBlank()) Text(subtitle, color = SkinDlg.subText, fontSize = 11.sp)
         }
         when {
             active -> Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
-            chevron -> Text("›", color = Color.White.copy(0.6f), fontSize = 20.sp)
+            chevron -> Text("›", color = SkinDlg.subText, fontSize = 20.sp)
         }
     }
 }
@@ -2011,12 +2031,12 @@ fun ServerSelectionDialog(servers: List<com.apix.app.data.Server>, currentUrl: S
         Box(modifier = Modifier
             .fillMaxWidth(0.45f)
             .fillMaxHeight(if (isTv) 0.5f else 0.85f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF111111))
-            .border(if (isTv) 2.dp else 0.dp, Color.White.copy(0.2f), RoundedCornerShape(12.dp))) {
+            .clip(SkinDlg.panelShape)
+            .background(SkinDlg.panel)
+            .border(if (isTv) 2.dp else 0.dp, SkinDlg.border, SkinDlg.panelShape)) {
             Column(Modifier.fillMaxSize()) {
                 Text("اختر السيرفر", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp))
-                HorizontalDivider(color = Color(0xFF222222))
+                HorizontalDivider(color = SkinDlg.divider)
                 LazyColumn(
                     Modifier
                         .weight(1f)
@@ -2029,20 +2049,20 @@ fun ServerSelectionDialog(servers: List<com.apix.app.data.Server>, currentUrl: S
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 2.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isTv && isFocused) Color.White.copy(0.1f) else if (isActive) Color(0xFF2A2A2A) else Color.Transparent)
-                                .then(if (isTv && isFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+                                .clip(SkinDlg.rowShape)
+                                .background(if (isTv && isFocused) SkinDlg.rowFocus else if (isActive) SkinDlg.rowActive else Color.Transparent)
+                                .then(if (isTv && isFocused) Modifier.border(2.dp, SkinDlg.focusBorder, SkinDlg.rowShape) else Modifier)
                                 .clickable(interactionSource = interactionSource, indication = null) { onSelect(server) }
                                 .focusable(interactionSource = interactionSource)
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(server.name ?: "Server", color = if (isActive || isFocused) Gold else Color.White, fontSize = 14.sp)
+                            Text(server.name ?: "Server", color = if (isActive || isFocused) Gold else SkinDlg.text, fontSize = 14.sp)
                             if (isActive) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
-                HorizontalDivider(color = Color(0xFF222222))
+                HorizontalDivider(color = SkinDlg.divider)
                 Box(Modifier
                     .fillMaxWidth()
                     .clickable { onDismiss() }
@@ -2068,15 +2088,15 @@ fun AudioSourceDialog(
         Box(modifier = Modifier
             .fillMaxWidth(0.45f)
             .fillMaxHeight(if (isTv) 0.55f else 0.85f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF111111))
-            .border(if (isTv) 2.dp else 0.dp, Color.White.copy(0.2f), RoundedCornerShape(12.dp))) {
+            .clip(SkinDlg.panelShape)
+            .background(SkinDlg.panel)
+            .border(if (isTv) 2.dp else 0.dp, SkinDlg.border, SkinDlg.panelShape)) {
             Column(Modifier.fillMaxSize()) {
 
                 // ── تبويبات مماثلة لقائمة الجودة ──
                 Row(modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF0A0A0A))
+                    .background(SkinDlg.header)
                     .padding(top = 8.dp)) {
                     tabs.forEachIndexed { index, title ->
                         val isActive = selectedTab == index
@@ -2090,12 +2110,12 @@ fun AudioSourceDialog(
                             .focusable(interactionSource = tabInteraction)
                             .then(if (tabFocused) Modifier.border(2.dp, Gold, RoundedCornerShape(4.dp)) else Modifier)
                             .padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(text = title, color = if (isActive) Gold else Color(0xFF888888), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(text = title, color = if (isActive) Gold else SkinDlg.subText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             if (isActive) { Spacer(Modifier.height(6.dp)); Box(Modifier.width(32.dp).height(2.dp).background(Gold, RoundedCornerShape(1.dp))) }
                         }
                     }
                 }
-                HorizontalDivider(color = Color(0xFF222222))
+                HorizontalDivider(color = SkinDlg.divider)
 
                 LazyColumn(
                     Modifier
@@ -2107,19 +2127,19 @@ fun AudioSourceDialog(
                         Row(modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 2.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isTv && isFocused) Color.White.copy(0.1f) else Color.Transparent)
-                            .then(if (isTv && isFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+                            .clip(SkinDlg.rowShape)
+                            .background(if (isTv && isFocused) SkinDlg.rowFocus else Color.Transparent)
+                            .then(if (isTv && isFocused) Modifier.border(2.dp, SkinDlg.focusBorder, SkinDlg.rowShape) else Modifier)
                             .clickable(interactionSource = interactionSource, indication = null) { onSelect(source) }
                             .focusable(interactionSource = interactionSource)
                             .padding(horizontal = 14.dp, vertical = 12.dp)) {
                             Icon(Icons.Default.Audiotrack, null, tint = Gold, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(12.dp))
-                            Text(source.name ?: "Audio", color = Color.White, fontSize = 14.sp)
+                            Text(source.name ?: "Audio", color = SkinDlg.text, fontSize = 14.sp)
                         }
                     }
                 }
-                HorizontalDivider(color = Color(0xFF222222))
+                HorizontalDivider(color = SkinDlg.divider)
                 Box(Modifier
                     .fillMaxWidth()
                     .clickable { onDismiss() }
@@ -2155,22 +2175,22 @@ fun AudioSpeedDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(modifier = Modifier
             .fillMaxWidth(if (isTv) 0.5f else 0.7f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF111111))
-            .border(if (isTv) 2.dp else 0.dp, Color.White.copy(0.2f), RoundedCornerShape(12.dp))) {
+            .clip(SkinDlg.panelShape)
+            .background(SkinDlg.panel)
+            .border(if (isTv) 2.dp else 0.dp, SkinDlg.border, SkinDlg.panelShape)) {
             Column(Modifier.fillMaxWidth()) {
                 Text(
                     "سرعة مصدر الصوت",
                     color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(16.dp)
                 )
-                HorizontalDivider(color = Color(0xFF222222))
+                HorizontalDivider(color = SkinDlg.divider)
 
                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
                     // القيمة الحالية بشكل كبير وواضح
                     Text(
                         "${String.format("%.2f", sliderValue)}x",
-                        color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                        color = SkinDlg.text, fontSize = 26.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
@@ -2210,9 +2230,9 @@ fun AudioSpeedDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("${minSpeed}x", color = Color(0xFF888888), fontSize = 11.sp)
+                        Text("${minSpeed}x", color = SkinDlg.subText, fontSize = 11.sp)
                         if (isTv) Text("◀ الريموت يغيّر السرعة ▶", color = Color(0xFF666666), fontSize = 10.sp)
-                        Text("${maxSpeed}x", color = Color(0xFF888888), fontSize = 11.sp)
+                        Text("${maxSpeed}x", color = SkinDlg.subText, fontSize = 11.sp)
                     }
 
                     Spacer(Modifier.height(20.dp))
@@ -2223,9 +2243,9 @@ fun AudioSpeedDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(SkinDlg.rowShape)
                             .then(
-                                if (isTv && resetFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp))
+                                if (isTv && resetFocused) Modifier.border(2.dp, SkinDlg.focusBorder, SkinDlg.rowShape)
                                 else Modifier
                             )
                             .clickable(interactionSource = resetInteraction, indication = null) {
@@ -2235,11 +2255,11 @@ fun AudioSpeedDialog(
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("إعادة الضبط الطبيعي (1x)", color = Color(0xFFAAAAAA), fontSize = 13.sp)
+                        Text("إعادة الضبط الطبيعي (1x)", color = SkinDlg.subText, fontSize = 13.sp)
                     }
                 }
 
-                HorizontalDivider(color = Color(0xFF222222))
+                HorizontalDivider(color = SkinDlg.divider)
                 val closeInteraction = remember { MutableInteractionSource() }
                 val closeFocused by closeInteraction.collectIsFocusedAsState()
                 Box(Modifier
@@ -2345,13 +2365,13 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
         Box(modifier = Modifier
             .fillMaxWidth(0.45f)
             .fillMaxHeight(if (isTv) 0.65f else 0.85f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF111111))
-            .border(if (isTv) 2.dp else 0.dp, Color.White.copy(0.2f), RoundedCornerShape(12.dp))) {
+            .clip(SkinDlg.panelShape)
+            .background(SkinDlg.panel)
+            .border(if (isTv) 2.dp else 0.dp, SkinDlg.border, SkinDlg.panelShape)) {
             Column(Modifier.fillMaxSize()) {
                 Row(modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF0A0A0A))
+                    .background(SkinDlg.header)
                     .padding(top = 8.dp)) {
                     tabs.forEachIndexed { index, title ->
                         val isActive = selectedTab == index
@@ -2363,12 +2383,12 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
                             .focusable(interactionSource = tabInteraction)
                             .then(if (tabFocused) Modifier.border(2.dp, Gold, RoundedCornerShape(4.dp)) else Modifier)
                             .padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(text = title, color = if (isActive) Gold else Color(0xFF888888), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(text = title, color = if (isActive) Gold else SkinDlg.subText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             if (isActive) { Spacer(Modifier.height(6.dp)); Box(Modifier.width(32.dp).height(2.dp).background(Gold, RoundedCornerShape(1.dp))) }
                         }
                     }
                 }
-                HorizontalDivider(color = Color(0xFF222222), thickness = 1.dp)
+                HorizontalDivider(color = SkinDlg.divider, thickness = 1.dp)
                 
                 val currentTracks = if (selectedTab == 0) videoTracks else audioTracks
                 val currentSelected = if (selectedTab == 0) selectedVideoIndex else selectedAudioIndex
@@ -2384,16 +2404,16 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
                         Row(modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 2.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(SkinDlg.rowShape)
                             .background(
                                 when {
-                                    isTv && itemFocused -> Color.White.copy(0.1f)
-                                    isItemSelected -> Color(0xFF2A2A2A)
-                                    itemFocused -> Color(0xFF1E1E1E)
+                                    isTv && itemFocused -> SkinDlg.rowFocus
+                                    isItemSelected -> SkinDlg.rowActive
+                                    itemFocused -> SkinDlg.chip
                                     else -> Color.Transparent
                                 }
                             )
-                            .then(if (isTv && itemFocused) Modifier.border(1.5.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+                            .then(if (isTv && itemFocused) Modifier.border(1.5.dp, SkinDlg.text, SkinDlg.rowShape) else Modifier)
                             .clickable(interactionSource = itemInteraction, indication = null) {
                                 try {
                                     if (selectedTab == 0) {
@@ -2408,9 +2428,9 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
                             .focusable(interactionSource = itemInteraction)
                             .padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(text = track.label, color = if (isItemSelected || (isTv && itemFocused)) Gold else Color.White, fontSize = 13.sp, fontWeight = if (isItemSelected) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(text = track.label, color = if (isItemSelected || (isTv && itemFocused)) Gold else SkinDlg.text, fontSize = 13.sp, fontWeight = if (isItemSelected) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (selectedTab == 0 && !device4K && track.groupIndex >= 0 && com.apix.app.player.VideoQualityPolicy.is4K(track.height, track.label)) {
-                                    Text(text = com.apix.app.player.VideoQualityPolicy.WARNING_4K, color = Color(0xFFFFC107), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(text = com.apix.app.player.VideoQualityPolicy.WARNING_4K, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             if (isItemSelected) { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Gold, modifier = Modifier.size(18.dp)) }
@@ -2418,7 +2438,7 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
                     }
                 }
 
-                HorizontalDivider(color = Color(0xFF222222), thickness = 1.dp)
+                HorizontalDivider(color = SkinDlg.divider, thickness = 1.dp)
                 val closeInteraction = remember { MutableInteractionSource() }
                 val closeFocused by closeInteraction.collectIsFocusedAsState()
                 Box(modifier = Modifier
@@ -2494,11 +2514,11 @@ fun PlayerControlButton(icon: ImageVector, contentDescription: String, size: Int
     Box(modifier = Modifier
         .size(size.dp)
         .scale(scale)
-        .then(if (isTv && isFocused) Modifier.border(3.dp, Color.White, CircleShape) else if (isFocused) Modifier.border(2.dp, Gold, CircleShape) else Modifier)
+        .then(if (isTv && isFocused) Modifier.border(3.dp, SkinDlg.text, CircleShape) else if (isFocused) Modifier.border(2.dp, Gold, CircleShape) else Modifier)
         .clip(CircleShape)
         .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester).focusable(interactionSource = interactionSource) else Modifier.focusable(interactionSource = interactionSource)), contentAlignment = Alignment.Center) {
-        Icon(imageVector = icon, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size((size * 0.65f).dp))
+        Icon(imageVector = icon, contentDescription = contentDescription, tint = SkinDlg.text, modifier = Modifier.size((size * 0.65f).dp))
     }
 }
 
@@ -2878,14 +2898,14 @@ fun OkVideoQualityDialog(
         Box(modifier = Modifier
             .fillMaxWidth(0.5f)
             .fillMaxHeight(if (isTv) 0.6f else 0.75f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF111111))
-            .border(if (isTv) 2.dp else 0.dp, Color.White.copy(0.2f), RoundedCornerShape(12.dp))
+            .clip(SkinDlg.panelShape)
+            .background(SkinDlg.panel)
+            .border(if (isTv) 2.dp else 0.dp, SkinDlg.border, SkinDlg.panelShape)
         ) {
             Column(Modifier.fillMaxSize()) {
                 Text("الجودة", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(16.dp))
-                HorizontalDivider(color = Color(0xFF222222))
+                HorizontalDivider(color = SkinDlg.divider)
                 LazyColumn(Modifier.weight(1f).padding(8.dp)) {
                     itemsIndexed(qualities) { idx, q ->
                         val isSelected = idx == selectedIndex
@@ -2895,13 +2915,13 @@ fun OkVideoQualityDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 2.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(SkinDlg.rowShape)
                                 .background(
-                                    when { isSelected -> Color(0xFF2A2A2A)
-                                        isTv && isFocused -> Color.White.copy(0.1f)
+                                    when { isSelected -> SkinDlg.rowActive
+                                        isTv && isFocused -> SkinDlg.rowFocus
                                         else -> Color.Transparent }
                                 )
-                                .then(if (isTv && isFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
+                                .then(if (isTv && isFocused) Modifier.border(2.dp, SkinDlg.focusBorder, SkinDlg.rowShape) else Modifier)
                                 .clickable(interactionSource = interactionSource, indication = null) { onSelect(idx) }
                                 .focusable(interactionSource = interactionSource)
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -2911,23 +2931,23 @@ fun OkVideoQualityDialog(
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(q.name,
-                                        color = if (isSelected || (isTv && isFocused)) Gold else Color.White,
+                                        color = if (isSelected || (isTv && isFocused)) Gold else SkinDlg.text,
                                         fontSize = 14.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
                                     details.getOrNull(idx)?.let { fps ->
                                         Spacer(Modifier.width(8.dp))
-                                        Text(fps, color = Color(0xFFAAAAAA), fontSize = 12.sp)
+                                        Text(fps, color = SkinDlg.subText, fontSize = 12.sp)
                                     }
                                 }
                                 if (warnings.getOrNull(idx) == true) {
-                                    Text(com.apix.app.player.VideoQualityPolicy.WARNING_4K, color = Color(0xFFFFC107), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(com.apix.app.player.VideoQualityPolicy.WARNING_4K, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             if (isSelected) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
-                HorizontalDivider(color = Color(0xFF222222))
+                HorizontalDivider(color = SkinDlg.divider)
                 Box(Modifier.fillMaxWidth().clickable { onDismiss() }.padding(12.dp),
                     contentAlignment = Alignment.Center) {
                     Text("إغلاق", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -2965,15 +2985,15 @@ fun ChannelsDrawer(
                 .padding(16.dp)
                 .fillMaxHeight(0.92f)
                 .width(300.dp)
-                .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-                .background(androidx.compose.ui.graphics.Color(0xCC111111))
+                .clip(com.apix.app.theme.ApixSkin.dialog?.panelShape ?: androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                .background(com.apix.app.theme.ApixSkin.dialog?.panel ?: androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color(0xFF111111)))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
                 .padding(12.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 PlayerControlButton(icon = Icons.Default.Close, contentDescription = "Close", size = 30) { onDismiss() }
                 Spacer(Modifier.weight(1f))
-                Text("القنوات", color = androidx.compose.ui.graphics.Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("القنوات", color = SkinDlg.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(10.dp))
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -2991,15 +3011,15 @@ fun ChannelsDrawer(
                     val focused by src.collectIsFocusedAsState()
                     Row(
                         Modifier.fillMaxWidth()
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .clip(SkinDlg.panelShape)
                             .background(
                                 when {
                                     active -> Gold.copy(alpha = 0.28f)
-                                    focused -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.18f)
-                                    else -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f)
+                                    focused -> SkinDlg.rowFocus
+                                    else -> (com.apix.app.theme.ApixSkin.dialog?.rowBg ?: androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f))
                                 }
                             )
-                            .border(if (active || focused) 1.5.dp else 0.dp, if (active || focused) Gold else androidx.compose.ui.graphics.Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .border(if (active || focused) 1.5.dp else 0.dp, if (active || focused) Gold else androidx.compose.ui.graphics.Color.Transparent, SkinDlg.panelShape)
                             .then(if (active || (currentId == null && i == 0) || (channels.none { it.id == currentId } && i == 0)) Modifier.focusRequester(firstFocus) else Modifier)
                             .clickable(interactionSource = src, indication = null) { onSelect(ch) }
                             .padding(8.dp),
@@ -3011,7 +3031,7 @@ fun ChannelsDrawer(
                             contentScale = androidx.compose.ui.layout.ContentScale.Fit
                         )
                         Spacer(Modifier.width(10.dp))
-                        Text(ch.name, color = androidx.compose.ui.graphics.Color.White, fontSize = 14.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                        Text(ch.name, color = SkinDlg.text, fontSize = 14.sp, maxLines = 1, modifier = Modifier.weight(1f))
                         if (active) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
                     }
                 }

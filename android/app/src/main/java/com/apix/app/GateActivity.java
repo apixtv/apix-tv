@@ -35,6 +35,7 @@ public class GateActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         com.apix.app.util.DisplayRefreshRateHelper.resetToSystemDefault(this);
         setContentView(R.layout.activity_gate);
+        getWindow().getDecorView().post(() -> com.apix.app.theme.NativeSkin.apply(this));
 
         nameField = findViewById(R.id.gate_name);
         linkField = findViewById(R.id.gate_link);

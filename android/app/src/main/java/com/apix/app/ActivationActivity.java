@@ -117,6 +117,7 @@ public class ActivationActivity extends AppCompatActivity {
         root.addView(btnBack, bLp);
 
         setContentView(root);
+        getWindow().getDecorView().post(() -> com.apix.app.theme.NativeSkin.apply(this));
         btnCopy.requestFocus();
     }
 

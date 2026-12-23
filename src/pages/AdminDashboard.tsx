@@ -9,6 +9,7 @@ import AdConfigManager from '@/components/admin/AdConfigManager';
 import SecurityConfigManager from '@/components/admin/SecurityConfigManager';
 import AppUpdateManager from '@/components/admin/AppUpdateManager';
 import AppThemeManager from '@/components/admin/AppThemeManager';
+import ThemePromptCopy from '@/components/admin/ThemePromptCopy';
 import IosUpdateManager from '@/components/admin/IosUpdateManager';
 import PlayerHdrSettings from '@/components/admin/PlayerHdrSettings';
 import WindowsUpdateManager from '@/components/admin/WindowsUpdateManager';
@@ -26,7 +27,7 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { supabase } from '@/integrations/supabase/client';
 import { adminDb } from '@/lib/adminDb';
-import { LogOut, Settings, Tv, Menu, Folder, Shield, Bell, Megaphone, Lock, DoorOpen, Users, Smartphone, Crown, Cloud, Film, Download } from 'lucide-react';
+import { LogOut, Settings, Tv, Menu, Folder, Shield, Bell, Megaphone, Lock, DoorOpen, Users, Smartphone, Crown, Cloud, Film, Download, Palette } from 'lucide-react';
 import { toast } from 'sonner';
 
 const updateAdminManifest = () => {
@@ -224,6 +225,9 @@ const AdminDashboard: React.FC = () => {
             <TabsTrigger value="cloudflare" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
               <Cloud className="w-4 h-4 mr-2" />Cloudflare
             </TabsTrigger>
+            <TabsTrigger value="apptheme" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+              <Palette className="w-4 h-4 mr-2" />ثيم التطبيق
+            </TabsTrigger>
             <TabsTrigger value="settings" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
               <Settings className="w-4 h-4 mr-2" />الإعدادات
             </TabsTrigger>
@@ -280,12 +284,18 @@ const AdminDashboard: React.FC = () => {
 
           <TabsContent value="cloudflare"><div className="max-w-2xl"><CloudflareManager /></div></TabsContent>
 
+          <TabsContent value="apptheme">
+            <div className="max-w-2xl space-y-6">
+              <AppThemeManager />
+              <ThemePromptCopy />
+            </div>
+          </TabsContent>
+
           <TabsContent value="settings">
             <div className="max-w-2xl space-y-6">
               {/* Full system settings: Import JSON + Bulk offline cache + Encrypt + GitHub + behavior */}
               <SystemSettingsManager />
               <AppUpdateManager />
-              <AppThemeManager />
               <IosUpdateManager />
               <WindowsUpdateManager />
               <PlayerHdrSettings />

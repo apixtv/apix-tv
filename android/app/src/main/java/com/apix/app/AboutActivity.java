@@ -18,6 +18,7 @@ public class AboutActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_about);
+        getWindow().getDecorView().post(() -> com.apix.app.theme.NativeSkin.apply(this));
 
         TextView body = findViewById(R.id.about_body);
         body.setText(Html.fromHtml(buildHtml(), Html.FROM_HTML_MODE_LEGACY));

@@ -99,7 +99,7 @@ fun MainScreen(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Box(modifier = modifier.fillMaxSize()) {
             if (uiState.isLoading) {
-                FullScreenLoader()
+                com.apix.app.theme.ApixLoadingScreen(status = "جاري تحميل القنوات")
                 return@Box
             }
 

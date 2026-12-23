@@ -19,7 +19,7 @@ data class ActionSpec(
  */
 object ThemeActions {
     const val VERSION = 1
-    private val MOVIES = setOf("movies.home", "movies.section", "media.detail", "media.search", "favorites")
+    private val MOVIES = setOf("movies.home", "movies.section", "media.detail", "media.search", "favorites", "history", "settings", "movies.account")
     private val LIVE = setOf("live.main", "live.subchannels")
     private fun a(id: String, d: String, args: Map<String, ArgType> = emptyMap(), req: Set<String> = emptySet(), screens: Set<String> = emptySet()) =
         ActionSpec(id, d, args, req, screens)
@@ -85,6 +85,15 @@ object ThemeActions {
         a("live.openChannel", "Open a channel or package", mapOf("id" to ArgType.STRING), setOf("id"), LIVE),
         a("live.openSearch", "Open channel search", screens = LIVE),
         a("live.openSettings", "Open the live settings section", screens = LIVE),
+        // Runtime 1.2: every remaining app screen.
+        a("settings.open", "Open a settings entry: favorites, downloads, notifications, account, history, live, home", mapOf("id" to ArgType.STRING), setOf("id"), setOf("settings", "app.settings")),
+        a("settings.reload", "Reload the movies catalogue", screens = setOf("settings")),
+        a("media.clearHistory", "Clear the whole watch history", screens = setOf("history")),
+        a("account.refresh", "Re-check the subscription / code status", screens = setOf("app.settings", "movies.account", "settings")),
+        a("account.openDeviceInfo", "Show the device information panel", screens = setOf("app.settings", "movies.account")),
+        a("account.openNotifications", "Show the smart notifications panel", screens = setOf("app.settings")),
+        a("account.logout", "Change the code / sign out (asks for confirmation)", screens = setOf("app.settings", "movies.account")),
+        a("loading.retry", "Retry what the loading screen is waiting for", screens = setOf("app.loading")),
     ).associateBy { it.id }
 
     fun validateArgs(spec: ActionSpec, args: Map<String, Any?>): String? {
@@ -109,8 +118,11 @@ object ThemeDataKeys {
         "home" to setOf("app.home"),
         "player" to setOf("player.native"),
         // Runtime 1.1: real catalogue data of the movies area and of live TV.
-        "movies" to setOf("movies.home", "movies.section", "media.detail", "media.search", "favorites"),
+        "movies" to setOf("movies.home", "movies.section", "media.detail", "media.search", "favorites", "history", "settings", "movies.account"),
         "live" to setOf("live.main", "live.subchannels"),
+        // Runtime 1.2.
+        "account" to setOf("app.settings", "movies.account", "settings"),
+        "loading" to setOf("app.loading"),
     )
     fun rootOf(path: String) = path.substringBefore('.')
 }
@@ -122,5 +134,8 @@ object ThemeScreens {
         // Declared in the contract; platforms that cannot theme them yet keep Classic for that screen.
         "live.main", "live.subchannels", "live.search", "movies.home", "movies.section", "media.detail",
         "media.search", "favorites", "history", "downloads", "settings", "player.hybrid",
+        // Runtime 1.2: home settings (account / code), movies account page and the shared
+        // loading screen (playback waiting for servers, live TV loading).
+        "app.settings", "movies.account", "app.loading",
     )
 }

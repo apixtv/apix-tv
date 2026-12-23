@@ -28,5 +28,7 @@ interface ThemePlatformServices {
     @Composable fun RemoteImage(url: String, contentScale: ContentScale, modifier: Modifier)
     /** Native glyph for a catalogue icon name, or null to use the built-in Material mapping. */
     fun icon(name: String): ImageVector? = null
+    /** App-drawn artwork for a `builtin:<name>` image source; draws nothing by default. */
+    @Composable fun BuiltinImage(name: String, modifier: Modifier) {}
 }
 

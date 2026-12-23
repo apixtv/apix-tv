@@ -2,11 +2,11 @@
   "schemaVersion": 1,
   "themeId": "tv.apix.cineglass-premium",
   "name": "CineGlass Premium",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "APiX",
   "description": "سينما جلاس — زجاج سينمائي داكن بلمسات ذهبية: الرئيسية، الأفلام والمسلسلات والأنمي، الأقسام، التفاصيل، البحث، المفضلة، البث المباشر بقنواته الجانبية، والمشغل — كلها من ملف واحد.",
   "runtimeCompatibility": {
-    "minRuntime": "1.1.0"
+    "minRuntime": "1.2.0"
   },
   "targetPlatforms": [
     "android"
@@ -47,6 +47,14 @@
     {
       "id": "live.subchannels",
       "file": "screens/live-subchannels.json"
+    },
+    {
+      "id": "settings",
+      "file": "screens/settings.json"
+    },
+    {
+      "id": "app.settings",
+      "file": "screens/app-settings.json"
     }
   ],
   "requiredComponents": [

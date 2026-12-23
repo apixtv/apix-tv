@@ -521,7 +521,9 @@ fun SettingsRow(title: String, subtitle: String, trailing: @Composable () -> Uni
     }
 }
 
-private val NAV_TABS = listOf(
+/** Classic tabs, minus those the theme hides (`ui.movies.hiddenTabs`) and in its order. */
+private val NAV_TABS get() = com.apix.app.theme.ApixSkin.let { k -> k.arrange(NAV_TABS_ALL, { it.tab.name.lowercase() }, k.tabOrder, k.hiddenTabs) }
+private val NAV_TABS_ALL = listOf(
     NavSpec(ApixTab.HOME, "الرئيسية", Icons.Filled.Home),
     NavSpec(ApixTab.MOVIES, "الأفلام", Icons.Outlined.LocalMovies),
     NavSpec(ApixTab.SERIES, "المسلسلات", Icons.Outlined.Tv),
@@ -542,7 +544,7 @@ fun BottomNav(current: ApixTab, onTab: (ApixTab) -> Unit, isTv: Boolean = false,
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(ApixSurface)
+            .background(com.apix.app.theme.ApixSkin.nav?.background ?: androidx.compose.ui.graphics.SolidColor(ApixSurface))
             .padding(bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -550,7 +552,8 @@ fun BottomNav(current: ApixTab, onTab: (ApixTab) -> Unit, isTv: Boolean = false,
             val selected = spec.tab == current
             val interaction = remember { MutableInteractionSource() }
             val focused by interaction.collectIsFocusedAsState()
-            val tint = if (selected || focused) ApixGold else ApixGray
+            val nv = com.apix.app.theme.ApixSkin.nav
+            val tint = if (selected || focused) (nv?.selected ?: ApixGold) else (nv?.item ?: ApixGray)
             Column(
                 modifier = Modifier
                     .weight(1f)

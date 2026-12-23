@@ -134,13 +134,8 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
             }
         }
     } else {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (error == null) CircularProgressIndicator()
-                Text(error ?: "جاري جلب مصادر المشاهدة")
-                TextButton(onClick = onBack) { Text("رجوع") }
-            }
-        }
+        // Same look as the start-up splash (logo + thin bar), styled by the theme's `ui.loader`.
+        com.apix.app.theme.ApixLoadingScreen(status = "جاري جلب مصادر المشاهدة", error = error, onBack = onBack)
     }
 }
 

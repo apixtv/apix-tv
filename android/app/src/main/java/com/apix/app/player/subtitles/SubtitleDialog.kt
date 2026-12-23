@@ -34,16 +34,21 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.apix.app.data.SubtitleTrack
-import com.apix.app.ui.theme.Gold
+import com.apix.app.ui.theme.Gold as ClassicGold
+import com.apix.app.theme.ApixSkin
+import com.apix.app.theme.SkinDlg
 import java.util.Locale
 
+/** Classic colours unless the active theme styles player menus (`ui.dialog`). */
 private object SubtitleDialogColors {
-    val surface = Color(0xFF111111)
-    val header = Color(0xFF0A0A0A)
-    val selected = Color(0xFF222222)
-    val border = Color(0xFF222222)
-    val subText = Color(0xFFAAAAAA)
+    val surface get() = SkinDlg.panelColor
+    val header get() = SkinDlg.header
+    val selected get() = if (ApixSkin.dialog != null) SkinDlg.rowActive else Color(0xFF222222)
+    val border get() = if (ApixSkin.dialog != null) SkinDlg.border else Color(0xFF222222)
+    val subText get() = SkinDlg.subText
 }
+
+private val Gold: Color get() = SkinDlg.accent(ClassicGold)
 
 /**
  * Hierarchical In-Place Subtitle Selector:
@@ -117,9 +122,9 @@ fun SubtitleDialog(
             Modifier
                 .fillMaxWidth(if (portrait) 0.94f else 0.45f)
                 .fillMaxHeight(if (isTv) 0.65f else 0.82f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(SubtitleDialogColors.surface)
-                .border(1.dp, SubtitleDialogColors.border, RoundedCornerShape(12.dp))
+                .clip(SkinDlg.panelShape)
+                .background(SkinDlg.panel)
+                .border((ApixSkin.dialog?.borderWidth ?: 1f).dp, SubtitleDialogColors.border, SkinDlg.panelShape)
         ) {
             // Top Bar: Replaced with Back Bar in Level 2, or standard tabs in Level 1 & Customize
             if (tab == 0 && selectedLanguage != null) {
@@ -139,12 +144,12 @@ fun SubtitleDialog(
                     Icon(
                         imageVector = ArrowBackVector,
                         contentDescription = "Back",
-                        tint = if (focused) Gold else Color.White,
+                        tint = if (focused) Gold else SkinDlg.text,
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = langName,
-                        color = if (focused) Gold else Color.White,
+                        color = if (focused) Gold else SkinDlg.text,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -174,7 +179,7 @@ fun SubtitleDialog(
                         ) {
                             Text(
                                 text = name,
-                                color = if (tab == index) Gold else Color.Gray,
+                                color = if (tab == index) Gold else SkinDlg.subText,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -360,9 +365,9 @@ private fun TurnOffSubtitleRow(isSelected: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(2.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(SkinDlg.rowShape)
             .background(if (isSelected) SubtitleDialogColors.selected else Color.Transparent)
-            .border(if (focused) 2.dp else 0.dp, if (focused) Gold else Color.Transparent, RoundedCornerShape(8.dp))
+            .border(if (focused) 2.dp else 0.dp, if (focused) Gold else Color.Transparent, SkinDlg.rowShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .focusable(interactionSource = interaction)
             .heightIn(min = 48.dp)
@@ -372,14 +377,14 @@ private fun TurnOffSubtitleRow(isSelected: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text = "إيقاف الترجمة",
-            color = if (isSelected || focused) Gold else Color.White,
+            color = if (isSelected || focused) Gold else SkinDlg.text,
             fontSize = 14.sp,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
         )
         Icon(
             imageVector = Icons.Default.Close,
             contentDescription = null,
-            tint = if (isSelected || focused) Gold else Color.Gray,
+            tint = if (isSelected || focused) Gold else SkinDlg.subText,
             modifier = Modifier.size(18.dp)
         )
     }
@@ -399,9 +404,9 @@ private fun LanguageGroupRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(2.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(SkinDlg.rowShape)
             .background(if (isAnyActive) SubtitleDialogColors.selected else Color.Transparent)
-            .border(if (focused) 2.dp else 0.dp, if (focused) Gold else Color.Transparent, RoundedCornerShape(8.dp))
+            .border(if (focused) 2.dp else 0.dp, if (focused) Gold else Color.Transparent, SkinDlg.rowShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .focusable(interactionSource = interaction)
             .heightIn(min = 48.dp)
@@ -411,7 +416,7 @@ private fun LanguageGroupRow(
     ) {
         Text(
             text = title,
-            color = if (isAnyActive || focused) Gold else Color.White,
+            color = if (isAnyActive || focused) Gold else SkinDlg.text,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold
         )
@@ -422,7 +427,7 @@ private fun LanguageGroupRow(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF222222))
+                    .background(SkinDlg.chip)
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
@@ -456,12 +461,12 @@ private fun SubtitleTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp, horizontal = 2.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(SkinDlg.rowShape)
             .background(if (isSelected) SubtitleDialogColors.selected else Color.Transparent)
             .border(
                 width = if (isSelected || focused) 2.dp else 1.dp,
                 color = if (isSelected || focused) Gold else SubtitleDialogColors.border,
-                shape = RoundedCornerShape(8.dp)
+                shape = SkinDlg.rowShape
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .focusable(interactionSource = interaction)
@@ -483,7 +488,7 @@ private fun SubtitleTrackRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = if (isSelected || focused) Gold else Color.White,
+                color = if (isSelected || focused) Gold else SkinDlg.text,
                 fontSize = 14.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
@@ -509,9 +514,9 @@ private fun ChoiceRow(label: String, selected: Boolean, modifier: Modifier = Mod
         modifier = modifier
             .fillMaxWidth()
             .padding(2.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(SkinDlg.rowShape)
             .background(if (selected) SubtitleDialogColors.selected else Color.Transparent)
-            .border(if (focused) 2.dp else 0.dp, if (focused) Gold else Color.Transparent, RoundedCornerShape(8.dp))
+            .border(if (focused) 2.dp else 0.dp, if (focused) Gold else Color.Transparent, SkinDlg.rowShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .focusable(interactionSource = interaction)
             .heightIn(min = 48.dp)
@@ -520,7 +525,7 @@ private fun ChoiceRow(label: String, selected: Boolean, modifier: Modifier = Mod
     ) {
         Text(
             text = label,
-            color = if (selected || focused) Gold else Color.White,
+            color = if (selected || focused) Gold else SkinDlg.text,
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,

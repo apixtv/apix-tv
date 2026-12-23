@@ -18,7 +18,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 
 /** Catalogue icon name → Material glyph (same names on every platform; iOS maps to SF Symbols). */
 internal object ThemeIcons {
-    fun of(name: String): ImageVector? = when (name) {
+    fun of(name: String): ImageVector? = IosIcons.of(name) ?: when (name) {
         "back" -> Icons.AutoMirrored.Filled.ArrowBack
         "close" -> Icons.Filled.Close
         "play" -> Icons.Filled.PlayArrow

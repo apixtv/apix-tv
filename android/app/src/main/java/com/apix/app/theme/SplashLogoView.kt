@@ -18,6 +18,8 @@ class SplashLogoView @JvmOverloads constructor(context: Context, attrs: Attribut
     private val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = PorterDuffColorFilter(Color.rgb(236, 236, 240), PorterDuff.Mode.SRC_IN)
     }
+    /** Logo colour (themes set it through `ui.loader.logoTint`). */
+    fun setTint(argb: Int) { logoPaint.colorFilter = PorterDuffColorFilter(argb, PorterDuff.Mode.SRC_IN); invalidate() }
     private val glintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) }
     private val dst = RectF()
     private var appear = 0f

@@ -18,34 +18,8 @@ import com.apix.app.ui.theme.Gold
 
 @Composable
 fun FullScreenLoader(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            // APiX Logo
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
-                        append("AP")
-                    }
-                    withStyle(SpanStyle(color = Gold, fontWeight = FontWeight.ExtraBold)) {
-                        append("iX")
-                    }
-                },
-                fontSize = 48.sp
-            )
-            Spacer(Modifier.height(32.dp))
-            CircularProgressIndicator(
-                color = Gold,
-                trackColor = Color(0xFF333333),
-                strokeWidth = 4.dp,
-                modifier = Modifier.size(48.dp)
-            )
-        }
-    }
+    // Same splash-style loader everywhere (logo + thin bar), styled by the theme.
+    com.apix.app.theme.ApixLoadingScreen(status = "", modifier = modifier)
 }
 
 @Composable

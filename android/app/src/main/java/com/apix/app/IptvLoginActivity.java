@@ -39,6 +39,7 @@ public class IptvLoginActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_iptv_login);
+        getWindow().getDecorView().post(() -> com.apix.app.theme.NativeSkin.apply(this));
 
         nameField = findViewById(R.id.iptv_name);
         hostField = findViewById(R.id.iptv_host);

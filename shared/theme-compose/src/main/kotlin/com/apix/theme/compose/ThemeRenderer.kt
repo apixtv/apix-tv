@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -102,6 +103,10 @@ class ThemeRenderContext internal constructor(
         assetResolver(src)?.let(services::loadFont)
     }
     fun available(id: String) = if (id.startsWith("ui.")) true else host.isAvailable(id)
+    /** Sheets / overlays currently open (runtime 1.2): lets a host keep e.g. player controls visible. */
+    internal var openSurfaces by mutableIntStateOf(0)
+    /** Remote-control navigation: a TV screen always has a focused control. */
+    val autoFocus: Boolean get() = env.formFactor == "tv" || "device.tv" in env.capabilities
 
     fun dispatch(ref: ThemeActionRef, scope: ThemeDataScope) {
         val args = ref.args.mapValues { (_, v) -> ThemeBinding.resolve(v, scope) }
@@ -128,17 +133,59 @@ fun ThemeScreenView(
     assetResolver: (String) -> File?,
     modifier: Modifier = Modifier,
     onFirstFrame: () -> Unit = {},
+    onSurfacesOpen: (Boolean) -> Unit = {},
 ) {
     val screen = pkg.screens[screenId] ?: return
     val ui = remember(pkg.manifest.themeId, screenId) { mutableStateMapOf<String, Any?>() }
     val ctx = remember(pkg, env, host, services) { ThemeRenderContext(pkg, env, host, services, ui, assetResolver) }
     val scope = remember(ctx, data) { RootScope(data, ctx) }
     LaunchedEffect(pkg.manifest.themeId, screenId) { onFirstFrame() }
-    CompositionLocalProvider(LocalLayoutDirection provides if (env.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+    val anyOpen = ctx.openSurfaces > 0
+    LaunchedEffect(anyOpen) { onSurfacesOpen(anyOpen) }
+    val registry = remember(ctx) { FocusRegistry() }
+    var hasFocus by remember { mutableStateOf(false) }
+    // Remote control: give the screen a focused control on entry and whenever the focused
+    // control leaves the tree (play ↔ pause swap, a sheet closing, a list reloading).
+    LaunchedEffect(registry, hasFocus) {
+        if (!hasFocus && (ctx.autoFocus || registry.hasExplicit())) {
+            kotlinx.coroutines.delay(90)
+            if (!hasFocus) registry.focusBest()
+        }
+    }
+    CompositionLocalProvider(
+        LocalLayoutDirection provides if (env.rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+        LocalFocusRegistry provides registry,
+    ) {
         val root = ThemeSelection.root(screen, env, scope, ctx::available)
-        Box(modifier.fillMaxSize()) { RenderNode(root, scope, ctx, Slot.BOX, Modifier.matchParentSize()) }
+        Box(modifier.fillMaxSize().onFocusChanged { hasFocus = it.hasFocus }) { RenderNode(root, scope, ctx, Slot.BOX, Modifier.matchParentSize()) }
     }
 }
+
+/**
+ * Focusable controls of one screen or one open sheet, in composition order. Used to put the
+ * remote-control focus somewhere sensible: the last focused control if it still exists, else a
+ * control marked requestFocus, else the first one.
+ */
+internal class FocusRegistry {
+    private class Entry(val nodeId: String, val fr: FocusRequester, val explicit: Boolean)
+    private val entries = LinkedHashMap<Any, Entry>()
+    private var lastFocused: String? = null
+    fun add(key: Any, nodeId: String, fr: FocusRequester, explicit: Boolean) { entries[key] = Entry(nodeId, fr, explicit) }
+    fun remove(key: Any) { entries.remove(key) }
+    fun focused(nodeId: String) { lastFocused = nodeId }
+    fun hasExplicit() = entries.values.any { it.explicit }
+    fun focusBest(): Boolean {
+        val order = buildList {
+            lastFocused?.let { id -> entries.values.filter { it.nodeId == id }.forEach { add(it) } }
+            entries.values.filter { it.explicit }.forEach { add(it) }
+            addAll(entries.values)
+        }
+        for (e in order) if (runCatching { e.fr.requestFocus() }.isSuccess) return true
+        return false
+    }
+}
+
+internal val LocalFocusRegistry = staticCompositionLocalOf<FocusRegistry?> { null }
 
 private class RootScope(private val data: ThemeDataScope, private val ctx: ThemeRenderContext) : ThemeDataScope {
     override fun get(path: String): Any? = when {
@@ -297,6 +344,20 @@ internal fun RenderNode(node: ThemeNode, scope: ThemeDataScope, ctx: ThemeRender
     if (interactive && pressed) m = m.graphicsLayer { alpha = p.num("pressedAlpha") ?: 0.75f }
     val label = node.a11yLabel?.let { ThemeBinding.resolveString(it, scope) } ?: p.str("label") ?: p.str("title")
     if (label != null) m = m.semantics { contentDescription = label }
+    // The requester must sit before the clickable's focus target in the chain, otherwise
+    // requestFocus() finds no target (this is what left TV remotes with nothing focused).
+    val explicitFocus = p.bool("requestFocus") == true
+    if (interactive || explicitFocus) {
+        val fr = remember { FocusRequester() }
+        val registry = LocalFocusRegistry.current
+        m = m.focusRequester(fr)
+        if (interactive) m = m.onFocusChanged { if (it.isFocused) registry?.focused(node.id) }
+        if (registry != null) {
+            val key = remember { Any() }
+            DisposableEffect(registry, explicitFocus) { registry.add(key, node.id, fr, explicitFocus && enabled); onDispose { registry.remove(key) } }
+        }
+        if (explicitFocus) LaunchedEffect(Unit) { kotlinx.coroutines.delay(32); runCatching { fr.requestFocus() } }
+    }
     if (interactive) {
         m = m.combinedClickable(
             interactionSource = interaction, indication = null, enabled = enabled,
@@ -304,11 +365,6 @@ internal fun RenderNode(node: ThemeNode, scope: ThemeDataScope, ctx: ThemeRender
             onLongClick = longClick?.takeIf { ctx.available(it.action) }?.let { { ctx.dispatch(it, scope) } },
             onClick = { click?.let { ctx.dispatch(it, scope) } },
         )
-    }
-    if (p.bool("requestFocus") == true) {
-        val fr = remember { FocusRequester() }
-        m = m.focusRequester(fr)
-        LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
     }
     val pad = edges(p["padding"])
     val inner = if (pad != null) Modifier.padding(pad) else Modifier
@@ -618,6 +674,8 @@ private fun ThemeImage(p: P, ctx: ThemeRenderContext, m: Modifier) {
         src.startsWith("asset://") -> ctx.bitmap(src)?.let { Image(it, p.str("description"), base, contentScale = fit, colorFilter = p.color("tint")?.let { c -> androidx.compose.ui.graphics.ColorFilter.tint(c) }) } ?: Box(base)
         // Remote artwork only ever comes from bound app data, never from a literal in the package.
         src.startsWith("https://") || src.startsWith("http://") -> ctx.services.RemoteImage(src, fit, base)
+        // App-drawn artwork named by app data (e.g. the curated Pixar / IMDb / Oscars studio logos).
+        src.startsWith("builtin:") -> ctx.services.BuiltinImage(src.removePrefix("builtin:"), base)
         else -> Box(base)
     }
 }
@@ -658,12 +716,17 @@ private fun ThemeSurface(node: ThemeNode, scope: ThemeDataScope, ctx: ThemeRende
         else -> { enter = slideInVertically { it }; exit = slideOutVertically { it } }
     }
     val scrim = p.color("scrim") ?: Color(0x99000000)
+    DisposableEffect(open) {
+        if (open) ctx.openSurfaces++
+        onDispose { if (open) ctx.openSurfaces-- }
+    }
     if (open) {
         // Scrim swallows touches so nothing behind the surface (e.g. play/pause) fires by accident.
         Box(Modifier.fillMaxSize().background(scrim).pointerInput(Unit) { detectTapGestures { dismiss() } })
     }
     AnimatedVisibility(visible = open, enter = enter, exit = exit, modifier = Modifier.fillMaxSize()) {
         val fr = remember { FocusRequester() }
+        val sheetFocus = remember { FocusRegistry() }
         val align = if (node.type == "overlay") align2d(p.str("contentAlign")) else when (edge) {
             "top" -> Alignment.TopCenter; "start" -> Alignment.CenterStart; "end" -> Alignment.CenterEnd; else -> Alignment.BottomCenter
         }
@@ -677,13 +740,19 @@ private fun ThemeSurface(node: ThemeNode, scope: ThemeDataScope, ctx: ThemeRende
                 val scrollable = p.bool("scroll") ?: !weighted
                 val axis = LocalScrollAxis.current
                 Column(if (scrollable && axis and 1 == 0) Modifier.verticalScroll(rememberScrollState()) else Modifier) {
-                    CompositionLocalProvider(LocalScrollAxis provides (if (scrollable) axis or 1 else axis)) {
+                    CompositionLocalProvider(LocalScrollAxis provides (if (scrollable) axis or 1 else axis), LocalFocusRegistry provides sheetFocus) {
                         Children(node, scope, ctx, Slot.COLUMN) { _, cp -> var cm: Modifier = Modifier; if (!scrollable) cp.num("weight")?.let { cm = cm.weight(it) }; cm }
                     }
                 }
             }
         }
-        LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+        // Focus the first option (or the selected / marked one) so the remote can move at once;
+        // the sheet itself only keeps focus when it has no control at all.
+        LaunchedEffect(Unit) {
+            runCatching { fr.requestFocus() }
+            kotlinx.coroutines.delay(60)
+            sheetFocus.focusBest()
+        }
     }
 }
 

@@ -432,3 +432,42 @@ fun ThemedFavorites(
         "media.setFilter" to themeAct { a -> filter = a.str("value").ifBlank { "all" } },
     ))
 }
+
+// ---------------------------------------------------------------- settings (runtime 1.2)
+
+/** Movies settings drawn by the theme: same entries and callbacks as the Classic page. */
+@Composable
+fun ThemedMoviesSettings(
+    pkg: ThemePackage,
+    state: ApixUiState,
+    nav: MoviesNav,
+    downloadsCount: Int,
+    onFavorites: () -> Unit,
+    onDownloads: () -> Unit,
+    onNotifications: () -> Unit,
+    onAccount: () -> Unit,
+    onHistory: () -> Unit,
+    onReload: () -> Unit,
+) {
+    val k = com.apix.app.theme.ApixSkin
+    val all = listOf(
+        mapOf("id" to "favorites", "label" to "المفضلة", "subtitle" to "${state.favorites.size} عمل", "icon" to "iosHeart"),
+        mapOf("id" to "downloads", "label" to "التحميلات", "subtitle" to (if (downloadsCount > 0) "$downloadsCount فيلم وحلقة محفوظة" else "المشاهدة بدون إنترنت"), "icon" to "iosDownload"),
+        mapOf("id" to "notifications", "label" to "الإشعارات", "subtitle" to "${state.followedSeries.size + state.followedReleases.size} عمل مفعّل عليه الجرس", "icon" to "iosBell"),
+        mapOf("id" to "history", "label" to "سجل المشاهدة", "subtitle" to "${state.watchHistory.size} عمل", "icon" to "iosHistory"),
+        mapOf("id" to "account", "label" to "الحساب والجهاز", "subtitle" to "الاشتراك وموعد الانتهاء ومعلومات الجهاز", "icon" to "iosPerson"),
+        mapOf("id" to "reload", "label" to "تحديث الأفلام والمسلسلات", "subtitle" to (state.error ?: "جلب أحدث المحتوى"), "icon" to "iosRefresh"),
+    )
+    val items = k.arrange(all, { it["id"] as String }, k.settingsOrder, k.hiddenSettings)
+    val data = base(state, ApixTab.SETTINGS, mapOf("settings" to mapOf("items" to items, "count" to items.size, "downloads" to downloadsCount)))
+    ThemedAppScreen(pkg, "settings", data, nav.common() + mapOf(
+        "settings.open" to themeAct { a ->
+            when (a.str("id")) {
+                "favorites" -> onFavorites(); "downloads" -> onDownloads(); "notifications" -> onNotifications()
+                "account" -> onAccount(); "history" -> onHistory(); "reload" -> onReload()
+            }
+        },
+        "settings.reload" to themeAct { _ -> onReload() },
+        "account.refresh" to themeAct { _ -> onReload() },
+    ))
+}
