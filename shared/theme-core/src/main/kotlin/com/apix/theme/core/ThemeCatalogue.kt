@@ -44,6 +44,9 @@ object ThemeCatalogue {
         "pressedAlpha" to p(PropKind.NUMBER, min = 0.0, max = 1.0),
         "enter" to p(PropKind.ENUM, "none", "fade", "slideUp", "slideDown", "slideStart", "slideEnd", "scale"),
         "requestFocus" to p(PropKind.BOOL),
+        // Lays this node's children out left-to-right or right-to-left regardless of the app
+        // language (e.g. a player bar whose timeline is always on the left). Runtime 1.1.
+        "layoutDirection" to p(PropKind.ENUM, "auto", "ltr", "rtl"),
     )
 
     private val CONTAINER = mapOf(
@@ -111,7 +114,9 @@ object ThemeCatalogue {
             "placeholderColor" to p(PropKind.COLOR)), setOf("change", "submit")),
         // Surfaces (opened through theme-local ui.* state)
         ComponentSpec("overlay", "surface", mapOf("open" to p(PropKind.BOOL), "scrim" to p(PropKind.COLOR), "contentAlign" to p(PropKind.ENUM, *ALIGN)), setOf("dismiss"), true),
-        ComponentSpec("sheet", "surface", mapOf("open" to p(PropKind.BOOL), "scrim" to p(PropKind.COLOR), "edge" to p(PropKind.ENUM, "bottom", "top", "start", "end")), setOf("dismiss"), true),
+        ComponentSpec("sheet", "surface", mapOf("open" to p(PropKind.BOOL), "scrim" to p(PropKind.COLOR), "edge" to p(PropKind.ENUM, "bottom", "top", "start", "end"),
+            // Content taller than the sheet scrolls (default on); false keeps a fixed layout.
+            "scroll" to p(PropKind.BOOL)), setOf("dismiss"), true),
         // Player slots: presentation only; the media engine stays owned by the host.
         ComponentSpec("videoSlot", "player", emptyMap()),
         ComponentSpec("timeline", "player", mapOf("position" to p(PropKind.NUMBER, min = 0.0, max = 1e13), "duration" to p(PropKind.NUMBER, min = 0.0, max = 1e13),
@@ -127,6 +132,14 @@ object ThemeCatalogue {
         "speed", "info", "error", "retry", "hdr", "search", "home", "favorite", "favoriteBorder", "history", "download", "notifications",
         "person", "star", "check", "chevronStart", "chevronEnd", "chevronUp", "chevronDown", "list", "grid", "filter", "sort",
         "delete", "add", "refresh", "language", "volume", "fullscreen", "palette", "upload", "timer", "category",
+        // Runtime 1.1: thin outlined glyphs and extra symbols for full-app themes.
+        "backOutline", "closeOutline", "playOutline", "pauseOutline", "replay10Outline", "forward10Outline", "subtitlesOutline",
+        "audioOutline", "qualityOutline", "hdOutline", "aspectRatioOutline", "moreOutline", "settingsOutline", "serverOutline",
+        "tvOutline", "liveOutline", "movieOutline", "seriesOutline", "episodesOutline", "pipOutline", "lockOutline", "speedOutline",
+        "infoOutline", "hdrOutline", "searchOutline", "homeOutline", "favoriteOutline", "historyOutline", "downloadOutline",
+        "notificationsOutline", "personOutline", "starOutline", "gridOutline", "fullscreenOutline", "fullscreenExit", "volumeOutline",
+        "volumeOff", "volumeDown", "brightness", "brightnessLow", "skipNextOutline", "playCircle", "share", "calendar", "sports",
+        "anime", "theaters", "trending", "explore", "menu", "apps", "radio", "news", "kids", "music", "globe",
     )
 
     val EVENTS = setOf("click", "longClick", "change", "submit", "seek", "dismiss")

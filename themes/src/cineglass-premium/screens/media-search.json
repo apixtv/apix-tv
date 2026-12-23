@@ -1,0 +1,726 @@
+{
+ "schemaVersion": 1,
+ "screen": "media.search",
+ "root": {
+  "id": "seroot303",
+  "type": "stack",
+  "props": {
+   "width": "fill",
+   "height": "fill"
+  },
+  "children": [
+   {
+    "id": "sebg301",
+    "type": "box",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "background": "$colors.bg"
+    }
+   },
+   {
+    "id": "seglow302",
+    "type": "box",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "background": {
+      "type": "vertical",
+      "colors": [
+       "#1AF4C84A",
+       "#00F4C84A",
+       "#00000000"
+      ],
+      "stops": [
+       0,
+       0.3,
+       1
+      ]
+     }
+    }
+   },
+   {
+    "id": "semain300",
+    "type": "column",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "spacing": 6
+    },
+    "children": [
+     {
+      "id": "setop297",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 10,
+       "padding": [
+        16,
+        12,
+        16,
+        4
+       ]
+      },
+      "children": [
+       {
+        "id": "segi296",
+        "type": "iconButton",
+        "props": {
+         "icon": "backOutline",
+         "label": "رجوع",
+         "size": 44,
+         "iconSize": 21.119999999999997,
+         "iconColor": "$colors.text",
+         "shape": "circle",
+         "background": "$colors.glass2",
+         "border": {
+          "width": 1,
+          "color": "$colors.lineHi"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 2,
+          "color": "$colors.gold"
+         }
+        },
+        "on": {
+         "click": {
+          "action": "navigation.back"
+         }
+        }
+       },
+       {
+        "id": "sesf266",
+        "type": "searchField",
+        "props": {
+         "placeholder": "ابحث عن فيلم، مسلسل، أنمي أو سلسلة…",
+         "value": "{{movies.search.query}}",
+         "size": 15,
+         "color": "$colors.text",
+         "placeholderColor": "$colors.muted",
+         "icon": "searchOutline",
+         "iconColor": "$colors.gold",
+         "weight": 1,
+         "height": 50,
+         "radius": 999,
+         "background": "$colors.glass2",
+         "border": {
+          "width": 1,
+          "color": "$colors.goldLine"
+         },
+         "padding": [
+          16,
+          0,
+          16,
+          0
+         ],
+         "requestFocus": true,
+         "focusBorder": {
+          "width": 2,
+          "color": "$colors.gold"
+         }
+        },
+        "on": {
+         "change": {
+          "action": "media.search",
+          "args": {
+           "query": "{{event.value}}"
+          }
+         },
+         "submit": {
+          "action": "media.search",
+          "args": {
+           "query": "{{event.value}}"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "seflt299",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 8,
+       "padding": [
+        16,
+        4,
+        16,
+        6
+       ],
+       "scroll": true
+      },
+      "children": [
+       {
+        "id": "sech298",
+        "type": "chip",
+        "props": {
+         "label": "{{f.label}}",
+         "size": 13,
+         "font": "cairoSemi",
+         "color": "$colors.text2",
+         "background": "$colors.glass2",
+         "radius": 999,
+         "padding": [
+          16,
+          7,
+          16,
+          7
+         ],
+         "border": {
+          "width": 1,
+          "color": "$colors.line"
+         },
+         "selectedBackground": "$gradients.gold",
+         "selectedColor": "$colors.ink",
+         "focusBorder": {
+          "width": 2,
+          "color": "$colors.gold"
+         }
+        },
+        "on": {
+         "click": {
+          "action": "media.setFilter",
+          "args": {
+           "value": "{{f.id}}"
+          }
+         }
+        },
+        "variants": [
+         {
+          "when": {
+           "truthy": "f.selected"
+          },
+          "props": {
+           "selected": true
+          }
+         }
+        ],
+        "repeat": {
+         "items": "movies.search.filters",
+         "as": "f",
+         "key": "id"
+        }
+       }
+      ]
+     },
+     {
+      "id": "sebody295",
+      "type": "column",
+      "props": {
+       "width": "fill",
+       "weight": 1,
+       "scroll": true,
+       "padding": [
+        0,
+        0,
+        0,
+        40
+       ],
+       "spacing": 6
+      },
+      "children": [
+       {
+        "id": "sesg285",
+        "type": "column",
+        "props": {
+         "width": "fill"
+        },
+        "when": {
+         "not": {
+          "truthy": "movies.search.hasQuery"
+         }
+        },
+        "children": [
+         {
+          "id": "sehdr277",
+          "type": "row",
+          "props": {
+           "width": "fill",
+           "spacing": 10,
+           "padding": [
+            20,
+            18,
+            20,
+            10
+           ]
+          },
+          "children": [
+           {
+            "id": "sebar274",
+            "type": "box",
+            "props": {
+             "width": 4,
+             "height": 20,
+             "radius": 2,
+             "background": "$gradients.goldV"
+            }
+           },
+           {
+            "id": "set275",
+            "type": "text",
+            "props": {
+             "text": "مقترحات لك",
+             "size": 18,
+             "color": "$colors.text",
+             "font": "cairoBold",
+             "maxLines": 1
+            }
+           },
+           {
+            "id": "sesp276",
+            "type": "spacer",
+            "props": {
+             "weight": 1
+            }
+           }
+          ]
+         },
+         {
+          "id": "sesgg284",
+          "type": "grid",
+          "props": {
+           "width": "fill",
+           "minCellWidth": 112,
+           "spacing": 14,
+           "padding": [
+            16,
+            0,
+            16,
+            0
+           ]
+          },
+          "variants": [
+           {
+            "when": {
+             "minWidth": 840
+            },
+            "props": {
+             "minCellWidth": 150
+            }
+           }
+          ],
+          "children": [
+           {
+            "id": "segp283",
+            "type": "column",
+            "props": {
+             "width": "fill",
+             "spacing": 6
+            },
+            "children": [
+             {
+              "id": "segpc280",
+              "type": "card",
+              "props": {
+               "width": "fill",
+               "aspectRatio": 0.667,
+               "radius": 18,
+               "clip": true,
+               "background": "$colors.elevated",
+               "border": {
+                "width": 1,
+                "color": "$colors.line"
+               },
+               "label": "{{it.title}}",
+               "focusBorder": {
+                "width": 2.5,
+                "color": "$colors.gold"
+               },
+               "focusScale": 1.05
+              },
+              "on": {
+               "click": {
+                "action": "media.open",
+                "args": {
+                 "id": "{{it.id}}"
+                }
+               }
+              },
+              "children": [
+               {
+                "id": "segpi278",
+                "type": "image",
+                "props": {
+                 "src": "{{it.poster}}",
+                 "fit": "cover",
+                 "width": "fill",
+                 "height": "fill",
+                 "placeholder": "$colors.elevated"
+                }
+               },
+               {
+                "id": "segpr279",
+                "type": "badge",
+                "props": {
+                 "text": "{{it.ratingText}}",
+                 "size": 10,
+                 "color": "$colors.gold",
+                 "font": "cairoBold",
+                 "background": "#B308090C",
+                 "radius": 999,
+                 "padding": [
+                  8,
+                  2,
+                  8,
+                  2
+                 ],
+                 "align": "topStart",
+                 "offsetX": 8,
+                 "offsetY": 8
+                },
+                "when": {
+                 "truthy": "it.hasRating"
+                }
+               }
+              ]
+             },
+             {
+              "id": "set281",
+              "type": "text",
+              "props": {
+               "text": "{{it.title}}",
+               "size": 13,
+               "color": "$colors.text",
+               "font": "cairoSemi",
+               "maxLines": 1
+              }
+             },
+             {
+              "id": "set282",
+              "type": "text",
+              "props": {
+               "text": "{{it.meta}}",
+               "size": 11,
+               "color": "$colors.muted",
+               "font": "cairo",
+               "maxLines": 1
+              }
+             }
+            ],
+            "repeat": {
+             "items": "movies.search.suggestions",
+             "as": "it",
+             "key": "id",
+             "limit": 12
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "set286",
+        "type": "text",
+        "props": {
+         "text": "النتائج ({{movies.search.count}})",
+         "size": 14,
+         "color": "$colors.text2",
+         "font": "cairoSemi",
+         "padding": [
+          20,
+          4,
+          20,
+          4
+         ]
+        },
+        "when": {
+         "truthy": "movies.search.hasResults"
+        }
+       },
+       {
+        "id": "seld289",
+        "type": "column",
+        "props": {
+         "width": "fill",
+         "crossAlign": "center",
+         "padding": [
+          0,
+          60,
+          0,
+          60
+         ],
+         "spacing": 12
+        },
+        "when": {
+         "all": [
+          {
+           "truthy": "movies.search.loading"
+          },
+          {
+           "not": {
+            "truthy": "movies.search.hasResults"
+           }
+          }
+         ]
+        },
+        "children": [
+         {
+          "id": "seldp287",
+          "type": "progress",
+          "props": {
+           "width": 40,
+           "height": 40,
+           "circular": true,
+           "color": "$colors.gold",
+           "thickness": 3
+          }
+         },
+         {
+          "id": "set288",
+          "type": "text",
+          "props": {
+           "text": "جارٍ التحميل…",
+           "size": 13,
+           "color": "$colors.text2",
+           "font": "cairo"
+          }
+         }
+        ]
+       },
+       {
+        "id": "seem292",
+        "type": "column",
+        "props": {
+         "width": "fill",
+         "crossAlign": "center",
+         "padding": [
+          24,
+          70,
+          24,
+          70
+         ],
+         "spacing": 12
+        },
+        "when": {
+         "truthy": "movies.search.empty"
+        },
+        "children": [
+         {
+          "id": "seemi290",
+          "type": "icon",
+          "props": {
+           "icon": "searchOutline",
+           "size": 46,
+           "color": "$colors.goldLine"
+          }
+         },
+         {
+          "id": "set291",
+          "type": "text",
+          "props": {
+           "text": "لا توجد نتائج مطابقة — جرّب كتابة الاسم بالعربية أو الإنجليزية",
+           "size": 15,
+           "color": "$colors.text2",
+           "font": "cairoSemi",
+           "textAlign": "center"
+          }
+         }
+        ]
+       },
+       {
+        "id": "serg273",
+        "type": "grid",
+        "props": {
+         "width": "fill",
+         "minCellWidth": 112,
+         "spacing": 14,
+         "padding": [
+          16,
+          4,
+          16,
+          0
+         ]
+        },
+        "when": {
+         "truthy": "movies.search.hasResults"
+        },
+        "variants": [
+         {
+          "when": {
+           "minWidth": 840
+          },
+          "props": {
+           "minCellWidth": 150
+          }
+         }
+        ],
+        "children": [
+         {
+          "id": "segp272",
+          "type": "column",
+          "props": {
+           "width": "fill",
+           "spacing": 6
+          },
+          "children": [
+           {
+            "id": "segpc269",
+            "type": "card",
+            "props": {
+             "width": "fill",
+             "aspectRatio": 0.667,
+             "radius": 18,
+             "clip": true,
+             "background": "$colors.elevated",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "label": "{{it.title}}",
+             "focusBorder": {
+              "width": 2.5,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.05
+            },
+            "on": {
+             "click": {
+              "action": "media.open",
+              "args": {
+               "id": "{{it.id}}"
+              }
+             }
+            },
+            "children": [
+             {
+              "id": "segpi267",
+              "type": "image",
+              "props": {
+               "src": "{{it.poster}}",
+               "fit": "cover",
+               "width": "fill",
+               "height": "fill",
+               "placeholder": "$colors.elevated"
+              }
+             },
+             {
+              "id": "segpr268",
+              "type": "badge",
+              "props": {
+               "text": "{{it.ratingText}}",
+               "size": 10,
+               "color": "$colors.gold",
+               "font": "cairoBold",
+               "background": "#B308090C",
+               "radius": 999,
+               "padding": [
+                8,
+                2,
+                8,
+                2
+               ],
+               "align": "topStart",
+               "offsetX": 8,
+               "offsetY": 8
+              },
+              "when": {
+               "truthy": "it.hasRating"
+              }
+             }
+            ]
+           },
+           {
+            "id": "set270",
+            "type": "text",
+            "props": {
+             "text": "{{it.title}}",
+             "size": 13,
+             "color": "$colors.text",
+             "font": "cairoSemi",
+             "maxLines": 1
+            }
+           },
+           {
+            "id": "set271",
+            "type": "text",
+            "props": {
+             "text": "{{it.meta}}",
+             "size": 11,
+             "color": "$colors.muted",
+             "font": "cairo",
+             "maxLines": 1
+            }
+           }
+          ],
+          "repeat": {
+           "items": "movies.search.results",
+           "as": "it",
+           "key": "id",
+           "limit": 500
+          }
+         }
+        ]
+       },
+       {
+        "id": "selmw294",
+        "type": "box",
+        "props": {
+         "width": "fill",
+         "padding": [
+          0,
+          18,
+          0,
+          8
+         ],
+         "contentAlign": "center"
+        },
+        "when": {
+         "truthy": "movies.search.canLoadMore"
+        },
+        "children": [
+         {
+          "id": "selm293",
+          "type": "button",
+          "props": {
+           "label": "نتائج أكثر",
+           "icon": "add",
+           "size": 14,
+           "font": "cairoBold",
+           "color": "$colors.gold",
+           "iconColor": "$colors.gold",
+           "background": "$colors.goldSoft",
+           "radius": 999,
+           "padding": [
+            22,
+            10,
+            22,
+            10
+           ],
+           "border": {
+            "width": 1,
+            "color": "$colors.goldLine"
+           },
+           "focusBorder": {
+            "width": 2.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.05
+          },
+          "on": {
+           "click": {
+            "action": "media.searchMore"
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "truthy": "movies.search.loading"
+            },
+            "props": {
+             "label": "جارٍ البحث…",
+             "enabled": false
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

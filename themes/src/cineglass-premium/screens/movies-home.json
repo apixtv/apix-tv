@@ -1,0 +1,1749 @@
+{
+ "schemaVersion": 1,
+ "screen": "movies.home",
+ "root": {
+  "id": "mhroot100",
+  "type": "stack",
+  "props": {
+   "width": "fill",
+   "height": "fill"
+  },
+  "children": [
+   {
+    "id": "mhbg93",
+    "type": "box",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "background": "$colors.bg"
+    }
+   },
+   {
+    "id": "mhglow94",
+    "type": "box",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "background": {
+      "type": "vertical",
+      "colors": [
+       "#1AF4C84A",
+       "#00F4C84A",
+       "#00000000"
+      ],
+      "stops": [
+       0,
+       0.3,
+       1
+      ]
+     }
+    }
+   },
+   {
+    "id": "mhmain92",
+    "type": "column",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "scroll": true,
+     "padding": [
+      0,
+      0,
+      0,
+      120
+     ]
+    },
+    "children": [
+     {
+      "id": "mhhead56",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 10,
+       "padding": [
+        20,
+        12,
+        20,
+        12
+       ]
+      },
+      "children": [
+       {
+        "id": "mhbr53",
+        "type": "row",
+        "props": {
+         "spacing": 6
+        },
+        "children": [
+         {
+          "id": "mht51",
+          "type": "text",
+          "props": {
+           "text": "APiX",
+           "size": 22,
+           "color": "$colors.text",
+           "font": "cairoBold",
+           "direction": "ltr"
+          }
+         },
+         {
+          "id": "mht52",
+          "type": "text",
+          "props": {
+           "text": "TV",
+           "size": 22,
+           "color": "$colors.gold",
+           "font": "cairoBold",
+           "direction": "ltr"
+          }
+         }
+        ]
+       },
+       {
+        "id": "mhhs54",
+        "type": "spacer",
+        "props": {
+         "weight": 1
+        }
+       },
+       {
+        "id": "mhgi55",
+        "type": "iconButton",
+        "props": {
+         "icon": "searchOutline",
+         "label": "بحث",
+         "size": 44,
+         "iconSize": 21.119999999999997,
+         "iconColor": "$colors.text",
+         "shape": "circle",
+         "background": "$colors.glass2",
+         "border": {
+          "width": 1,
+          "color": "$colors.lineHi"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 2,
+          "color": "$colors.gold"
+         }
+        },
+        "on": {
+         "click": {
+          "action": "media.openSearch"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "mhldr58",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 10,
+       "padding": [
+        20,
+        0,
+        20,
+        8
+       ]
+      },
+      "when": {
+       "all": [
+        {
+         "truthy": "movies.loading"
+        },
+        {
+         "not": {
+          "truthy": "movies.hasHero"
+         }
+        }
+       ]
+      },
+      "children": [
+       {
+        "id": "mhldp57",
+        "type": "progress",
+        "props": {
+         "width": "fill",
+         "weight": 1,
+         "indeterminate": false,
+         "value": 0.35,
+         "color": "$gradients.gold",
+         "trackColor": "#22FFFFFF",
+         "thickness": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "mhld61",
+      "type": "column",
+      "props": {
+       "width": "fill",
+       "crossAlign": "center",
+       "padding": [
+        0,
+        60,
+        0,
+        60
+       ],
+       "spacing": 12
+      },
+      "when": {
+       "all": [
+        {
+         "truthy": "movies.loading"
+        },
+        {
+         "not": {
+          "truthy": "movies.hasHero"
+         }
+        }
+       ]
+      },
+      "children": [
+       {
+        "id": "mhldp59",
+        "type": "progress",
+        "props": {
+         "width": 40,
+         "height": 40,
+         "circular": true,
+         "color": "$colors.gold",
+         "thickness": 3
+        }
+       },
+       {
+        "id": "mht60",
+        "type": "text",
+        "props": {
+         "text": "جارٍ التحميل…",
+         "size": 13,
+         "color": "$colors.text2",
+         "font": "cairo"
+        }
+       }
+      ]
+     },
+     {
+      "id": "mhhero13",
+      "type": "carousel",
+      "props": {
+       "width": "fill",
+       "spacing": 14,
+       "contentPadding": [
+        20,
+        4,
+        20,
+        4
+       ]
+      },
+      "when": {
+       "truthy": "movies.hasHero"
+      },
+      "children": [
+       {
+        "id": "mhhc12",
+        "type": "card",
+        "props": {
+         "width": 300,
+         "height": 420,
+         "radius": 28,
+         "clip": true,
+         "background": "$colors.elevated",
+         "border": {
+          "width": 1,
+          "color": "$colors.goldLine"
+         },
+         "label": "{{h.title}}",
+         "focusBorder": {
+          "width": 2.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.05
+        },
+        "on": {
+         "click": {
+          "action": "media.open",
+          "args": {
+           "id": "{{h.id}}"
+          }
+         }
+        },
+        "variants": [
+         {
+          "when": {
+           "minWidth": 840
+          },
+          "props": {
+           "width": 760,
+           "height": 380
+          }
+         }
+        ],
+        "children": [
+         {
+          "id": "mhhci1",
+          "type": "image",
+          "props": {
+           "src": "{{h.poster}}",
+           "fit": "cover",
+           "width": "fill",
+           "height": "fill",
+           "placeholder": "$colors.elevated"
+          },
+          "variants": [
+           {
+            "when": {
+             "minWidth": 840
+            },
+            "props": {
+             "src": "{{h.backdrop}}"
+            }
+           }
+          ]
+         },
+         {
+          "id": "mhhcs2",
+          "type": "box",
+          "props": {
+           "width": "fill",
+           "height": "fill",
+           "background": "$gradients.heroScrim"
+          }
+         },
+         {
+          "id": "mhhcb11",
+          "type": "column",
+          "props": {
+           "width": "fill",
+           "align": "bottomStart",
+           "padding": [
+            18,
+            0,
+            18,
+            18
+           ],
+           "spacing": 6
+          },
+          "children": [
+           {
+            "id": "mhhck3",
+            "type": "badge",
+            "props": {
+             "text": "{{h.kindLabel}}",
+             "size": 11,
+             "color": "$colors.gold",
+             "font": "cairoBold",
+             "background": "$colors.goldSoft",
+             "radius": 999,
+             "padding": [
+              10,
+              3,
+              10,
+              3
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.goldLine"
+             }
+            }
+           },
+           {
+            "id": "mht4",
+            "type": "text",
+            "props": {
+             "text": "{{h.title}}",
+             "size": 24,
+             "color": "$colors.text",
+             "font": "cairoBold",
+             "maxLines": 2,
+             "shadowText": true
+            }
+           },
+           {
+            "id": "mhhcm7",
+            "type": "row",
+            "props": {
+             "spacing": 8
+            },
+            "children": [
+             {
+              "id": "mht5",
+              "type": "text",
+              "props": {
+               "text": "{{h.ratingText}}",
+               "size": 12,
+               "color": "$colors.gold",
+               "font": "cairoBold"
+              },
+              "when": {
+               "truthy": "h.hasRating"
+              }
+             },
+             {
+              "id": "mht6",
+              "type": "text",
+              "props": {
+               "text": "{{h.meta}}",
+               "size": 12,
+               "color": "$colors.text2",
+               "font": "cairo",
+               "maxLines": 1
+              }
+             }
+            ]
+           },
+           {
+            "id": "mhhca10",
+            "type": "row",
+            "props": {
+             "spacing": 10,
+             "padding": [
+              0,
+              6,
+              0,
+              0
+             ]
+            },
+            "children": [
+             {
+              "id": "mhhcp8",
+              "type": "button",
+              "props": {
+               "label": "شاهد الآن",
+               "icon": "playOutline",
+               "size": 14,
+               "font": "cairoBold",
+               "color": "$colors.ink",
+               "iconColor": "$colors.ink",
+               "background": "$gradients.gold",
+               "radius": 999,
+               "padding": [
+                18,
+                9,
+                18,
+                9
+               ],
+               "focusBorder": {
+                "width": 2.5,
+                "color": "#FFFFFFFF"
+               },
+               "focusScale": 1.05
+              },
+              "when": {
+               "not": {
+                "truthy": "h.isUpcoming"
+               }
+              },
+              "on": {
+               "click": {
+                "action": "media.play",
+                "args": {
+                 "id": "{{h.id}}"
+                }
+               }
+              }
+             },
+             {
+              "id": "mhhcd9",
+              "type": "button",
+              "props": {
+               "label": "التفاصيل",
+               "icon": "infoOutline",
+               "size": 14,
+               "font": "cairoSemi",
+               "color": "$colors.text",
+               "iconColor": "$colors.text",
+               "background": "$colors.glass3",
+               "radius": 999,
+               "padding": [
+                16,
+                9,
+                16,
+                9
+               ],
+               "border": {
+                "width": 1,
+                "color": "$colors.lineHi"
+               },
+               "focusBorder": {
+                "width": 2.5,
+                "color": "$colors.gold"
+               },
+               "focusScale": 1.05
+              },
+              "on": {
+               "click": {
+                "action": "media.open",
+                "args": {
+                 "id": "{{h.id}}"
+                }
+               }
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ],
+        "repeat": {
+         "items": "movies.hero",
+         "as": "h",
+         "key": "id",
+         "limit": 10
+        }
+       }
+      ]
+     },
+     {
+      "id": "mhhist68",
+      "type": "column",
+      "props": {
+       "width": "fill"
+      },
+      "when": {
+       "truthy": "movies.hasHistory"
+      },
+      "children": [
+       {
+        "id": "mhhdr66",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 10,
+         "padding": [
+          20,
+          18,
+          20,
+          10
+         ]
+        },
+        "children": [
+         {
+          "id": "mhbar62",
+          "type": "box",
+          "props": {
+           "width": 4,
+           "height": 20,
+           "radius": 2,
+           "background": "$gradients.goldV"
+          }
+         },
+         {
+          "id": "mht63",
+          "type": "text",
+          "props": {
+           "text": "آخر ما تمت مشاهدته",
+           "size": 18,
+           "color": "$colors.text",
+           "font": "cairoBold",
+           "maxLines": 1
+          }
+         },
+         {
+          "id": "mhsp64",
+          "type": "spacer",
+          "props": {
+           "weight": 1
+          }
+         },
+         {
+          "id": "mhmore65",
+          "type": "chip",
+          "props": {
+           "label": "المزيد",
+           "size": 12,
+           "color": "$colors.gold",
+           "background": "$colors.goldSoft",
+           "radius": 999,
+           "padding": [
+            12,
+            4,
+            12,
+            4
+           ],
+           "border": {
+            "width": 1,
+            "color": "$colors.goldLine"
+           },
+           "focusBorder": {
+            "width": 2.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.05
+          },
+          "on": {
+           "click": {
+            "action": "media.openHistory"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "mhhr67",
+        "type": "list",
+        "props": {
+         "orientation": "horizontal",
+         "width": "fill",
+         "spacing": 14,
+         "contentPadding": [
+          20,
+          0,
+          20,
+          4
+         ]
+        },
+        "children": [
+         {
+          "id": "mhhi21",
+          "type": "card",
+          "props": {
+           "width": 250,
+           "height": 150,
+           "radius": 20,
+           "clip": true,
+           "background": "$colors.elevated",
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "label": "{{e.title}}",
+           "focusBorder": {
+            "width": 2.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.05
+          },
+          "on": {
+           "click": {
+            "action": "media.resumeHistory",
+            "args": {
+             "id": "{{e.id}}"
+            }
+           },
+           "longClick": {
+            "action": "media.open",
+            "args": {
+             "id": "{{e.id}}"
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "mhhii14",
+            "type": "image",
+            "props": {
+             "src": "{{e.backdrop}}",
+             "fit": "cover",
+             "width": "fill",
+             "height": "fill",
+             "placeholder": "$colors.elevated"
+            }
+           },
+           {
+            "id": "mhhis15",
+            "type": "box",
+            "props": {
+             "width": "fill",
+             "height": "fill",
+             "background": {
+              "type": "vertical",
+              "colors": [
+               "#00000000",
+               "#E608090C"
+              ]
+             }
+            }
+           },
+           {
+            "id": "mhhip16",
+            "type": "icon",
+            "props": {
+             "icon": "playCircle",
+             "size": 40,
+             "color": "$colors.text",
+             "align": "center"
+            }
+           },
+           {
+            "id": "mhhib20",
+            "type": "column",
+            "props": {
+             "width": "fill",
+             "align": "bottomStart",
+             "padding": [
+              12,
+              0,
+              12,
+              10
+             ],
+             "spacing": 4
+            },
+            "children": [
+             {
+              "id": "mht17",
+              "type": "text",
+              "props": {
+               "text": "{{e.title}}",
+               "size": 14,
+               "color": "$colors.text",
+               "font": "cairoBold",
+               "maxLines": 1
+              }
+             },
+             {
+              "id": "mht18",
+              "type": "text",
+              "props": {
+               "text": "{{e.episodeText}}",
+               "size": 11,
+               "color": "$colors.gold",
+               "font": "cairoSemi"
+              },
+              "when": {
+               "exists": "e.episodeText"
+              }
+             },
+             {
+              "id": "mhhipr19",
+              "type": "progress",
+              "props": {
+               "width": "fill",
+               "value": "{{e.progress}}",
+               "color": "$gradients.gold",
+               "trackColor": "#33FFFFFF",
+               "thickness": 3
+              },
+              "when": {
+               "truthy": "e.hasProgress"
+              }
+             }
+            ]
+           }
+          ],
+          "repeat": {
+           "items": "movies.history",
+           "as": "e",
+           "key": "id",
+           "limit": 40
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "mhhdr72",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 10,
+       "padding": [
+        20,
+        18,
+        20,
+        10
+       ]
+      },
+      "children": [
+       {
+        "id": "mhbar69",
+        "type": "box",
+        "props": {
+         "width": 4,
+         "height": 20,
+         "radius": 2,
+         "background": "$gradients.goldV"
+        }
+       },
+       {
+        "id": "mht70",
+        "type": "text",
+        "props": {
+         "text": "الشركات والشبكات",
+         "size": 18,
+         "color": "$colors.text",
+         "font": "cairoBold",
+         "maxLines": 1
+        }
+       },
+       {
+        "id": "mhsp71",
+        "type": "spacer",
+        "props": {
+         "weight": 1
+        }
+       }
+      ]
+     },
+     {
+      "id": "mhhr73",
+      "type": "list",
+      "props": {
+       "orientation": "horizontal",
+       "width": "fill",
+       "spacing": 12,
+       "contentPadding": [
+        20,
+        0,
+        20,
+        4
+       ]
+      },
+      "children": [
+       {
+        "id": "mhst23",
+        "type": "card",
+        "props": {
+         "width": 124,
+         "height": 70,
+         "radius": 18,
+         "clip": true,
+         "background": "$colors.glassCard",
+         "border": {
+          "width": 1,
+          "color": "$colors.line"
+         },
+         "padding": 12,
+         "contentAlign": "center",
+         "label": "{{s.title}}",
+         "focusBorder": {
+          "width": 2.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.05
+        },
+        "on": {
+         "click": {
+          "action": "media.openSection",
+          "args": {
+           "id": "{{s.id}}"
+          }
+         }
+        },
+        "children": [
+         {
+          "id": "mhsti22",
+          "type": "image",
+          "props": {
+           "src": "{{s.logo}}",
+           "fit": "contain",
+           "width": "fill",
+           "height": "fill"
+          }
+         }
+        ],
+        "repeat": {
+         "items": "movies.studios",
+         "as": "s",
+         "key": "id",
+         "limit": 40
+        }
+       }
+      ]
+     },
+     {
+      "id": "mhrs50",
+      "type": "column",
+      "props": {
+       "width": "fill"
+      },
+      "children": [
+       {
+        "id": "mhhdr40",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 10,
+         "padding": [
+          20,
+          18,
+          20,
+          10
+         ]
+        },
+        "children": [
+         {
+          "id": "mhbar36",
+          "type": "box",
+          "props": {
+           "width": 4,
+           "height": 20,
+           "radius": 2,
+           "background": "$gradients.goldV"
+          }
+         },
+         {
+          "id": "mht37",
+          "type": "text",
+          "props": {
+           "text": "{{r.title}}",
+           "size": 18,
+           "color": "$colors.text",
+           "font": "cairoBold",
+           "maxLines": 1
+          }
+         },
+         {
+          "id": "mhsp38",
+          "type": "spacer",
+          "props": {
+           "weight": 1
+          }
+         },
+         {
+          "id": "mhmore39",
+          "type": "chip",
+          "props": {
+           "label": "المزيد",
+           "size": 12,
+           "color": "$colors.gold",
+           "background": "$colors.goldSoft",
+           "radius": 999,
+           "padding": [
+            12,
+            4,
+            12,
+            4
+           ],
+           "border": {
+            "width": 1,
+            "color": "$colors.goldLine"
+           },
+           "focusBorder": {
+            "width": 2.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.05
+          },
+          "when": {
+           "truthy": "r.hasMore"
+          },
+          "on": {
+           "click": {
+            "action": "media.openSection",
+            "args": {
+             "id": "{{r.moreId}}"
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "mhhr49",
+        "type": "list",
+        "props": {
+         "orientation": "horizontal",
+         "width": "fill",
+         "spacing": 14,
+         "contentPadding": [
+          20,
+          0,
+          20,
+          4
+         ]
+        },
+        "children": [
+         {
+          "id": "mhpc48",
+          "type": "column",
+          "props": {
+           "width": 128,
+           "spacing": 6
+          },
+          "variants": [
+           {
+            "when": {
+             "minWidth": 840
+            },
+            "props": {
+             "width": 156
+            }
+           }
+          ],
+          "children": [
+           {
+            "id": "mhpcc45",
+            "type": "card",
+            "props": {
+             "width": 128,
+             "height": 192,
+             "radius": 18,
+             "clip": true,
+             "background": "$colors.elevated",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "label": "{{it.title}}",
+             "focusBorder": {
+              "width": 2.5,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.05
+            },
+            "on": {
+             "click": {
+              "action": "media.open",
+              "args": {
+               "id": "{{it.id}}"
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "minWidth": 840
+              },
+              "props": {
+               "width": 156,
+               "height": 234
+              }
+             }
+            ],
+            "children": [
+             {
+              "id": "mhpci41",
+              "type": "image",
+              "props": {
+               "src": "{{it.poster}}",
+               "fit": "cover",
+               "width": "fill",
+               "height": "fill",
+               "placeholder": "$colors.elevated"
+              }
+             },
+             {
+              "id": "mhpcs42",
+              "type": "box",
+              "props": {
+               "width": "fill",
+               "height": "fill",
+               "background": {
+                "type": "vertical",
+                "colors": [
+                 "#00000000",
+                 "#00000000",
+                 "#B308090C"
+                ],
+                "stops": [
+                 0,
+                 0.6,
+                 1
+                ]
+               }
+              }
+             },
+             {
+              "id": "mhpcr43",
+              "type": "badge",
+              "props": {
+               "text": "{{it.ratingText}}",
+               "size": 10,
+               "color": "$colors.gold",
+               "font": "cairoBold",
+               "background": "#B308090C",
+               "radius": 999,
+               "padding": [
+                8,
+                2,
+                8,
+                2
+               ],
+               "align": "topStart",
+               "offsetX": 8,
+               "offsetY": 8
+              },
+              "when": {
+               "truthy": "it.hasRating"
+              }
+             },
+             {
+              "id": "mhpck44",
+              "type": "badge",
+              "props": {
+               "text": "{{it.kindLabel}}",
+               "size": 10,
+               "color": "$colors.ink",
+               "font": "cairoBold",
+               "background": "$gradients.gold",
+               "radius": 999,
+               "padding": [
+                8,
+                2,
+                8,
+                2
+               ],
+               "align": "bottomStart",
+               "offsetX": 8,
+               "offsetY": -8
+              },
+              "when": {
+               "truthy": "it.isUpcoming"
+              }
+             }
+            ]
+           },
+           {
+            "id": "mht46",
+            "type": "text",
+            "props": {
+             "text": "{{it.title}}",
+             "size": 13,
+             "color": "$colors.text",
+             "font": "cairoSemi",
+             "maxLines": 1
+            }
+           },
+           {
+            "id": "mht47",
+            "type": "text",
+            "props": {
+             "text": "{{it.meta}}",
+             "size": 11,
+             "color": "$colors.muted",
+             "font": "cairo",
+             "maxLines": 1
+            }
+           }
+          ],
+          "repeat": {
+           "items": "r.items",
+           "as": "it",
+           "key": "id",
+           "limit": 40
+          }
+         }
+        ]
+       }
+      ],
+      "repeat": {
+       "items": "movies.rails",
+       "as": "r",
+       "key": "id"
+      }
+     },
+     {
+      "id": "mhhdr77",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 10,
+       "padding": [
+        20,
+        18,
+        20,
+        10
+       ]
+      },
+      "children": [
+       {
+        "id": "mhbar74",
+        "type": "box",
+        "props": {
+         "width": 4,
+         "height": 20,
+         "radius": 2,
+         "background": "$gradients.goldV"
+        }
+       },
+       {
+        "id": "mht75",
+        "type": "text",
+        "props": {
+         "text": "استكشف حسب التصنيف",
+         "size": 18,
+         "color": "$colors.text",
+         "font": "cairoBold",
+         "maxLines": 1
+        }
+       },
+       {
+        "id": "mhsp76",
+        "type": "spacer",
+        "props": {
+         "weight": 1
+        }
+       }
+      ]
+     },
+     {
+      "id": "mhhr78",
+      "type": "list",
+      "props": {
+       "orientation": "horizontal",
+       "width": "fill",
+       "spacing": 12,
+       "contentPadding": [
+        20,
+        0,
+        20,
+        4
+       ]
+      },
+      "children": [
+       {
+        "id": "mhge27",
+        "type": "card",
+        "props": {
+         "width": 170,
+         "height": 100,
+         "radius": 20,
+         "clip": true,
+         "background": "$colors.elevated",
+         "border": {
+          "width": 1,
+          "color": "$colors.line"
+         },
+         "label": "{{g.title}}",
+         "focusBorder": {
+          "width": 2.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.05
+        },
+        "on": {
+         "click": {
+          "action": "media.openSection",
+          "args": {
+           "id": "{{g.id}}"
+          }
+         }
+        },
+        "children": [
+         {
+          "id": "mhgei24",
+          "type": "image",
+          "props": {
+           "src": "{{g.image}}",
+           "fit": "cover",
+           "width": "fill",
+           "height": "fill"
+          }
+         },
+         {
+          "id": "mhges25",
+          "type": "box",
+          "props": {
+           "width": "fill",
+           "height": "fill",
+           "background": {
+            "type": "horizontal",
+            "colors": [
+             "#E608090C",
+             "#4D08090C"
+            ]
+           }
+          }
+         },
+         {
+          "id": "mht26",
+          "type": "text",
+          "props": {
+           "text": "{{g.title}}",
+           "size": 17,
+           "color": "$colors.text",
+           "font": "cairoBold",
+           "align": "centerStart",
+           "padding": [
+            14,
+            0,
+            14,
+            0
+           ]
+          }
+         }
+        ],
+        "repeat": {
+         "items": "movies.genres",
+         "as": "g",
+         "key": "id",
+         "limit": 40
+        }
+       }
+      ]
+     },
+     {
+      "id": "mhcrs85",
+      "type": "column",
+      "props": {
+       "width": "fill"
+      },
+      "when": {
+       "truthy": "movies.hasCreators"
+      },
+      "children": [
+       {
+        "id": "mhhdr83",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 10,
+         "padding": [
+          20,
+          18,
+          20,
+          10
+         ]
+        },
+        "children": [
+         {
+          "id": "mhbar79",
+          "type": "box",
+          "props": {
+           "width": 4,
+           "height": 20,
+           "radius": 2,
+           "background": "$gradients.goldV"
+          }
+         },
+         {
+          "id": "mht80",
+          "type": "text",
+          "props": {
+           "text": "أعظم المنتجين",
+           "size": 18,
+           "color": "$colors.text",
+           "font": "cairoBold",
+           "maxLines": 1
+          }
+         },
+         {
+          "id": "mhsp81",
+          "type": "spacer",
+          "props": {
+           "weight": 1
+          }
+         },
+         {
+          "id": "mhmore82",
+          "type": "chip",
+          "props": {
+           "label": "المزيد",
+           "size": 12,
+           "color": "$colors.gold",
+           "background": "$colors.goldSoft",
+           "radius": 999,
+           "padding": [
+            12,
+            4,
+            12,
+            4
+           ],
+           "border": {
+            "width": 1,
+            "color": "$colors.goldLine"
+           },
+           "focusBorder": {
+            "width": 2.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.05
+          },
+          "on": {
+           "click": {
+            "action": "media.openSection",
+            "args": {
+             "id": "{{movies.creatorsMoreId}}"
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "mhhr84",
+        "type": "list",
+        "props": {
+         "orientation": "horizontal",
+         "width": "fill",
+         "spacing": 10,
+         "contentPadding": [
+          20,
+          0,
+          20,
+          4
+         ]
+        },
+        "children": [
+         {
+          "id": "mhcr31",
+          "type": "column",
+          "props": {
+           "width": 104,
+           "crossAlign": "center",
+           "spacing": 6,
+           "radius": 18,
+           "padding": [
+            0,
+            4,
+            0,
+            4
+           ],
+           "focusBackground": "$colors.goldSoft"
+          },
+          "on": {
+           "click": {
+            "action": "media.open",
+            "args": {
+             "id": "{{c.id}}"
+            }
+           }
+          },
+          "children": [
+           {
+            "id": "mhcrb29",
+            "type": "box",
+            "props": {
+             "width": 92,
+             "height": 92,
+             "shape": "circle",
+             "clip": true,
+             "border": {
+              "width": 2,
+              "color": "$colors.goldLine"
+             },
+             "background": "$colors.elevated"
+            },
+            "children": [
+             {
+              "id": "mhcri28",
+              "type": "image",
+              "props": {
+               "src": "{{c.poster}}",
+               "fit": "cover",
+               "width": "fill",
+               "height": "fill"
+              }
+             }
+            ]
+           },
+           {
+            "id": "mht30",
+            "type": "text",
+            "props": {
+             "text": "{{c.title}}",
+             "size": 12,
+             "color": "$colors.text",
+             "font": "cairoSemi",
+             "maxLines": 2,
+             "textAlign": "center"
+            }
+           }
+          ],
+          "repeat": {
+           "items": "movies.creators",
+           "as": "c",
+           "key": "id",
+           "limit": 40
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "mhhdr90",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 10,
+       "padding": [
+        20,
+        18,
+        20,
+        10
+       ]
+      },
+      "children": [
+       {
+        "id": "mhbar86",
+        "type": "box",
+        "props": {
+         "width": 4,
+         "height": 20,
+         "radius": 2,
+         "background": "$gradients.goldV"
+        }
+       },
+       {
+        "id": "mht87",
+        "type": "text",
+        "props": {
+         "text": "سلاسل الأفلام",
+         "size": 18,
+         "color": "$colors.text",
+         "font": "cairoBold",
+         "maxLines": 1
+        }
+       },
+       {
+        "id": "mhsp88",
+        "type": "spacer",
+        "props": {
+         "weight": 1
+        }
+       },
+       {
+        "id": "mhmore89",
+        "type": "chip",
+        "props": {
+         "label": "المزيد",
+         "size": 12,
+         "color": "$colors.gold",
+         "background": "$colors.goldSoft",
+         "radius": 999,
+         "padding": [
+          12,
+          4,
+          12,
+          4
+         ],
+         "border": {
+          "width": 1,
+          "color": "$colors.goldLine"
+         },
+         "focusBorder": {
+          "width": 2.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.05
+        },
+        "on": {
+         "click": {
+          "action": "media.openSection",
+          "args": {
+           "id": "{{movies.collectionsMoreId}}"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "mhhr91",
+      "type": "list",
+      "props": {
+       "orientation": "horizontal",
+       "width": "fill",
+       "spacing": 14,
+       "contentPadding": [
+        20,
+        0,
+        20,
+        4
+       ]
+      },
+      "children": [
+       {
+        "id": "mhco35",
+        "type": "card",
+        "props": {
+         "width": 270,
+         "height": 152,
+         "radius": 22,
+         "clip": true,
+         "background": "$colors.elevated",
+         "border": {
+          "width": 1,
+          "color": "$colors.line"
+         },
+         "label": "{{k.title}}",
+         "focusBorder": {
+          "width": 2.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.05
+        },
+        "on": {
+         "click": {
+          "action": "media.open",
+          "args": {
+           "id": "{{k.id}}"
+          }
+         }
+        },
+        "children": [
+         {
+          "id": "mhcoi32",
+          "type": "image",
+          "props": {
+           "src": "{{k.backdrop}}",
+           "fit": "cover",
+           "width": "fill",
+           "height": "fill"
+          }
+         },
+         {
+          "id": "mhcos33",
+          "type": "box",
+          "props": {
+           "width": "fill",
+           "height": "fill",
+           "background": {
+            "type": "vertical",
+            "colors": [
+             "#00000000",
+             "#E608090C"
+            ]
+           }
+          }
+         },
+         {
+          "id": "mht34",
+          "type": "text",
+          "props": {
+           "text": "{{k.title}}",
+           "size": 15,
+           "color": "$colors.text",
+           "font": "cairoBold",
+           "maxLines": 1,
+           "align": "bottomStart",
+           "padding": [
+            14,
+            0,
+            14,
+            12
+           ]
+          }
+         }
+        ],
+        "repeat": {
+         "items": "movies.collections",
+         "as": "k",
+         "key": "id",
+         "limit": 40
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "mhdock99",
+    "type": "row",
+    "props": {
+     "align": "bottomCenter",
+     "offsetY": -14,
+     "spacing": 2,
+     "padding": [
+      10,
+      6,
+      10,
+      6
+     ],
+     "radius": 999,
+     "background": "$gradients.dock",
+     "border": {
+      "width": 1,
+      "color": "$colors.goldLine"
+     },
+     "shadow": 18,
+     "shadowColor": "#99000000",
+     "zIndex": 5
+    },
+    "children": [
+     {
+      "id": "mhdk98",
+      "type": "column",
+      "props": {
+       "crossAlign": "center",
+       "spacing": 3,
+       "padding": [
+        10,
+        6,
+        10,
+        6
+       ],
+       "radius": 18,
+       "focusBackground": "$colors.goldSoft",
+       "focusBorder": {
+        "width": 1.5,
+        "color": "$colors.goldLine"
+       }
+      },
+      "on": {
+       "click": {
+        "action": "nav.openTab",
+        "args": {
+         "tab": "{{t.id}}"
+        }
+       }
+      },
+      "children": [
+       {
+        "id": "mhdki95",
+        "type": "icon",
+        "props": {
+         "icon": "{{t.icon}}",
+         "size": 22,
+         "color": "$colors.text2"
+        },
+        "variants": [
+         {
+          "when": {
+           "truthy": "t.selected"
+          },
+          "props": {
+           "color": "$colors.gold"
+          }
+         }
+        ]
+       },
+       {
+        "id": "mht96",
+        "type": "text",
+        "props": {
+         "text": "{{t.label}}",
+         "size": 10,
+         "color": "$colors.text2",
+         "font": "cairoSemi",
+         "maxLines": 1
+        },
+        "variants": [
+         {
+          "when": {
+           "truthy": "t.selected"
+          },
+          "props": {
+           "color": "$colors.gold"
+          }
+         }
+        ]
+       },
+       {
+        "id": "mhdkb97",
+        "type": "box",
+        "props": {
+         "width": 18,
+         "height": 3,
+         "radius": 2,
+         "background": "#00000000"
+        },
+        "variants": [
+         {
+          "when": {
+           "truthy": "t.selected"
+          },
+          "props": {
+           "background": "$gradients.gold"
+          }
+         }
+        ]
+       }
+      ],
+      "repeat": {
+       "items": "movies.nav.items",
+       "as": "t",
+       "key": "id"
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

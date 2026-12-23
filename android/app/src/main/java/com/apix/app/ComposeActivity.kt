@@ -682,7 +682,15 @@ fun AppNavigation(
     ) { screen ->
         when (screen) {
             is Screen.Main -> {
-                MainScreen(
+                val livePkg = if (isSettings || activity?.intent?.getBooleanExtra("import_m3u", false) == true) null
+                    else com.apix.app.theme.AndroidThemeEngine.activeFor(context, "live.main")
+                if (livePkg != null) com.apix.app.theme.ThemedLiveMain(
+                    pkg = livePkg, uiState = uiState, channels = channels,
+                    onCategory = { handleCategorySelect(it) },
+                    onChannel = { handleChannelClick(it, false) },
+                    onSearch = { navigateTo(Screen.Search) },
+                    onSettings = { isSettings = true },
+                ) else MainScreen(
                     uiState = uiState,
                     onCategorySelected = { handleCategorySelect(it) },
                     onChannelClick = { handleChannelClick(it, false) },
@@ -699,7 +707,12 @@ fun AppNavigation(
             }
             is Screen.SubChannels -> {
                 // Open the package instantly — no artificial loading delay.
-                SubChannelScreen(
+                val subPkg = com.apix.app.theme.AndroidThemeEngine.activeFor(context, "live.subchannels")
+                if (subPkg != null) com.apix.app.theme.ThemedLiveSubChannels(
+                    pkg = subPkg, title = screen.menuName, channels = screen.channels,
+                    onChannel = { packageList = screen.channels; packageCurrentId = it.id; handleChannelClick(it, true) },
+                    onBack = { goBack() },
+                ) else SubChannelScreen(
                     menuName = screen.menuName,
                     channels = screen.channels,
                     onChannelClick = { packageList = screen.channels; packageCurrentId = it.id; handleChannelClick(it, true) },

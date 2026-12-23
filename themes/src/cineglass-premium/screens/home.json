@@ -1,0 +1,2079 @@
+{
+ "schemaVersion": 1,
+ "screen": "app.home",
+ "variants": [
+  {
+   "when": {
+    "orientation": "portrait"
+   },
+   "root": {
+    "id": "rootP",
+    "type": "stack",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "background": "$colors.bg"
+    },
+    "children": [
+     {
+      "id": "bgP",
+      "type": "image",
+      "props": {
+       "src": "asset://assets/images/backdrop.jpg",
+       "fit": "cover",
+       "width": "fill",
+       "height": "fill"
+      }
+     },
+     {
+      "id": "glowP",
+      "type": "box",
+      "props": {
+       "width": "fill",
+       "height": "fill",
+       "background": {
+        "type": "vertical",
+        "colors": [
+         "#1AF4C84A",
+         "#00F4C84A",
+         "#00000000"
+        ],
+        "stops": [
+         0,
+         0.35,
+         1
+        ]
+       }
+      }
+     },
+     {
+      "id": "mainP",
+      "type": "column",
+      "props": {
+       "width": "fill",
+       "height": "fill",
+       "maxWidth": 720,
+       "align": "topCenter",
+       "scroll": true,
+       "padding": [
+        18,
+        18,
+        18,
+        0
+       ],
+       "spacing": 16
+      },
+      "children": [
+       {
+        "id": "headerP",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 12
+        },
+        "children": [
+         {
+          "id": "avatarP",
+          "type": "iconButton",
+          "props": {
+           "icon": "person",
+           "size": 46,
+           "iconSize": 22.08,
+           "iconColor": "$colors.text",
+           "shape": "circle",
+           "background": "$colors.glass2",
+           "border": {
+            "width": 1.5,
+            "color": "$colors.goldLine"
+           },
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "label": "الحساب"
+          },
+          "on": {
+           "click": {
+            "action": "app.openProfile"
+           }
+          }
+         },
+         {
+          "id": "brandP",
+          "type": "column",
+          "props": {
+           "spacing": 0
+          },
+          "children": [
+           {
+            "id": "brandRowP",
+            "type": "row",
+            "props": {
+             "spacing": 6
+            },
+            "children": [
+             {
+              "id": "brandAP",
+              "type": "text",
+              "props": {
+               "text": "TV",
+               "size": 19,
+               "color": "$colors.gold",
+               "font": "cairoBold",
+               "direction": "ltr",
+               "letterSpacing": 1
+              }
+             },
+             {
+              "id": "brandBP",
+              "type": "text",
+              "props": {
+               "text": "APiX",
+               "size": 19,
+               "color": "$colors.text",
+               "font": "cairoBold",
+               "direction": "ltr",
+               "letterSpacing": 1
+              }
+             }
+            ]
+           },
+           {
+            "id": "brandSubP",
+            "type": "text",
+            "props": {
+             "text": "سينما جلاس",
+             "size": 12,
+             "color": "$colors.text2",
+             "font": "cairoSemi"
+            }
+           }
+          ]
+         },
+         {
+          "id": "hspP",
+          "type": "spacer",
+          "props": {
+           "weight": 1
+          }
+         },
+         {
+          "id": "clockP",
+          "type": "column",
+          "props": {
+           "spacing": 0,
+           "crossAlign": "end",
+           "padding": [
+            0,
+            0,
+            8,
+            0
+           ]
+          },
+          "when": {
+           "exists": "home.time"
+          },
+          "children": [
+           {
+            "id": "timeP",
+            "type": "text",
+            "props": {
+             "text": "{{home.time}}",
+             "size": 15,
+             "color": "$colors.text",
+             "font": "cairoBold",
+             "direction": "ltr"
+            }
+           },
+           {
+            "id": "dateP",
+            "type": "text",
+            "props": {
+             "text": "{{home.date}}",
+             "size": 11,
+             "color": "$colors.muted",
+             "font": "cairo",
+             "maxLines": 1
+            }
+           }
+          ]
+         },
+         {
+          "id": "notifWrapP",
+          "type": "stack",
+          "children": [
+           {
+            "id": "notifP",
+            "type": "iconButton",
+            "props": {
+             "icon": "notifications",
+             "size": 46,
+             "iconSize": 21.16,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "background": "$colors.glass2",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusBackground": "$colors.goldSoft",
+             "label": "الإشعارات"
+            },
+            "on": {
+             "click": {
+              "action": "app.openNotifications"
+             }
+            }
+           },
+           {
+            "id": "dotP",
+            "type": "box",
+            "props": {
+             "width": 10,
+             "height": 10,
+             "shape": "circle",
+             "background": "$colors.gold",
+             "border": {
+              "width": 2,
+              "color": "$colors.bg"
+             },
+             "align": "topEnd",
+             "offsetX": -6,
+             "offsetY": 8
+            },
+            "when": {
+             "truthy": "home.hasUnread"
+            }
+           }
+          ]
+         },
+         {
+          "id": "themesP",
+          "type": "iconButton",
+          "props": {
+           "icon": "palette",
+           "size": 46,
+           "iconSize": 21.16,
+           "iconColor": "$colors.text",
+           "shape": "circle",
+           "background": "$colors.glass2",
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "label": "الثيمات"
+          },
+          "on": {
+           "click": {
+            "action": "app.openThemes"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "greetP",
+        "type": "column",
+        "props": {
+         "spacing": 2,
+         "padding": [
+          2,
+          6,
+          2,
+          0
+         ]
+        },
+        "children": [
+         {
+          "id": "greetT",
+          "type": "text",
+          "props": {
+           "text": "مرحباً بك",
+           "size": 22,
+           "color": "$colors.text",
+           "font": "cairoBold"
+          }
+         },
+         {
+          "id": "greetS",
+          "type": "text",
+          "props": {
+           "text": "اختر وجهتك: أفلام ومسلسلات، بث مباشر، أو الإعدادات",
+           "size": 13,
+           "color": "$colors.text2",
+           "font": "cairo",
+           "maxLines": 2
+          }
+         }
+        ]
+       },
+       {
+        "id": "heroP",
+        "type": "card",
+        "props": {
+         "width": "fill",
+         "radius": "$radius.card",
+         "clip": true,
+         "background": "$colors.elevated",
+         "border": {
+          "width": 1,
+          "color": "$colors.goldLine"
+         },
+         "focusBorder": {
+          "width": 2.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.02,
+         "shadow": 20,
+         "shadowColor": "#66F4C84A",
+         "label": "أفلام ومسلسلات",
+         "aspectRatio": 1.12
+        },
+        "on": {
+         "click": {
+          "action": "app.openMovies"
+         }
+        },
+        "children": [
+         {
+          "id": "heroImgP",
+          "type": "image",
+          "props": {
+           "src": "asset://assets/images/hero-movies.jpg",
+           "fit": "cover",
+           "width": "fill",
+           "height": "fill",
+           "description": "أفلام"
+          }
+         },
+         {
+          "id": "heroScrimP",
+          "type": "box",
+          "props": {
+           "width": "fill",
+           "height": "fill",
+           "background": "$gradients.heroScrim"
+          }
+         },
+         {
+          "id": "heroTopP",
+          "type": "row",
+          "props": {
+           "width": "fill",
+           "padding": 16,
+           "align": "topCenter",
+           "spacing": 8
+          },
+          "children": [
+           {
+            "id": "heroChipP",
+            "type": "badge",
+            "props": {
+             "text": "أفلام • مسلسلات • أنمي",
+             "size": 11,
+             "font": "cairoSemi",
+             "color": "$colors.gold",
+             "background": "#99000000",
+             "radius": 999,
+             "padding": [
+              10,
+              4
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.goldLine"
+             }
+            }
+           },
+           {
+            "id": "heroTspP",
+            "type": "spacer",
+            "props": {
+             "weight": 1
+            }
+           },
+           {
+            "id": "heroIconP",
+            "type": "icon",
+            "props": {
+             "icon": "movieOutline",
+             "size": 20,
+             "color": "$colors.gold",
+             "padding": 8,
+             "background": "#99000000",
+             "shape": "circle"
+            }
+           }
+          ]
+         },
+         {
+          "id": "heroBodyP",
+          "type": "column",
+          "props": {
+           "width": "fill",
+           "padding": [
+            20,
+            0,
+            20,
+            20
+           ],
+           "spacing": 6,
+           "align": "bottomCenter"
+          },
+          "children": [
+           {
+            "id": "heroTitleP",
+            "type": "text",
+            "props": {
+             "text": "أفلام ومسلسلات",
+             "size": 26,
+             "color": "$colors.text",
+             "font": "cairoBold",
+             "shadowText": true,
+             "maxLines": 1
+            }
+           },
+           {
+            "id": "heroSubP",
+            "type": "text",
+            "props": {
+             "text": "أحدث الإصدارات، سلاسل الأفلام، أعظم المنتجين والمواسم الكاملة",
+             "size": 13,
+             "color": "$colors.text2",
+             "font": "cairo",
+             "maxLines": 2
+            }
+           },
+           {
+            "id": "heroCtaRowP",
+            "type": "row",
+            "props": {
+             "spacing": 10,
+             "padding": [
+              0,
+              8,
+              0,
+              0
+             ]
+            },
+            "children": [
+             {
+              "id": "heroCtaP",
+              "type": "button",
+              "props": {
+               "label": "ابدأ المشاهدة",
+               "icon": "play",
+               "iconSize": 20,
+               "iconColor": "$colors.ink",
+               "color": "$colors.ink",
+               "size": 14,
+               "font": "cairoBold",
+               "background": "$gradients.gold",
+               "shape": "pill",
+               "padding": [
+                18,
+                10
+               ],
+               "spacing": 6,
+               "focusBorder": {
+                "width": 2,
+                "color": "$colors.text"
+               }
+              },
+              "on": {
+               "click": {
+                "action": "app.openMovies"
+               }
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "secP",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 8,
+         "padding": [
+          2,
+          6,
+          2,
+          0
+         ]
+        },
+        "children": [
+         {
+          "id": "secPBar",
+          "type": "box",
+          "props": {
+           "width": 4,
+           "height": 18,
+           "radius": 2,
+           "background": "$gradients.goldV"
+          }
+         },
+         {
+          "id": "secPT",
+          "type": "text",
+          "props": {
+           "text": "الوجهات",
+           "size": 17,
+           "color": "$colors.text",
+           "font": "cairoBold"
+          }
+         }
+        ]
+       },
+       {
+        "id": "liveP",
+        "type": "card",
+        "props": {
+         "width": "fill",
+         "radius": "$radius.card",
+         "clip": true,
+         "background": "$colors.elevated",
+         "border": {
+          "width": 1,
+          "color": "$colors.line"
+         },
+         "focusBorder": {
+          "width": 2.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.02,
+         "label": "بث مباشر",
+         "height": 128
+        },
+        "on": {
+         "click": {
+          "action": "app.openLive"
+         }
+        },
+        "children": [
+         {
+          "id": "liveImgP",
+          "type": "image",
+          "props": {
+           "src": "asset://assets/images/hero-live.jpg",
+           "fit": "cover",
+           "width": "fill",
+           "height": "fill",
+           "description": "بث مباشر"
+          }
+         },
+         {
+          "id": "liveScrimP",
+          "type": "box",
+          "props": {
+           "width": "fill",
+           "height": "fill",
+           "background": "$gradients.sideScrim"
+          }
+         },
+         {
+          "id": "liveBodyP",
+          "type": "row",
+          "props": {
+           "width": "fill",
+           "height": "fill",
+           "padding": [
+            18,
+            14
+           ],
+           "spacing": 14
+          },
+          "children": [
+           {
+            "id": "liveIcP",
+            "type": "icon",
+            "props": {
+             "icon": "liveOutline",
+             "size": 26,
+             "color": "$colors.gold",
+             "padding": 12,
+             "shape": "circle",
+             "background": "$colors.goldSoft",
+             "border": {
+              "width": 1,
+              "color": "$colors.goldLine"
+             }
+            }
+           },
+           {
+            "id": "liveTxtP",
+            "type": "column",
+            "props": {
+             "weight": 1,
+             "spacing": 2
+            },
+            "children": [
+             {
+              "id": "liveTitleRowP",
+              "type": "row",
+              "props": {
+               "spacing": 8
+              },
+              "children": [
+               {
+                "id": "liveTitleP",
+                "type": "text",
+                "props": {
+                 "text": "بث مباشر",
+                 "size": 20,
+                 "color": "$colors.text",
+                 "font": "cairoBold"
+                }
+               },
+               {
+                "id": "liveBadgeP",
+                "type": "badge",
+                "props": {
+                 "text": "LIVE",
+                 "size": 10,
+                 "fontWeight": "bold",
+                 "color": "#FFFFFFFF",
+                 "background": "$colors.live",
+                 "radius": 6,
+                 "padding": [
+                  7,
+                  2
+                 ],
+                 "direction": "ltr"
+                }
+               }
+              ]
+             },
+             {
+              "id": "liveSubP",
+              "type": "text",
+              "props": {
+               "text": "القنوات المباشرة، الباقات والبطولات",
+               "size": 12,
+               "color": "$colors.text2",
+               "font": "cairo",
+               "maxLines": 2
+              }
+             }
+            ]
+           },
+           {
+            "id": "liveChevP",
+            "type": "icon",
+            "props": {
+             "icon": "chevronEnd",
+             "size": 22,
+             "color": "$colors.text2"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "settingsP",
+        "type": "card",
+        "props": {
+         "width": "fill",
+         "radius": "$radius.card",
+         "background": "$gradients.glassPanel",
+         "border": {
+          "width": 1,
+          "color": "$colors.line"
+         },
+         "focusBorder": {
+          "width": 2.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.02,
+         "padding": [
+          18,
+          14
+         ],
+         "label": "الإعدادات"
+        },
+        "on": {
+         "click": {
+          "action": "app.openSettings"
+         }
+        },
+        "children": [
+         {
+          "id": "setRowP",
+          "type": "row",
+          "props": {
+           "width": "fill",
+           "height": "wrap",
+           "spacing": 14
+          },
+          "children": [
+           {
+            "id": "setIcP",
+            "type": "icon",
+            "props": {
+             "icon": "settingsOutline",
+             "size": 26,
+             "color": "$colors.gold",
+             "padding": 12,
+             "shape": "circle",
+             "background": "$colors.goldSoft",
+             "border": {
+              "width": 1,
+              "color": "$colors.goldLine"
+             }
+            }
+           },
+           {
+            "id": "setTxtP",
+            "type": "column",
+            "props": {
+             "weight": 1,
+             "spacing": 2
+            },
+            "children": [
+             {
+              "id": "setTitleP",
+              "type": "text",
+              "props": {
+               "text": "الإعدادات",
+               "size": 18,
+               "color": "$colors.text",
+               "font": "cairoBold"
+              }
+             },
+             {
+              "id": "setSubP",
+              "type": "text",
+              "props": {
+               "text": "الحساب، المظهر، التنزيلات وجودة المشاهدة",
+               "size": 12,
+               "color": "$colors.text2",
+               "font": "cairo",
+               "maxLines": 2
+              }
+             }
+            ]
+           },
+           {
+            "id": "setChevP",
+            "type": "icon",
+            "props": {
+             "icon": "chevronEnd",
+             "size": 22,
+             "color": "$colors.text2"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "quickP",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 10
+        },
+        "children": [
+         {
+          "id": "qProfileP",
+          "type": "button",
+          "props": {
+           "label": "الحساب",
+           "icon": "person",
+           "iconSize": 22,
+           "iconColor": "$colors.gold",
+           "color": "$colors.text",
+           "size": 12,
+           "font": "cairoSemi",
+           "iconPosition": "top",
+           "spacing": 6,
+           "weight": 1,
+           "padding": [
+            8,
+            14
+           ],
+           "radius": 20,
+           "background": "$colors.glass2",
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusBackground": "$colors.goldSoft"
+          },
+          "on": {
+           "click": {
+            "action": "app.openProfile"
+           }
+          }
+         },
+         {
+          "id": "qNotifP",
+          "type": "button",
+          "props": {
+           "label": "الإشعارات",
+           "icon": "notifications",
+           "iconSize": 22,
+           "iconColor": "$colors.gold",
+           "color": "$colors.text",
+           "size": 12,
+           "font": "cairoSemi",
+           "iconPosition": "top",
+           "spacing": 6,
+           "weight": 1,
+           "padding": [
+            8,
+            14
+           ],
+           "radius": 20,
+           "background": "$colors.glass2",
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusBackground": "$colors.goldSoft"
+          },
+          "on": {
+           "click": {
+            "action": "app.openNotifications"
+           }
+          }
+         },
+         {
+          "id": "qThemesP",
+          "type": "button",
+          "props": {
+           "label": "المظهر",
+           "icon": "palette",
+           "iconSize": 22,
+           "iconColor": "$colors.gold",
+           "color": "$colors.text",
+           "size": 12,
+           "font": "cairoSemi",
+           "iconPosition": "top",
+           "spacing": 6,
+           "weight": 1,
+           "padding": [
+            8,
+            14
+           ],
+           "radius": 20,
+           "background": "$colors.glass2",
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusBackground": "$colors.goldSoft"
+          },
+          "on": {
+           "click": {
+            "action": "app.openThemes"
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "tailP",
+        "type": "spacer",
+        "props": {
+         "height": 118
+        }
+       }
+      ]
+     },
+     {
+      "id": "dockP",
+      "type": "row",
+      "props": {
+       "align": "bottomCenter",
+       "offsetY": -14,
+       "spacing": 8,
+       "padding": 8,
+       "radius": 34,
+       "background": "$gradients.dock",
+       "border": {
+        "width": 1,
+        "color": "$colors.line"
+       },
+       "shadow": 24,
+       "shadowColor": "#CC000000"
+      },
+      "children": [
+       {
+        "id": "dockGroupP",
+        "type": "row",
+        "props": {
+         "spacing": 2,
+         "padding": [
+          4,
+          0
+         ],
+         "radius": 28,
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         }
+        },
+        "children": [
+         {
+          "id": "dHomeP",
+          "type": "column",
+          "props": {
+           "spacing": 7,
+           "crossAlign": "center",
+           "padding": [
+            16,
+            12,
+            16,
+            10
+           ],
+           "radius": 20,
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0
+          },
+          "a11y": {
+           "label": "الرئيسية"
+          },
+          "children": [
+           {
+            "id": "dHomePIc",
+            "type": "icon",
+            "props": {
+             "icon": "homeOutline",
+             "size": 26,
+             "color": "$colors.text"
+            }
+           },
+           {
+            "id": "dHomePBar",
+            "type": "box",
+            "props": {
+             "width": 24,
+             "height": 3,
+             "radius": 2,
+             "background": "$colors.gold"
+            }
+           }
+          ]
+         },
+         {
+          "id": "dsep1P",
+          "type": "box",
+          "props": {
+           "width": 1,
+           "height": 30,
+           "background": "#1FFFFFFF"
+          }
+         },
+         {
+          "id": "dMoviesP",
+          "type": "column",
+          "props": {
+           "spacing": 7,
+           "crossAlign": "center",
+           "padding": [
+            16,
+            12,
+            16,
+            10
+           ],
+           "radius": 20,
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0
+          },
+          "on": {
+           "click": {
+            "action": "app.openMovies"
+           }
+          },
+          "a11y": {
+           "label": "أفلام"
+          },
+          "children": [
+           {
+            "id": "dMoviesPIc",
+            "type": "icon",
+            "props": {
+             "icon": "movieOutline",
+             "size": 26,
+             "color": "#FFC9CBD1"
+            }
+           },
+           {
+            "id": "dMoviesPBar",
+            "type": "box",
+            "props": {
+             "width": 24,
+             "height": 3,
+             "radius": 2,
+             "background": "#14FFFFFF"
+            }
+           }
+          ]
+         },
+         {
+          "id": "dsep2P",
+          "type": "box",
+          "props": {
+           "width": 1,
+           "height": 30,
+           "background": "#1FFFFFFF"
+          }
+         },
+         {
+          "id": "dLiveP",
+          "type": "column",
+          "props": {
+           "spacing": 7,
+           "crossAlign": "center",
+           "padding": [
+            16,
+            12,
+            16,
+            10
+           ],
+           "radius": 20,
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0
+          },
+          "on": {
+           "click": {
+            "action": "app.openLive"
+           }
+          },
+          "a11y": {
+           "label": "بث مباشر"
+          },
+          "children": [
+           {
+            "id": "dLivePIc",
+            "type": "icon",
+            "props": {
+             "icon": "liveOutline",
+             "size": 26,
+             "color": "#FFC9CBD1"
+            }
+           },
+           {
+            "id": "dLivePBar",
+            "type": "box",
+            "props": {
+             "width": 24,
+             "height": 3,
+             "radius": 2,
+             "background": "#14FFFFFF"
+            }
+           }
+          ]
+         },
+         {
+          "id": "dsep3P",
+          "type": "box",
+          "props": {
+           "width": 1,
+           "height": 30,
+           "background": "#1FFFFFFF"
+          }
+         },
+         {
+          "id": "dProfileP",
+          "type": "column",
+          "props": {
+           "spacing": 7,
+           "crossAlign": "center",
+           "padding": [
+            16,
+            12,
+            16,
+            10
+           ],
+           "radius": 20,
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0
+          },
+          "on": {
+           "click": {
+            "action": "app.openProfile"
+           }
+          },
+          "a11y": {
+           "label": "الحساب"
+          },
+          "children": [
+           {
+            "id": "dProfilePIc",
+            "type": "icon",
+            "props": {
+             "icon": "person",
+             "size": 26,
+             "color": "#FFC9CBD1"
+            }
+           },
+           {
+            "id": "dProfilePBar",
+            "type": "box",
+            "props": {
+             "width": 24,
+             "height": 3,
+             "radius": 2,
+             "background": "#14FFFFFF"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "dMenuP",
+        "type": "iconButton",
+        "props": {
+         "icon": "gridOutline",
+         "size": 62,
+         "iconSize": 28,
+         "iconColor": "$colors.text",
+         "radius": 22,
+         "background": "$gradients.goldKey",
+         "border": {
+          "width": 2.5,
+          "color": "$colors.gold"
+         },
+         "shadow": 18,
+         "shadowColor": "#B3F4C84A",
+         "focusBorder": {
+          "width": 3,
+          "color": "#FFFBE29A"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "label": "الإعدادات"
+        },
+        "on": {
+         "click": {
+          "action": "app.openSettings"
+         }
+        }
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "root": {
+  "id": "rootL",
+  "type": "stack",
+  "props": {
+   "width": "fill",
+   "height": "fill",
+   "background": "$colors.bg"
+  },
+  "children": [
+   {
+    "id": "bgL",
+    "type": "image",
+    "props": {
+     "src": "asset://assets/images/backdrop.jpg",
+     "fit": "cover",
+     "width": "fill",
+     "height": "fill"
+    }
+   },
+   {
+    "id": "glowL",
+    "type": "box",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "background": {
+      "type": "vertical",
+      "colors": [
+       "#1AF4C84A",
+       "#00F4C84A",
+       "#00000000"
+      ],
+      "stops": [
+       0,
+       0.35,
+       1
+      ]
+     }
+    }
+   },
+   {
+    "id": "mainL",
+    "type": "column",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "padding": [
+      40,
+      24,
+      40,
+      24
+     ],
+     "spacing": 20
+    },
+    "children": [
+     {
+      "id": "headerL",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 12
+      },
+      "children": [
+       {
+        "id": "avatarL",
+        "type": "iconButton",
+        "props": {
+         "icon": "person",
+         "size": 52,
+         "iconSize": 24.96,
+         "iconColor": "$colors.text",
+         "shape": "circle",
+         "background": "$colors.glass2",
+         "border": {
+          "width": 1.5,
+          "color": "$colors.goldLine"
+         },
+         "focusBorder": {
+          "width": 2,
+          "color": "$colors.gold"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "label": "الحساب"
+        },
+        "on": {
+         "click": {
+          "action": "app.openProfile"
+         }
+        }
+       },
+       {
+        "id": "brandL",
+        "type": "column",
+        "props": {
+         "spacing": 0
+        },
+        "children": [
+         {
+          "id": "brandRowL",
+          "type": "row",
+          "props": {
+           "spacing": 6
+          },
+          "children": [
+           {
+            "id": "brandAL",
+            "type": "text",
+            "props": {
+             "text": "TV",
+             "size": 22,
+             "color": "$colors.gold",
+             "font": "cairoBold",
+             "direction": "ltr",
+             "letterSpacing": 1
+            }
+           },
+           {
+            "id": "brandBL",
+            "type": "text",
+            "props": {
+             "text": "APiX",
+             "size": 22,
+             "color": "$colors.text",
+             "font": "cairoBold",
+             "direction": "ltr",
+             "letterSpacing": 1
+            }
+           }
+          ]
+         },
+         {
+          "id": "brandSubL",
+          "type": "text",
+          "props": {
+           "text": "سينما جلاس",
+           "size": 12,
+           "color": "$colors.text2",
+           "font": "cairoSemi"
+          }
+         }
+        ]
+       },
+       {
+        "id": "hspL",
+        "type": "spacer",
+        "props": {
+         "weight": 1
+        }
+       },
+       {
+        "id": "clockL",
+        "type": "column",
+        "props": {
+         "spacing": 0,
+         "crossAlign": "end",
+         "padding": [
+          0,
+          0,
+          8,
+          0
+         ]
+        },
+        "when": {
+         "exists": "home.time"
+        },
+        "children": [
+         {
+          "id": "timeL",
+          "type": "text",
+          "props": {
+           "text": "{{home.time}}",
+           "size": 18,
+           "color": "$colors.text",
+           "font": "cairoBold",
+           "direction": "ltr"
+          }
+         },
+         {
+          "id": "dateL",
+          "type": "text",
+          "props": {
+           "text": "{{home.date}}",
+           "size": 11,
+           "color": "$colors.muted",
+           "font": "cairo",
+           "maxLines": 1
+          }
+         }
+        ]
+       },
+       {
+        "id": "notifWrapL",
+        "type": "stack",
+        "children": [
+         {
+          "id": "notifL",
+          "type": "iconButton",
+          "props": {
+           "icon": "notifications",
+           "size": 52,
+           "iconSize": 23.92,
+           "iconColor": "$colors.text",
+           "shape": "circle",
+           "background": "$colors.glass2",
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "label": "الإشعارات"
+          },
+          "on": {
+           "click": {
+            "action": "app.openNotifications"
+           }
+          }
+         },
+         {
+          "id": "dotL",
+          "type": "box",
+          "props": {
+           "width": 10,
+           "height": 10,
+           "shape": "circle",
+           "background": "$colors.gold",
+           "border": {
+            "width": 2,
+            "color": "$colors.bg"
+           },
+           "align": "topEnd",
+           "offsetX": -6,
+           "offsetY": 8
+          },
+          "when": {
+           "truthy": "home.hasUnread"
+          }
+         }
+        ]
+       },
+       {
+        "id": "themesL",
+        "type": "iconButton",
+        "props": {
+         "icon": "palette",
+         "size": 52,
+         "iconSize": 23.92,
+         "iconColor": "$colors.text",
+         "shape": "circle",
+         "background": "$colors.glass2",
+         "border": {
+          "width": 1,
+          "color": "$colors.line"
+         },
+         "focusBorder": {
+          "width": 2,
+          "color": "$colors.gold"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "label": "الثيمات"
+        },
+        "on": {
+         "click": {
+          "action": "app.openThemes"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "bodyL",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "weight": 1,
+       "spacing": 20
+      },
+      "children": [
+       {
+        "id": "heroColL",
+        "type": "box",
+        "props": {
+         "weight": 1.55,
+         "height": "fill"
+        },
+        "children": [
+         {
+          "id": "heroL",
+          "type": "card",
+          "props": {
+           "width": "fill",
+           "radius": "$radius.card",
+           "clip": true,
+           "background": "$colors.elevated",
+           "border": {
+            "width": 1,
+            "color": "$colors.goldLine"
+           },
+           "focusBorder": {
+            "width": 2.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.02,
+           "shadow": 20,
+           "shadowColor": "#66F4C84A",
+           "label": "أفلام ومسلسلات",
+           "height": "fill",
+           "requestFocus": true
+          },
+          "on": {
+           "click": {
+            "action": "app.openMovies"
+           }
+          },
+          "children": [
+           {
+            "id": "heroImgL",
+            "type": "image",
+            "props": {
+             "src": "asset://assets/images/hero-movies.jpg",
+             "fit": "cover",
+             "width": "fill",
+             "height": "fill",
+             "description": "أفلام"
+            }
+           },
+           {
+            "id": "heroScrimL",
+            "type": "box",
+            "props": {
+             "width": "fill",
+             "height": "fill",
+             "background": "$gradients.heroScrim"
+            }
+           },
+           {
+            "id": "heroTopL",
+            "type": "row",
+            "props": {
+             "width": "fill",
+             "padding": 16,
+             "align": "topCenter",
+             "spacing": 8
+            },
+            "children": [
+             {
+              "id": "heroChipL",
+              "type": "badge",
+              "props": {
+               "text": "أفلام • مسلسلات • أنمي",
+               "size": 11,
+               "font": "cairoSemi",
+               "color": "$colors.gold",
+               "background": "#99000000",
+               "radius": 999,
+               "padding": [
+                10,
+                4
+               ],
+               "border": {
+                "width": 1,
+                "color": "$colors.goldLine"
+               }
+              }
+             },
+             {
+              "id": "heroTspL",
+              "type": "spacer",
+              "props": {
+               "weight": 1
+              }
+             },
+             {
+              "id": "heroIconL",
+              "type": "icon",
+              "props": {
+               "icon": "movieOutline",
+               "size": 20,
+               "color": "$colors.gold",
+               "padding": 8,
+               "background": "#99000000",
+               "shape": "circle"
+              }
+             }
+            ]
+           },
+           {
+            "id": "heroBodyL",
+            "type": "column",
+            "props": {
+             "width": "fill",
+             "padding": [
+              20,
+              0,
+              20,
+              20
+             ],
+             "spacing": 6,
+             "align": "bottomCenter"
+            },
+            "children": [
+             {
+              "id": "heroTitleL",
+              "type": "text",
+              "props": {
+               "text": "أفلام ومسلسلات",
+               "size": 30,
+               "color": "$colors.text",
+               "font": "cairoBold",
+               "shadowText": true,
+               "maxLines": 1
+              }
+             },
+             {
+              "id": "heroSubL",
+              "type": "text",
+              "props": {
+               "text": "أحدث الإصدارات، سلاسل الأفلام، أعظم المنتجين والمواسم الكاملة",
+               "size": 13,
+               "color": "$colors.text2",
+               "font": "cairo",
+               "maxLines": 2
+              }
+             },
+             {
+              "id": "heroCtaRowL",
+              "type": "row",
+              "props": {
+               "spacing": 10,
+               "padding": [
+                0,
+                8,
+                0,
+                0
+               ]
+              },
+              "children": [
+               {
+                "id": "heroCtaL",
+                "type": "button",
+                "props": {
+                 "label": "ابدأ المشاهدة",
+                 "icon": "play",
+                 "iconSize": 20,
+                 "iconColor": "$colors.ink",
+                 "color": "$colors.ink",
+                 "size": 14,
+                 "font": "cairoBold",
+                 "background": "$gradients.gold",
+                 "shape": "pill",
+                 "padding": [
+                  18,
+                  10
+                 ],
+                 "spacing": 6,
+                 "focusBorder": {
+                  "width": 2,
+                  "color": "$colors.text"
+                 }
+                },
+                "on": {
+                 "click": {
+                  "action": "app.openMovies"
+                 }
+                }
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "sideL",
+        "type": "column",
+        "props": {
+         "weight": 1,
+         "height": "fill",
+         "spacing": 16
+        },
+        "children": [
+         {
+          "id": "liveBoxL",
+          "type": "box",
+          "props": {
+           "width": "fill",
+           "weight": 1.25
+          },
+          "children": [
+           {
+            "id": "liveL",
+            "type": "card",
+            "props": {
+             "width": "fill",
+             "radius": "$radius.card",
+             "clip": true,
+             "background": "$colors.elevated",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBorder": {
+              "width": 2.5,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.02,
+             "label": "بث مباشر",
+             "height": "fill"
+            },
+            "on": {
+             "click": {
+              "action": "app.openLive"
+             }
+            },
+            "children": [
+             {
+              "id": "liveImgL",
+              "type": "image",
+              "props": {
+               "src": "asset://assets/images/hero-live.jpg",
+               "fit": "cover",
+               "width": "fill",
+               "height": "fill",
+               "description": "بث مباشر"
+              }
+             },
+             {
+              "id": "liveScrimL",
+              "type": "box",
+              "props": {
+               "width": "fill",
+               "height": "fill",
+               "background": "$gradients.sideScrim"
+              }
+             },
+             {
+              "id": "liveBodyL",
+              "type": "row",
+              "props": {
+               "width": "fill",
+               "height": "fill",
+               "padding": [
+                18,
+                14
+               ],
+               "spacing": 14
+              },
+              "children": [
+               {
+                "id": "liveIcL",
+                "type": "icon",
+                "props": {
+                 "icon": "liveOutline",
+                 "size": 26,
+                 "color": "$colors.gold",
+                 "padding": 12,
+                 "shape": "circle",
+                 "background": "$colors.goldSoft",
+                 "border": {
+                  "width": 1,
+                  "color": "$colors.goldLine"
+                 }
+                }
+               },
+               {
+                "id": "liveTxtL",
+                "type": "column",
+                "props": {
+                 "weight": 1,
+                 "spacing": 2
+                },
+                "children": [
+                 {
+                  "id": "liveTitleRowL",
+                  "type": "row",
+                  "props": {
+                   "spacing": 8
+                  },
+                  "children": [
+                   {
+                    "id": "liveTitleL",
+                    "type": "text",
+                    "props": {
+                     "text": "بث مباشر",
+                     "size": 20,
+                     "color": "$colors.text",
+                     "font": "cairoBold"
+                    }
+                   },
+                   {
+                    "id": "liveBadgeL",
+                    "type": "badge",
+                    "props": {
+                     "text": "LIVE",
+                     "size": 10,
+                     "fontWeight": "bold",
+                     "color": "#FFFFFFFF",
+                     "background": "$colors.live",
+                     "radius": 6,
+                     "padding": [
+                      7,
+                      2
+                     ],
+                     "direction": "ltr"
+                    }
+                   }
+                  ]
+                 },
+                 {
+                  "id": "liveSubL",
+                  "type": "text",
+                  "props": {
+                   "text": "القنوات المباشرة، الباقات والبطولات",
+                   "size": 12,
+                   "color": "$colors.text2",
+                   "font": "cairo",
+                   "maxLines": 2
+                  }
+                 }
+                ]
+               },
+               {
+                "id": "liveChevL",
+                "type": "icon",
+                "props": {
+                 "icon": "chevronEnd",
+                 "size": 22,
+                 "color": "$colors.text2"
+                }
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "setBoxL",
+          "type": "box",
+          "props": {
+           "width": "fill",
+           "weight": 1
+          },
+          "children": [
+           {
+            "id": "settingsL",
+            "type": "card",
+            "props": {
+             "width": "fill",
+             "radius": "$radius.card",
+             "background": "$gradients.glassPanel",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBorder": {
+              "width": 2.5,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.02,
+             "padding": [
+              18,
+              14
+             ],
+             "label": "الإعدادات",
+             "height": "fill"
+            },
+            "on": {
+             "click": {
+              "action": "app.openSettings"
+             }
+            },
+            "children": [
+             {
+              "id": "setRowL",
+              "type": "row",
+              "props": {
+               "width": "fill",
+               "height": "fill",
+               "spacing": 14
+              },
+              "children": [
+               {
+                "id": "setIcL",
+                "type": "icon",
+                "props": {
+                 "icon": "settingsOutline",
+                 "size": 26,
+                 "color": "$colors.gold",
+                 "padding": 12,
+                 "shape": "circle",
+                 "background": "$colors.goldSoft",
+                 "border": {
+                  "width": 1,
+                  "color": "$colors.goldLine"
+                 }
+                }
+               },
+               {
+                "id": "setTxtL",
+                "type": "column",
+                "props": {
+                 "weight": 1,
+                 "spacing": 2
+                },
+                "children": [
+                 {
+                  "id": "setTitleL",
+                  "type": "text",
+                  "props": {
+                   "text": "الإعدادات",
+                   "size": 18,
+                   "color": "$colors.text",
+                   "font": "cairoBold"
+                  }
+                 },
+                 {
+                  "id": "setSubL",
+                  "type": "text",
+                  "props": {
+                   "text": "الحساب، المظهر، التنزيلات وجودة المشاهدة",
+                   "size": 12,
+                   "color": "$colors.text2",
+                   "font": "cairo",
+                   "maxLines": 2
+                  }
+                 }
+                ]
+               },
+               {
+                "id": "setChevL",
+                "type": "icon",
+                "props": {
+                 "icon": "chevronEnd",
+                 "size": 22,
+                 "color": "$colors.text2"
+                }
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "quickL",
+          "type": "row",
+          "props": {
+           "width": "fill",
+           "spacing": 10
+          },
+          "children": [
+           {
+            "id": "qProfileL",
+            "type": "button",
+            "props": {
+             "label": "الحساب",
+             "icon": "person",
+             "iconSize": 22,
+             "iconColor": "$colors.gold",
+             "color": "$colors.text",
+             "size": 12,
+             "font": "cairoSemi",
+             "iconPosition": "top",
+             "spacing": 6,
+             "weight": 1,
+             "padding": [
+              8,
+              14
+             ],
+             "radius": 20,
+             "background": "$colors.glass2",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusBackground": "$colors.goldSoft"
+            },
+            "on": {
+             "click": {
+              "action": "app.openProfile"
+             }
+            }
+           },
+           {
+            "id": "qNotifL",
+            "type": "button",
+            "props": {
+             "label": "الإشعارات",
+             "icon": "notifications",
+             "iconSize": 22,
+             "iconColor": "$colors.gold",
+             "color": "$colors.text",
+             "size": 12,
+             "font": "cairoSemi",
+             "iconPosition": "top",
+             "spacing": 6,
+             "weight": 1,
+             "padding": [
+              8,
+              14
+             ],
+             "radius": 20,
+             "background": "$colors.glass2",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusBackground": "$colors.goldSoft"
+            },
+            "on": {
+             "click": {
+              "action": "app.openNotifications"
+             }
+            }
+           },
+           {
+            "id": "qThemesL",
+            "type": "button",
+            "props": {
+             "label": "المظهر",
+             "icon": "palette",
+             "iconSize": 22,
+             "iconColor": "$colors.gold",
+             "color": "$colors.text",
+             "size": 12,
+             "font": "cairoSemi",
+             "iconPosition": "top",
+             "spacing": 6,
+             "weight": 1,
+             "padding": [
+              8,
+              14
+             ],
+             "radius": 20,
+             "background": "$colors.glass2",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusBackground": "$colors.goldSoft"
+            },
+            "on": {
+             "click": {
+              "action": "app.openThemes"
+             }
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

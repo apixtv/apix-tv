@@ -443,30 +443,49 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String, downloadsSignal: 
         )
     }
 
+    // Full-app theme: a route whose screen the active theme defines is drawn by the theme
+    // (with the theme's own tab bar); every other route keeps its Classic screen.
+    fun themedFor(r: ApixRoute): com.apix.theme.core.ThemePackage? {
+        val screenId = when (r) {
+            ApixRoute.Home -> "movies.home"
+            ApixRoute.Movies, ApixRoute.Series, ApixRoute.Anime, is ApixRoute.Browse -> "movies.section"
+            ApixRoute.Favorites -> "favorites"
+            ApixRoute.Search -> "media.search"
+            is ApixRoute.Detail -> "media.detail"
+            else -> null
+        } ?: return null
+        return com.apix.app.theme.AndroidThemeEngine.activeFor(context, screenId)
+    }
+    val themedNav = com.apix.app.ui.Home.Movies.ui.themed.MoviesNav(
+        state = { state }, onTab = onTab, onOpenItem = { push(ApixRoute.Detail(it)) }, onOpenSection = { push(ApixRoute.Browse(it)) },
+        onRegister = vm::registerDynamicItem, onSearch = { push(ApixRoute.Search) }, onHistory = { push(ApixRoute.History) },
+        onBack = { if (!popOne()) (context as? Activity)?.finish() },
+    )
+
     @Composable
     fun ContentBody(modifier: Modifier) {
         saveableStateHolder.SaveableStateProvider(routeKey(route)) {
             Box(modifier = modifier.statusBarsPadding()) {
                 when (val current = route) {
-                    ApixRoute.Home -> DashboardScreen(state, isTv, onOpen = { r -> if (r is ApixRoute.Detail && state.watchHistory.any { it.id == r.id } && state.catalog.itemById(r.id) == null) openHistoryDetails(state.watchHistory.first { it.id == r.id }) else push(r) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = { push(ApixRoute.Search) }, onResumeHistory = ::resumeHistory, onRemoveHistory = { vm.removeFromHistory(it.id) }, onEnsureBrowse = vm::ensureBrowse, onRegisterItem = vm::registerDynamicItem)
+                    ApixRoute.Home -> themedFor(current)?.let { pkg -> com.apix.app.ui.Home.Movies.ui.themed.ThemedMoviesHome(pkg, state, themedNav, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onResumeHistory = ::resumeHistory, onRemoveHistory = { vm.removeFromHistory(it.id) }, onEnsureBrowse = vm::ensureBrowse) } ?: DashboardScreen(state, isTv, onOpen = { r -> if (r is ApixRoute.Detail && state.watchHistory.any { it.id == r.id } && state.catalog.itemById(r.id) == null) openHistoryDetails(state.watchHistory.first { it.id == r.id }) else push(r) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = { push(ApixRoute.Search) }, onResumeHistory = ::resumeHistory, onRemoveHistory = { vm.removeFromHistory(it.id) }, onEnsureBrowse = vm::ensureBrowse, onRegisterItem = vm::registerDynamicItem)
                     ApixRoute.History -> com.apix.app.ui.Home.Movies.ui.history.WatchHistoryScreen(
                         entries = state.watchHistory, isTv = isTv, onBack = { popOne() },
                         onResume = ::resumeHistory, onOpenDetails = ::openHistoryDetails,
                         onRemove = { vm.removeFromHistory(it.id) }, onClearAll = vm::clearHistory,
                     )
-                    ApixRoute.Movies -> SectionScreen("الأفلام", ApixKind.MOVIE, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
-                    ApixRoute.Series -> SectionScreen("المسلسلات", ApixKind.SERIES, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
-                    ApixRoute.Anime -> SectionScreen("الأنمي", ApixKind.ANIME, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
+                    ApixRoute.Movies -> themedFor(current)?.let { pkg -> com.apix.app.ui.Home.Movies.ui.themed.ThemedMoviesSection(pkg, "الأفلام", ApixKind.MOVIE, state, null, themedNav, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections) } ?: SectionScreen("الأفلام", ApixKind.MOVIE, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
+                    ApixRoute.Series -> themedFor(current)?.let { pkg -> com.apix.app.ui.Home.Movies.ui.themed.ThemedMoviesSection(pkg, "المسلسلات", ApixKind.SERIES, state, null, themedNav, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections) } ?: SectionScreen("المسلسلات", ApixKind.SERIES, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
+                    ApixRoute.Anime -> themedFor(current)?.let { pkg -> com.apix.app.ui.Home.Movies.ui.themed.ThemedMoviesSection(pkg, "الأنمي", ApixKind.ANIME, state, null, themedNav, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections) } ?: SectionScreen("الأنمي", ApixKind.ANIME, state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
                     ApixRoute.Settings -> SettingsScreen(state, onBack = { popOne() }, onToggleLanguage = vm::setLanguage, onToggleDownloads = vm::setDownloadsEnabled, onToggleBypass = vm::setBypassIsp, onReload = { vm.reload(true) }, onFavorites = { push(ApixRoute.Favorites) }, onNotifications = { push(ApixRoute.Notifications) }, onAccount = { push(ApixRoute.Account) }, onDownloads = { push(ApixRoute.Downloads) }, downloadsCount = offlineDownloads.count { it.status == com.apix.app.ui.Home.Movies.downloads.DownloadStatus.COMPLETED })
                     ApixRoute.Notifications -> com.apix.app.ui.Home.Movies.ui.settings.NotificationsScreen(state, onBack = { popOne() }, onOpen = { push(ApixRoute.Detail(it)) }, onUnfollow = vm::unfollowNotification)
                     ApixRoute.Account -> com.apix.app.ui.Home.Movies.ui.settings.AccountScreen(onBack = { popOne() })
-                    ApixRoute.Favorites -> FavoritesScreen(state, onBack = { popOne() }, onOpen = { push(ApixRoute.Detail(it)) }, onCollection = { push(ApixRoute.Browse(it)) }, onFavorite = vm::toggleFavorite)
-                    ApixRoute.Search -> SearchScreen(state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = vm::search, onLoadMore = vm::searchMore)
+                    ApixRoute.Favorites -> themedFor(current)?.let { pkg -> com.apix.app.ui.Home.Movies.ui.themed.ThemedFavorites(pkg, state, themedNav, onFavorite = vm::toggleFavorite) } ?: FavoritesScreen(state, onBack = { popOne() }, onOpen = { push(ApixRoute.Detail(it)) }, onCollection = { push(ApixRoute.Browse(it)) }, onFavorite = vm::toggleFavorite)
+                    ApixRoute.Search -> themedFor(current)?.let { pkg -> com.apix.app.ui.Home.Movies.ui.themed.ThemedMediaSearch(pkg, state, themedNav, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = vm::search, onLoadMore = vm::searchMore) } ?: SearchScreen(state, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onSearch = vm::search, onLoadMore = vm::searchMore)
                     is ApixRoute.Browse -> {
                         val section = state.catalog.sectionById(current.sectionId)
-                        SectionScreen(section?.title ?: "القائمة", section?.kind ?: ApixKind.MOVIE, state, sectionId = current.sectionId, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
+                        themedFor(current)?.let { pkg -> com.apix.app.ui.Home.Movies.ui.themed.ThemedMoviesSection(pkg, section?.title ?: "القائمة", section?.kind ?: ApixKind.MOVIE, state, current.sectionId, themedNav, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections) } ?: SectionScreen(section?.title ?: "القائمة", section?.kind ?: ApixKind.MOVIE, state, sectionId = current.sectionId, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onFavorite = vm::toggleFavorite, onLoadMore = vm::loadMore, onOpenSection = { push(ApixRoute.Browse(it)) }, onRegisterItem = vm::registerDynamicItem, onEnsureBrowse = vm::ensureBrowse, onSort = vm::sortSections)
                     }
-                    is ApixRoute.Detail -> DetailScreen(state, current.id, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onPlayEpisode = ::openPlayEpisode, onLoadEpisodes = vm::ensureEpisodes, onFavorite = vm::toggleFavorite, onLoadItem = vm::loadItemById, onNotifications = ::toggleNotifications, onDownload = ::openDownload, onRefreshEpisodes = vm::refreshEpisodes, onLoadSimilar = vm::ensureSimilar, onRegisterItem = vm::registerDynamicItem)
+                    is ApixRoute.Detail -> themedFor(current)?.let { pkg -> com.apix.app.ui.Home.Movies.ui.themed.ThemedMediaDetail(pkg, state, current.id, themedNav, onPlay = ::openPlay, onPlayEpisode = ::openPlayEpisode, onLoadEpisodes = vm::ensureEpisodes, onFavorite = vm::toggleFavorite, onLoadItem = vm::loadItemById, onNotifications = ::toggleNotifications, onDownload = ::openDownload, onRefreshEpisodes = vm::refreshEpisodes, onLoadSimilar = vm::ensureSimilar) } ?: DetailScreen(state, current.id, onBack = { popOne() }, onOpenItem = { push(ApixRoute.Detail(it)) }, onPlay = ::openPlay, onPlayEpisode = ::openPlayEpisode, onLoadEpisodes = vm::ensureEpisodes, onFavorite = vm::toggleFavorite, onLoadItem = vm::loadItemById, onNotifications = ::toggleNotifications, onDownload = ::openDownload, onRefreshEpisodes = vm::refreshEpisodes, onLoadSimilar = vm::ensureSimilar, onRegisterItem = vm::registerDynamicItem)
                     ApixRoute.Downloads -> com.apix.app.ui.Home.Movies.downloads.DownloadsScreen(isTv = isTv, onBack = { popOne() })
                     is ApixRoute.Download -> {
                         val dlItem = findItem(current.id)
@@ -495,7 +514,7 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String, downloadsSignal: 
             }
         }
         val activeRoute = route
-        val isDedicatedScreen = activeRoute is ApixRoute.Detail || activeRoute is ApixRoute.Search ||
+        val isDedicatedScreen = themedFor(activeRoute) != null || activeRoute is ApixRoute.Detail || activeRoute is ApixRoute.Search ||
             activeRoute is ApixRoute.Download || activeRoute is ApixRoute.Downloads ||
             (activeRoute is ApixRoute.Browse && (activeRoute.sectionId.startsWith("collection:") || activeRoute.sectionId.startsWith("studio:") || activeRoute.sectionId.startsWith("genre:") || activeRoute.sectionId.startsWith("creator:") || activeRoute.sectionId == com.apix.app.ui.Home.Movies.data.ApixCreators.LIST_KEY)) ||
             (activeRoute is ApixRoute.Browse && activeRoute.sectionId == com.apix.app.ui.Home.Movies.data.ApixSectionCategory.MOVIE_COLLECTIONS.key)

@@ -8,6 +8,12 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack as MirroredOutlinedArrowBack
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp as MirroredOutlinedTrendingUp
+import androidx.compose.material.icons.automirrored.outlined.VolumeDown as MirroredOutlinedVolumeDown
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff as MirroredOutlinedVolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp as MirroredOutlinedVolumeUp
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /** Catalogue icon name → Material glyph (same names on every platform; iOS maps to SF Symbols). */
@@ -72,6 +78,62 @@ internal object ThemeIcons {
         "upload" -> Icons.Filled.Upload
         "timer" -> Icons.Filled.Timer
         "category" -> Icons.Filled.Category
+        "backOutline" -> Icons.AutoMirrored.Outlined.MirroredOutlinedArrowBack
+        "closeOutline" -> Icons.Outlined.Close
+        "playOutline" -> Icons.Outlined.PlayArrow
+        "pauseOutline" -> Icons.Outlined.Pause
+        "replay10Outline" -> Icons.Outlined.Replay10
+        "forward10Outline" -> Icons.Outlined.Forward10
+        "subtitlesOutline" -> Icons.Outlined.ClosedCaption
+        "audioOutline" -> Icons.Outlined.GraphicEq
+        "qualityOutline" -> Icons.Outlined.HighQuality
+        "hdOutline" -> Icons.Outlined.Hd
+        "aspectRatioOutline" -> Icons.Outlined.AspectRatio
+        "moreOutline" -> Icons.Outlined.MoreHoriz
+        "settingsOutline" -> Icons.Outlined.Settings
+        "serverOutline" -> Icons.Outlined.Dns
+        "tvOutline" -> Icons.Outlined.Tv
+        "liveOutline" -> Icons.Outlined.LiveTv
+        "movieOutline" -> Icons.Outlined.Movie
+        "seriesOutline" -> Icons.Outlined.VideoLibrary
+        "episodesOutline" -> Icons.Outlined.Subscriptions
+        "pipOutline" -> Icons.Outlined.PictureInPictureAlt
+        "lockOutline" -> Icons.Outlined.Lock
+        "speedOutline" -> Icons.Outlined.Speed
+        "infoOutline" -> Icons.Outlined.Info
+        "hdrOutline" -> Icons.Outlined.HdrOn
+        "searchOutline" -> Icons.Outlined.Search
+        "homeOutline" -> Icons.Outlined.Home
+        "favoriteOutline" -> Icons.Outlined.FavoriteBorder
+        "historyOutline" -> Icons.Outlined.History
+        "downloadOutline" -> Icons.Outlined.FileDownload
+        "notificationsOutline" -> Icons.Outlined.Notifications
+        "personOutline" -> Icons.Outlined.Person
+        "starOutline" -> Icons.Outlined.StarBorder
+        "gridOutline" -> Icons.Outlined.GridView
+        "fullscreenOutline" -> Icons.Outlined.Fullscreen
+        "fullscreenExit" -> Icons.Outlined.FullscreenExit
+        "brightness" -> Icons.Outlined.LightMode
+        "brightnessLow" -> Icons.Outlined.BrightnessLow
+        "skipNextOutline" -> Icons.Outlined.SkipNext
+        "playCircle" -> Icons.Outlined.PlayCircle
+        "share" -> Icons.Outlined.Share
+        "calendar" -> Icons.Outlined.CalendarMonth
+        "sports" -> Icons.Outlined.SportsSoccer
+        "anime" -> Icons.Outlined.AutoAwesome
+        "theaters" -> Icons.Outlined.Theaters
+        "explore" -> Icons.Outlined.Explore
+        "menu" -> Icons.Outlined.Menu
+        "apps" -> Icons.Outlined.Apps
+        "radio" -> Icons.Outlined.Radio
+        "news" -> Icons.Outlined.Newspaper
+        "kids" -> Icons.Outlined.ChildCare
+        "music" -> Icons.Outlined.MusicNote
+        "globe" -> Icons.Outlined.Public
+        "volumeOutline" -> Icons.AutoMirrored.Outlined.MirroredOutlinedVolumeUp
+        "volumeOff" -> Icons.AutoMirrored.Outlined.MirroredOutlinedVolumeOff
+        "volumeDown" -> Icons.AutoMirrored.Outlined.MirroredOutlinedVolumeDown
+        "trending" -> Icons.AutoMirrored.Outlined.MirroredOutlinedTrendingUp
         else -> null
     }
 }

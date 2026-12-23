@@ -19,6 +19,8 @@ data class ActionSpec(
  */
 object ThemeActions {
     const val VERSION = 1
+    private val MOVIES = setOf("movies.home", "movies.section", "media.detail", "media.search", "favorites")
+    private val LIVE = setOf("live.main", "live.subchannels")
     private fun a(id: String, d: String, args: Map<String, ArgType> = emptyMap(), req: Set<String> = emptySet(), screens: Set<String> = emptySet()) =
         ActionSpec(id, d, args, req, screens)
 
@@ -55,6 +57,34 @@ object ThemeActions {
         a("player.toggleLock", "Lock/unlock the controls", screens = setOf("player.native")),
         a("player.showErrorDetails", "Show the current playback error", screens = setOf("player.native")),
         a("player.retry", "Retry the current source", screens = setOf("player.native")),
+        // Movies & series (runtime 1.1). Every id refers to a work the host itself supplied in movies.* data.
+        a("nav.openTab", "Open a main tab: home, movies, series, anime, favorites, settings", mapOf("tab" to ArgType.STRING), setOf("tab"), MOVIES),
+        a("media.open", "Open a work's details (or a collection's films)", mapOf("id" to ArgType.STRING), setOf("id"), MOVIES),
+        a("media.play", "Play a work", mapOf("id" to ArgType.STRING), setOf("id"), MOVIES),
+        a("media.playEpisode", "Play one episode", mapOf("id" to ArgType.STRING, "season" to ArgType.NUMBER, "episode" to ArgType.NUMBER), setOf("id", "season", "episode"), MOVIES),
+        a("media.toggleFavorite", "Add/remove a work from favourites", mapOf("id" to ArgType.STRING), setOf("id"), MOVIES),
+        a("media.openSection", "Open a section, studio, genre, creator or collection list", mapOf("id" to ArgType.STRING), setOf("id"), MOVIES),
+        a("media.openSearch", "Open search", screens = MOVIES),
+        a("media.openHistory", "Open the full watch history", screens = MOVIES),
+        a("media.resumeHistory", "Resume a watch-history entry", mapOf("id" to ArgType.STRING), setOf("id"), MOVIES),
+        a("media.removeHistory", "Remove a watch-history entry", mapOf("id" to ArgType.STRING), setOf("id"), MOVIES),
+        a("media.loadMore", "Load the next page of the current list", screens = MOVIES),
+        a("media.setTab", "Switch the movies / series tab of a grouped section", mapOf("index" to ArgType.NUMBER), setOf("index"), MOVIES),
+        a("media.setSort", "Change the sort of the current section", mapOf("id" to ArgType.STRING), setOf("id"), MOVIES),
+        a("media.setFilter", "Filter the current list (all, movie, series, anime, collection)", mapOf("value" to ArgType.STRING), setOf("value"), MOVIES),
+        a("media.selectSeason", "Show a season's episodes", mapOf("number" to ArgType.NUMBER), setOf("number"), MOVIES),
+        a("media.reverseEpisodes", "Reverse the episode order of the shown season", screens = MOVIES),
+        a("media.refreshEpisodes", "Reload the episode list", screens = MOVIES),
+        a("media.download", "Download the shown work", screens = MOVIES),
+        a("media.toggleNotifications", "Follow / unfollow new episodes or the release", screens = MOVIES),
+        a("media.retry", "Retry loading the shown work", screens = MOVIES),
+        a("media.search", "Search works", mapOf("query" to ArgType.STRING), setOf("query"), MOVIES),
+        a("media.searchMore", "Load more search results", screens = MOVIES),
+        // Live TV
+        a("live.selectCategory", "Show a live category", mapOf("id" to ArgType.STRING), setOf("id"), LIVE),
+        a("live.openChannel", "Open a channel or package", mapOf("id" to ArgType.STRING), setOf("id"), LIVE),
+        a("live.openSearch", "Open channel search", screens = LIVE),
+        a("live.openSettings", "Open the live settings section", screens = LIVE),
     ).associateBy { it.id }
 
     fun validateArgs(spec: ActionSpec, args: Map<String, Any?>): String? {
@@ -78,6 +108,9 @@ object ThemeDataKeys {
         "event" to emptySet(),
         "home" to setOf("app.home"),
         "player" to setOf("player.native"),
+        // Runtime 1.1: real catalogue data of the movies area and of live TV.
+        "movies" to setOf("movies.home", "movies.section", "media.detail", "media.search", "favorites"),
+        "live" to setOf("live.main", "live.subchannels"),
     )
     fun rootOf(path: String) = path.substringBefore('.')
 }

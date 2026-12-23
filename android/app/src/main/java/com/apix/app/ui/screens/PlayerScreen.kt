@@ -92,6 +92,7 @@ import com.apix.app.ui.theme.MediumRed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -1230,6 +1231,11 @@ fun PlayerScreen(
         }
     }
 
+    // iOS-style volume / brightness: touch strips on phones, remote keys on TV.
+    val levelState = rememberPlayerLevelState(context, activity)
+    val levelScope = rememberCoroutineScope()
+    val levelAccent = remember { playerLevelAccent(com.apix.app.theme.AndroidThemeEngine.activeFor(context, "player.native")) }
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
             modifier = modifier
@@ -1238,6 +1244,10 @@ fun PlayerScreen(
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.type == KeyEventType.KeyDown) {
                         val key = keyEvent.nativeKeyEvent?.keyCode ?: 0
+                        if (isTv) PlayerLevelState.kindOfKey(key)?.let { kind ->
+                            // The system changes the level itself; show the capsule once it has.
+                            levelScope.launch { kotlinx.coroutines.delay(90); levelState.fromKey(kind) }
+                        }
                         val isDpadKey = key == KeyEvent.KEYCODE_DPAD_UP ||
                                 key == KeyEvent.KEYCODE_DPAD_DOWN ||
                                 key == KeyEvent.KEYCODE_DPAD_LEFT ||
@@ -1252,11 +1262,13 @@ fun PlayerScreen(
                     }
                     false
                 }
+                .playerLevelGestures(levelState, enabled = !isTv)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { showControls = !showControls }
         ) {
+            Box(Modifier.fillMaxSize().zIndex(50f)) { PlayerLevelIndicator(levelState, levelAccent) }
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {

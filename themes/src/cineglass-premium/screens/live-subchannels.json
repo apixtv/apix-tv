@@ -1,0 +1,350 @@
+{
+ "schemaVersion": 1,
+ "screen": "live.subchannels",
+ "root": {
+  "id": "lsubroot433",
+  "type": "stack",
+  "props": {
+   "width": "fill",
+   "height": "fill"
+  },
+  "children": [
+   {
+    "id": "lsubbg431",
+    "type": "box",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "background": "$colors.bg"
+    }
+   },
+   {
+    "id": "lsubglow432",
+    "type": "box",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "background": {
+      "type": "vertical",
+      "colors": [
+       "#1AF4C84A",
+       "#00F4C84A",
+       "#00000000"
+      ],
+      "stops": [
+       0,
+       0.3,
+       1
+      ]
+     }
+    }
+   },
+   {
+    "id": "lsubmain430",
+    "type": "column",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "spacing": 4
+    },
+    "children": [
+     {
+      "id": "lsubtb417",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 10,
+       "padding": [
+        16,
+        12,
+        16,
+        6
+       ]
+      },
+      "children": [
+       {
+        "id": "lsubgi412",
+        "type": "iconButton",
+        "props": {
+         "icon": "backOutline",
+         "label": "رجوع",
+         "size": 44,
+         "iconSize": 21.119999999999997,
+         "iconColor": "$colors.text",
+         "shape": "circle",
+         "background": "$colors.glass2",
+         "border": {
+          "width": 1,
+          "color": "$colors.lineHi"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 2,
+          "color": "$colors.gold"
+         }
+        },
+        "on": {
+         "click": {
+          "action": "navigation.back"
+         }
+        }
+       },
+       {
+        "id": "lsubtc415",
+        "type": "column",
+        "props": {
+         "weight": 1
+        },
+        "children": [
+         {
+          "id": "lsubt413",
+          "type": "text",
+          "props": {
+           "text": "{{live.title}}",
+           "size": 20,
+           "color": "$colors.text",
+           "font": "cairoBold",
+           "maxLines": 1
+          }
+         },
+         {
+          "id": "lsubt414",
+          "type": "text",
+          "props": {
+           "text": "{{live.count}} قناة",
+           "size": 12,
+           "color": "$colors.text2",
+           "font": "cairo"
+          }
+         }
+        ]
+       },
+       {
+        "id": "lsubdot416",
+        "type": "box",
+        "props": {
+         "width": 10,
+         "height": 10,
+         "shape": "circle",
+         "background": "$colors.live"
+        }
+       }
+      ]
+     },
+     {
+      "id": "lsubbody429",
+      "type": "column",
+      "props": {
+       "width": "fill",
+       "weight": 1,
+       "scroll": true,
+       "padding": [
+        0,
+        0,
+        0,
+        30
+       ]
+      },
+      "children": [
+       {
+        "id": "lsubem420",
+        "type": "column",
+        "props": {
+         "width": "fill",
+         "crossAlign": "center",
+         "padding": [
+          24,
+          70,
+          24,
+          70
+         ],
+         "spacing": 12
+        },
+        "when": {
+         "not": {
+          "truthy": "live.hasChannels"
+         }
+        },
+        "children": [
+         {
+          "id": "lsubemi418",
+          "type": "icon",
+          "props": {
+           "icon": "tvOutline",
+           "size": 46,
+           "color": "$colors.goldLine"
+          }
+         },
+         {
+          "id": "lsubt419",
+          "type": "text",
+          "props": {
+           "text": "لا توجد قنوات في هذه الباقة",
+           "size": 15,
+           "color": "$colors.text2",
+           "font": "cairoSemi",
+           "textAlign": "center"
+          }
+         }
+        ]
+       },
+       {
+        "id": "lsubg428",
+        "type": "grid",
+        "props": {
+         "width": "fill",
+         "minCellWidth": 140,
+         "spacing": 14,
+         "padding": [
+          16,
+          4,
+          16,
+          0
+         ]
+        },
+        "variants": [
+         {
+          "when": {
+           "minWidth": 840
+          },
+          "props": {
+           "minCellWidth": 170
+          }
+         }
+        ],
+        "children": [
+         {
+          "id": "lsubchc427",
+          "type": "column",
+          "props": {
+           "width": "fill",
+           "spacing": 6
+          },
+          "children": [
+           {
+            "id": "lsubchk425",
+            "type": "card",
+            "props": {
+             "width": "fill",
+             "aspectRatio": 1.45,
+             "radius": 20,
+             "clip": true,
+             "background": "$colors.glassCard",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "padding": 14,
+             "contentAlign": "center",
+             "label": "{{ch.name}}",
+             "focusBorder": {
+              "width": 2.5,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.05
+            },
+            "on": {
+             "click": {
+              "action": "live.openChannel",
+              "args": {
+               "id": "{{ch.id}}"
+              }
+             }
+            },
+            "children": [
+             {
+              "id": "lsubchi421",
+              "type": "image",
+              "props": {
+               "src": "{{ch.image}}",
+               "fit": "contain",
+               "width": "fill",
+               "height": "fill"
+              },
+              "when": {
+               "truthy": "ch.hasImage"
+              }
+             },
+             {
+              "id": "lsubchn422",
+              "type": "icon",
+              "props": {
+               "icon": "liveOutline",
+               "size": 34,
+               "color": "$colors.goldLine"
+              },
+              "when": {
+               "not": {
+                "truthy": "ch.hasImage"
+               }
+              }
+             },
+             {
+              "id": "lsubchp423",
+              "type": "badge",
+              "props": {
+               "text": "باقة",
+               "size": 10,
+               "color": "$colors.ink",
+               "font": "cairoBold",
+               "background": "$gradients.gold",
+               "radius": 999,
+               "padding": [
+                8,
+                2,
+                8,
+                2
+               ],
+               "align": "topStart",
+               "offsetX": -4,
+               "offsetY": -4
+              },
+              "when": {
+               "truthy": "ch.isPackage"
+              }
+             },
+             {
+              "id": "lsubchl424",
+              "type": "icon",
+              "props": {
+               "icon": "lockOutline",
+               "size": 16,
+               "color": "$colors.gold",
+               "align": "topEnd"
+              },
+              "when": {
+               "truthy": "ch.locked"
+              }
+             }
+            ]
+           },
+           {
+            "id": "lsubt426",
+            "type": "text",
+            "props": {
+             "text": "{{ch.name}}",
+             "size": 13,
+             "color": "$colors.text",
+             "font": "cairoSemi",
+             "maxLines": 1,
+             "textAlign": "center",
+             "width": "fill"
+            }
+           }
+          ],
+          "repeat": {
+           "items": "live.channels",
+           "as": "ch",
+           "key": "id",
+           "limit": 500
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

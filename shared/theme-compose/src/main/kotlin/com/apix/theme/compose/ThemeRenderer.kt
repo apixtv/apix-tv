@@ -314,12 +314,20 @@ internal fun RenderNode(node: ThemeNode, scope: ThemeDataScope, ctx: ThemeRender
     val inner = if (pad != null) Modifier.padding(pad) else Modifier
 
     val enter = p.str("enter")
-    if (enter != null && enter != "none" && !ctx.env.reducedMotion) {
-        val shown = remember { MutableTransitionStateCompat() }
-        AnimatedVisibility(visibleState = shown.state, enter = enterOf(enter), exit = ExitTransition.None) {
-            NodeBody(node, scope, ctx, p, m, inner, focused, selected)
-        }
-    } else NodeBody(node, scope, ctx, p, m, inner, focused, selected)
+    val body: @Composable () -> Unit = {
+        if (enter != null && enter != "none" && !ctx.env.reducedMotion) {
+            val shown = remember { MutableTransitionStateCompat() }
+            AnimatedVisibility(visibleState = shown.state, enter = enterOf(enter), exit = ExitTransition.None) {
+                NodeBody(node, scope, ctx, p, m, inner, focused, selected)
+            }
+        } else NodeBody(node, scope, ctx, p, m, inner, focused, selected)
+    }
+    // Per-node layout direction: e.g. a player bar that keeps its timeline on the left in an RTL app.
+    when (p.str("layoutDirection")) {
+        "ltr" -> CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { body() }
+        "rtl" -> CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) { body() }
+        else -> body()
+    }
 }
 
 private class MutableTransitionStateCompat {
@@ -641,7 +649,7 @@ private fun ThemeSurface(node: ThemeNode, scope: ThemeDataScope, ctx: ThemeRende
         else (node.props["open"] as? String)?.let { ThemeBinding.paths(it).firstOrNull() }?.takeIf { it.startsWith("ui.") }?.let { ctx.ui[it.substring(3)] = false }
     }
     val edge = p.str("edge") ?: "bottom"
-    val rtl = ctx.env.rtl
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val enter: EnterTransition; val exit: ExitTransition
     if (ctx.env.reducedMotion || node.type == "overlay") { enter = fadeIn(); exit = fadeOut() } else when (edge) {
         "top" -> { enter = slideInVertically { -it }; exit = slideOutVertically { -it } }
@@ -663,7 +671,16 @@ private fun ThemeSurface(node: ThemeNode, scope: ThemeDataScope, ctx: ThemeRende
             if (e.type == KeyEventType.KeyUp && (e.key == Key.Back || e.key == Key.Escape)) { dismiss(); true } else false
         }, contentAlignment = align) {
             Box(m.pointerInput(Unit) { detectTapGestures { } }.focusRequester(fr).focusable().then(inner)) {
-                Column { Children(node, scope, ctx, Slot.COLUMN) { _, cp -> var cm: Modifier = Modifier; cp.num("weight")?.let { cm = cm.weight(it) }; cm } }
+                // Content taller than the sheet scrolls, so the last options (e.g. «تكبير») stay reachable
+                // on a short landscape phone. A sheet that lays its parts out with weights keeps its own layout.
+                val weighted = node.children.any { it.props.containsKey("weight") }
+                val scrollable = p.bool("scroll") ?: !weighted
+                val axis = LocalScrollAxis.current
+                Column(if (scrollable && axis and 1 == 0) Modifier.verticalScroll(rememberScrollState()) else Modifier) {
+                    CompositionLocalProvider(LocalScrollAxis provides (if (scrollable) axis or 1 else axis)) {
+                        Children(node, scope, ctx, Slot.COLUMN) { _, cp -> var cm: Modifier = Modifier; if (!scrollable) cp.num("weight")?.let { cm = cm.weight(it) }; cm }
+                    }
+                }
             }
         }
         LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
@@ -687,7 +704,8 @@ private fun ThemeTimeline(node: ThemeNode, scope: ThemeDataScope, ctx: ThemeRend
     val glow = p.bool("glow") == true && !ctx.env.lowPerformance
     val src = remember { MutableInteractionSource() }
     val isFocused by src.collectIsFocusedAsState()
-    val rtl = ctx.env.rtl
+    // Follows the node's layout direction, so a theme can draw an LTR timeline inside an RTL app.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     fun commit(ms: Float) { seek?.let { ctx.dispatch(it, EventScope(scope, ms.toLong())) } }
     Box(
         m.fillMaxWidth().height((thumbR * 2 + 12).dp)

@@ -1,7 +1,7 @@
 package com.apix.theme.core
 
 /** Version of this runtime. A package's runtimeCompatibility.minRuntime must be <= this. */
-const val THEME_RUNTIME_VERSION = "1.0.0"
+const val THEME_RUNTIME_VERSION = "1.1.0"
 const val THEME_SCHEMA_VERSION = 1
 
 enum class ThemePlatform(val id: String) {

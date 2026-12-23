@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "themeId": "tv.apix.cineglass-premium",
+  "name": "CineGlass Premium",
+  "version": "1.1.0",
+  "author": "APiX",
+  "description": "سينما جلاس — زجاج سينمائي داكن بلمسات ذهبية: الرئيسية، الأفلام والمسلسلات والأنمي، الأقسام، التفاصيل، البحث، المفضلة، البث المباشر بقنواته الجانبية، والمشغل — كلها من ملف واحد.",
+  "runtimeCompatibility": {
+    "minRuntime": "1.1.0"
+  },
+  "targetPlatforms": [
+    "android"
+  ],
+  "screens": [
+    {
+      "id": "app.home",
+      "file": "screens/home.json"
+    },
+    {
+      "id": "player.native",
+      "file": "screens/player.json"
+    },
+    {
+      "id": "movies.home",
+      "file": "screens/movies-home.json"
+    },
+    {
+      "id": "movies.section",
+      "file": "screens/movies-section.json"
+    },
+    {
+      "id": "media.detail",
+      "file": "screens/media-detail.json"
+    },
+    {
+      "id": "media.search",
+      "file": "screens/media-search.json"
+    },
+    {
+      "id": "favorites",
+      "file": "screens/favorites.json"
+    },
+    {
+      "id": "live.main",
+      "file": "screens/live-main.json"
+    },
+    {
+      "id": "live.subchannels",
+      "file": "screens/live-subchannels.json"
+    }
+  ],
+  "requiredComponents": [
+    "badge",
+    "box",
+    "button",
+    "card",
+    "carousel",
+    "chip",
+    "column",
+    "divider",
+    "grid",
+    "icon",
+    "iconButton",
+    "image",
+    "list",
+    "listItem",
+    "progress",
+    "row",
+    "searchField",
+    "sheet",
+    "spacer",
+    "stack",
+    "switch",
+    "text",
+    "timeline",
+    "videoSlot"
+  ],
+  "requiredActions": [
+    "app.openLive",
+    "app.openMovies",
+    "app.openSettings",
+    "player.back",
+    "player.playPause",
+    "player.seekBy",
+    "player.seekTo"
+  ],
+  "capabilityRequirements": {
+    "hard": [],
+    "soft": [
+      "player.pip",
+      "player.hdrLayer"
+    ]
+  },
+  "assets": [
+    {
+      "path": "assets/images/backdrop.jpg",
+      "type": "image",
+      "bytes": 21216,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "path": "assets/images/hero-movies.jpg",
+      "type": "image",
+      "bytes": 32328,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "path": "assets/images/hero-live.jpg",
+      "type": "image",
+      "bytes": 61560,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "path": "assets/fonts/cairo-400.ttf",
+      "type": "font",
+      "bytes": 91500
+    },
+    {
+      "path": "assets/fonts/cairo-600.ttf",
+      "type": "font",
+      "bytes": 91724
+    },
+    {
+      "path": "assets/fonts/cairo-800.ttf",
+      "type": "font",
+      "bytes": 91748
+    }
+  ],
+  "previews": [
+    "previews/home.jpg",
+    "previews/player.jpg"
+  ],
+  "fallbackBehavior": {
+    "missingScreen": "classic"
+  },
+  "integrity": {
+    "checksums": "integrity/checksums.json"
+  },
+  "platformOverrides": {
+    "tvos": {
+      "tokens": {
+        "radius": {
+          "card": 18
+        }
+      }
+    }
+  }
+}

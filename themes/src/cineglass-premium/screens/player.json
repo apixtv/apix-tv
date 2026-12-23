@@ -1,0 +1,5853 @@
+{
+ "schemaVersion": 1,
+ "screen": "player.native",
+ "variants": [
+  {
+   "when": {
+    "formFactor": "tv"
+   },
+   "root": {
+    "id": "rootT",
+    "type": "stack",
+    "props": {
+     "width": "fill",
+     "height": "fill"
+    },
+    "children": [
+     {
+      "id": "videoT",
+      "type": "videoSlot"
+     },
+     {
+      "id": "shadeT",
+      "type": "box",
+      "props": {
+       "width": "fill",
+       "height": "fill",
+       "background": "$gradients.playerShade"
+      }
+     },
+     {
+      "id": "layerT",
+      "type": "column",
+      "props": {
+       "width": "fill",
+       "height": "fill",
+       "padding": [
+        48,
+        28,
+        48,
+        28
+       ],
+       "arrange": "spaceBetween"
+      },
+      "children": [
+       {
+        "id": "topT",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 10,
+         "background": "$gradients.glassBar",
+         "radius": 999,
+         "padding": [
+          8,
+          6,
+          14,
+          6
+         ],
+         "border": {
+          "width": 1,
+          "color": "$colors.lineHi"
+         }
+        },
+        "children": [
+         {
+          "id": "backT",
+          "type": "iconButton",
+          "props": {
+           "icon": "backOutline",
+           "size": 52,
+           "iconSize": 26,
+           "iconColor": "$colors.text",
+           "shape": "circle",
+           "background": "$colors.glass2",
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "label": "رجوع"
+          },
+          "on": {
+           "click": {
+            "action": "player.back"
+           }
+          },
+          "children": []
+         },
+         {
+          "id": "titlesT",
+          "type": "column",
+          "props": {
+           "weight": 1,
+           "spacing": 0
+          },
+          "children": [
+           {
+            "id": "titleRowT",
+            "type": "row",
+            "props": {
+             "spacing": 8
+            },
+            "children": [
+             {
+              "id": "titleT",
+              "type": "text",
+              "props": {
+               "text": "{{player.title}}",
+               "size": 20,
+               "color": "$colors.gold",
+               "font": "cairoBold",
+               "maxLines": 1
+              },
+              "children": []
+             },
+             {
+              "id": "qualityT",
+              "type": "badge",
+              "props": {
+               "text": "{{player.qualityLabel}}",
+               "size": 11,
+               "fontWeight": "bold",
+               "color": "$colors.text",
+               "background": "$colors.glass3",
+               "radius": 7,
+               "padding": [
+                7,
+                2
+               ],
+               "border": {
+                "width": 1,
+                "color": "$colors.lineHi"
+               },
+               "direction": "ltr"
+              },
+              "when": {
+               "exists": "player.qualityLabel"
+              },
+              "children": []
+             },
+             {
+              "id": "liveBT",
+              "type": "badge",
+              "props": {
+               "text": "LIVE",
+               "size": 10,
+               "fontWeight": "bold",
+               "color": "#FFFFFFFF",
+               "background": "$colors.live",
+               "radius": 6,
+               "padding": [
+                7,
+                2
+               ],
+               "direction": "ltr"
+              },
+              "when": {
+               "truthy": "player.isLive"
+              },
+              "children": []
+             }
+            ]
+           },
+           {
+            "id": "subT",
+            "type": "text",
+            "props": {
+             "text": "{{player.subtitle}}",
+             "size": 12,
+             "color": "$colors.text2",
+             "font": "cairoSemi",
+             "maxLines": 1,
+             "direction": "ltr"
+            },
+            "children": []
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "midT",
+        "type": "box",
+        "props": {
+         "width": "fill",
+         "contentAlign": "center"
+        },
+        "children": [
+         {
+          "id": "centerT",
+          "type": "row",
+          "props": {
+           "width": "fill",
+           "arrange": "center",
+           "spacing": 56,
+           "layoutDirection": "ltr"
+          },
+          "children": [
+           {
+            "id": "rewT",
+            "type": "iconButton",
+            "props": {
+             "icon": "replay10Outline",
+             "size": 76,
+             "iconSize": 40,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "background": "#40101217",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "رجوع 10 ثوانٍ"
+            },
+            "on": {
+             "click": {
+              "action": "player.seekBy",
+              "args": {
+               "ms": -10000
+              }
+             }
+            }
+           },
+           {
+            "id": "playSwT",
+            "type": "switch",
+            "children": [
+             {
+              "id": "bufferT",
+              "type": "box",
+              "props": {
+               "width": 108,
+               "height": 108,
+               "shape": "circle",
+               "background": "$gradients.ring",
+               "border": {
+                "width": 2.5,
+                "color": "$colors.gold"
+               },
+               "contentAlign": "center"
+              },
+              "when": {
+               "truthy": "player.isBuffering"
+              },
+              "children": [
+               {
+                "id": "spinT",
+                "type": "progress",
+                "props": {
+                 "circular": true,
+                 "indeterminate": true,
+                 "color": "$colors.gold",
+                 "thickness": 3,
+                 "width": 45.36,
+                 "height": 45.36
+                }
+               }
+              ]
+             },
+             {
+              "id": "playT",
+              "type": "iconButton",
+              "props": {
+               "icon": "{{player.playIcon}}",
+               "size": 108,
+               "iconSize": 50,
+               "iconColor": "$colors.text",
+               "shape": "circle",
+               "background": "$gradients.ring",
+               "border": {
+                "width": 2.5,
+                "color": "$colors.gold"
+               },
+               "shadow": 22,
+               "shadowColor": "#B3F4C84A",
+               "focusBorder": {
+                "width": 3.5,
+                "color": "#FFFBE29A"
+               },
+               "focusBackground": "$gradients.ring",
+               "focusScale": 1.06,
+               "requestFocus": true,
+               "label": "تشغيل / إيقاف مؤقت"
+              },
+              "on": {
+               "click": {
+                "action": "player.playPause"
+               }
+              }
+             }
+            ]
+           },
+           {
+            "id": "fwdT",
+            "type": "iconButton",
+            "props": {
+             "icon": "forward10Outline",
+             "size": 76,
+             "iconSize": 40,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "background": "#40101217",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "تقديم 10 ثوانٍ"
+            },
+            "on": {
+             "click": {
+              "action": "player.seekBy",
+              "args": {
+               "ms": 10000
+              }
+             }
+            }
+           }
+          ],
+          "when": {
+           "not": {
+            "truthy": "player.hasError"
+           }
+          }
+         },
+         {
+          "id": "errT",
+          "type": "column",
+          "props": {
+           "maxWidth": 460,
+           "padding": [
+            22,
+            18
+           ],
+           "spacing": 10,
+           "crossAlign": "center",
+           "radius": "$radius.panel",
+           "background": "$colors.glassSheet",
+           "border": {
+            "width": 1,
+            "color": "$colors.goldLine"
+           }
+          },
+          "when": {
+           "truthy": "player.hasError"
+          },
+          "children": [
+           {
+            "id": "errIcT",
+            "type": "icon",
+            "props": {
+             "icon": "error",
+             "size": 34,
+             "color": "$colors.gold"
+            }
+           },
+           {
+            "id": "errTT",
+            "type": "text",
+            "props": {
+             "text": "تعذّر تشغيل هذا المصدر",
+             "size": 17,
+             "color": "$colors.text",
+             "font": "cairoBold",
+             "textAlign": "center"
+            }
+           },
+           {
+            "id": "errMT",
+            "type": "text",
+            "props": {
+             "text": "{{player.errorMessage}}",
+             "size": 12,
+             "color": "$colors.text2",
+             "font": "cairo",
+             "maxLines": 3,
+             "textAlign": "center"
+            }
+           },
+           {
+            "id": "errBtnsT",
+            "type": "row",
+            "props": {
+             "spacing": 10,
+             "padding": [
+              0,
+              6,
+              0,
+              0
+             ]
+            },
+            "children": [
+             {
+              "id": "errRetryT",
+              "type": "button",
+              "props": {
+               "label": "إعادة المحاولة",
+               "icon": "retry",
+               "iconSize": 18,
+               "size": 13,
+               "font": "cairoBold",
+               "spacing": 6,
+               "padding": [
+                16,
+                9
+               ],
+               "shape": "pill",
+               "color": "$colors.ink",
+               "iconColor": "$colors.ink",
+               "background": "$gradients.gold",
+               "border": {
+                "width": 1,
+                "color": "$colors.line"
+               },
+               "focusBorder": {
+                "width": 2,
+                "color": "$colors.text"
+               }
+              },
+              "on": {
+               "click": {
+                "action": "player.retry"
+               }
+              }
+             },
+             {
+              "id": "errSrvT",
+              "type": "button",
+              "props": {
+               "label": "تغيير المصدر",
+               "icon": "serverOutline",
+               "iconSize": 18,
+               "size": 13,
+               "font": "cairoBold",
+               "spacing": 6,
+               "padding": [
+                16,
+                9
+               ],
+               "shape": "pill",
+               "color": "$colors.text",
+               "iconColor": "$colors.gold",
+               "background": "$colors.glass2",
+               "border": {
+                "width": 1,
+                "color": "$colors.line"
+               },
+               "focusBorder": {
+                "width": 2,
+                "color": "$colors.gold"
+               }
+              },
+              "on": {
+               "click": {
+                "action": "player.openFallbackServers"
+               }
+              }
+             },
+             {
+              "id": "errInfoT",
+              "type": "button",
+              "props": {
+               "label": "التفاصيل",
+               "icon": "infoOutline",
+               "iconSize": 18,
+               "size": 13,
+               "font": "cairoBold",
+               "spacing": 6,
+               "padding": [
+                16,
+                9
+               ],
+               "shape": "pill",
+               "color": "$colors.text",
+               "iconColor": "$colors.gold",
+               "background": "$colors.glass2",
+               "border": {
+                "width": 1,
+                "color": "$colors.line"
+               },
+               "focusBorder": {
+                "width": 2,
+                "color": "$colors.gold"
+               }
+              },
+              "on": {
+               "click": {
+                "action": "player.showErrorDetails"
+               }
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "bottomT",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "background": "$gradients.glassBar",
+         "radius": 26,
+         "border": {
+          "width": 1,
+          "color": "$colors.lineHi"
+         },
+         "spacing": 14,
+         "padding": [
+          20,
+          10,
+          12,
+          10
+         ],
+         "layoutDirection": "ltr"
+        },
+        "children": [
+         {
+          "id": "tlBlockT",
+          "type": "column",
+          "props": {
+           "weight": 1,
+           "spacing": 0
+          },
+          "when": {
+           "not": {
+            "truthy": "player.isLive"
+           }
+          },
+          "children": [
+           {
+            "id": "tlT",
+            "type": "timeline",
+            "props": {
+             "width": "fill",
+             "position": "{{player.position}}",
+             "duration": "{{player.duration}}",
+             "buffered": "{{player.buffered}}",
+             "color": "$gradients.gold",
+             "thumbColor": "$colors.gold",
+             "trackColor": "#2EFFFFFF",
+             "bufferColor": "#5CFFFFFF",
+             "thumbSize": 15,
+             "thickness": 4,
+             "glow": true,
+             "focusBorder": {
+              "width": 0,
+              "color": "transparent"
+             }
+            },
+            "on": {
+             "seek": {
+              "action": "player.seekTo",
+              "args": {
+               "ms": "{{event.value}}"
+              }
+             }
+            }
+           },
+           {
+            "id": "timesT",
+            "type": "row",
+            "props": {
+             "width": "fill",
+             "padding": [
+              4,
+              0
+             ]
+            },
+            "children": [
+             {
+              "id": "posT",
+              "type": "text",
+              "props": {
+               "text": "{{player.positionText}}",
+               "size": 12,
+               "color": "$colors.text",
+               "font": "cairoSemi",
+               "direction": "ltr"
+              }
+             },
+             {
+              "id": "tspT",
+              "type": "spacer",
+              "props": {
+               "weight": 1
+              }
+             },
+             {
+              "id": "durT",
+              "type": "text",
+              "props": {
+               "text": "{{player.durationText}}",
+               "size": 12,
+               "color": "$colors.text2",
+               "font": "cairoSemi",
+               "direction": "ltr"
+              }
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "liveBlkT",
+          "type": "row",
+          "props": {
+           "weight": 1,
+           "spacing": 8,
+           "padding": [
+            4,
+            10
+           ]
+          },
+          "when": {
+           "truthy": "player.isLive"
+          },
+          "children": [
+           {
+            "id": "liveDotT",
+            "type": "box",
+            "props": {
+             "width": 9,
+             "height": 9,
+             "shape": "circle",
+             "background": "$colors.live"
+            }
+           },
+           {
+            "id": "liveTxtT",
+            "type": "text",
+            "props": {
+             "text": "بث مباشر",
+             "size": 14,
+             "color": "$colors.text",
+             "font": "cairoBold"
+            }
+           },
+           {
+            "id": "liveHintT",
+            "type": "text",
+            "props": {
+             "text": "يُعرض الآن",
+             "size": 12,
+             "color": "$colors.text2",
+             "font": "cairo"
+            }
+           }
+          ]
+         },
+         {
+          "id": "vdivT",
+          "type": "divider",
+          "props": {
+           "vertical": true,
+           "color": "$colors.line",
+           "thickness": 1,
+           "height": 34
+          }
+         },
+         {
+          "id": "actsT",
+          "type": "row",
+          "props": {
+           "spacing": 6
+          },
+          "children": [
+           {
+            "id": "subsT",
+            "type": "iconButton",
+            "props": {
+             "icon": "subtitlesOutline",
+             "size": 46,
+             "iconSize": 26,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "الترجمة",
+             "background": "#00000000",
+             "border": {
+              "width": 0,
+              "color": "#00000000"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.openSubtitles"
+             }
+            }
+           },
+           {
+            "id": "qaT",
+            "type": "iconButton",
+            "props": {
+             "icon": "settingsOutline",
+             "size": 46,
+             "iconSize": 26,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "الجودة والصوت",
+             "background": "#00000000",
+             "border": {
+              "width": 0,
+              "color": "#00000000"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.openTrackSelection"
+             }
+            }
+           },
+           {
+            "id": "aspectT",
+            "type": "iconButton",
+            "props": {
+             "icon": "aspectRatioOutline",
+             "size": 46,
+             "iconSize": 26,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "حجم الشاشة",
+             "background": "#00000000",
+             "border": {
+              "width": 0,
+              "color": "#00000000"
+             }
+            },
+            "when": {
+             "action": "player.setResizeMode"
+            },
+            "on": {
+             "click": {
+              "action": "ui.set",
+              "args": {
+               "key": "sheet",
+               "value": "aspect"
+              }
+             }
+            }
+           },
+           {
+            "id": "moreT",
+            "type": "iconButton",
+            "props": {
+             "icon": "moreOutline",
+             "size": 46,
+             "iconSize": 26,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "المزيد",
+             "background": "#00000000",
+             "border": {
+              "width": 0,
+              "color": "#00000000"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "ui.set",
+              "args": {
+               "key": "sheet",
+               "value": "more"
+              }
+             }
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "aspectSheetT",
+      "type": "sheet",
+      "props": {
+       "edge": "end",
+       "width": 440,
+       "height": "fill",
+       "background": "$colors.glassSheet",
+       "padding": [
+        22,
+        22,
+        22,
+        16
+       ],
+       "scrim": "#73000000",
+       "border": {
+        "width": 1,
+        "color": "$colors.line"
+       },
+       "open": false
+      },
+      "on": {
+       "dismiss": {
+        "action": "ui.set",
+        "args": {
+         "key": "sheet",
+         "value": "none"
+        }
+       }
+      },
+      "children": [
+       {
+        "id": "asTT",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 10,
+         "padding": [
+          0,
+          0,
+          0,
+          10
+         ]
+        },
+        "children": [
+         {
+          "id": "asTTBar",
+          "type": "box",
+          "props": {
+           "width": 4,
+           "height": 20,
+           "radius": 2,
+           "background": "$gradients.goldV"
+          }
+         },
+         {
+          "id": "asTTT",
+          "type": "text",
+          "props": {
+           "text": "حجم الشاشة",
+           "size": 19,
+           "color": "$colors.text",
+           "font": "cairoBold"
+          }
+         },
+         {
+          "id": "asTTSp",
+          "type": "spacer",
+          "props": {
+           "weight": 1
+          }
+         },
+         {
+          "id": "asTTX",
+          "type": "iconButton",
+          "props": {
+           "icon": "closeOutline",
+           "size": 38,
+           "iconSize": 20,
+           "iconColor": "$colors.text2",
+           "shape": "circle",
+           "background": "$colors.glass2",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "label": "إغلاق"
+          },
+          "on": {
+           "click": {
+            "action": "ui.set",
+            "args": {
+             "key": "sheet",
+             "value": "none"
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "asHintT",
+        "type": "text",
+        "props": {
+         "text": "لا يتم مطّ الصورة افتراضياً؛ اختر طريقة العرض المناسبة.",
+         "size": 12,
+         "color": "$colors.text2",
+         "font": "cairo",
+         "padding": [
+          0,
+          0,
+          0,
+          12
+         ]
+        }
+       },
+       {
+        "id": "asListT",
+        "type": "column",
+        "props": {
+         "width": "fill",
+         "spacing": 8
+        },
+        "children": [
+         {
+          "id": "asFitT",
+          "type": "listItem",
+          "props": {
+           "title": "ملاءمة",
+           "icon": "aspectRatioOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A",
+           "subtitle": "عرض الصورة كاملة بدون قص"
+          },
+          "on": {
+           "click": {
+            "action": "player.setResizeMode",
+            "args": {
+             "mode": "fit"
+            }
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "eq": [
+              "player.resizeMode",
+              "fit"
+             ]
+            },
+            "props": {
+             "selected": true
+            }
+           }
+          ]
+         },
+         {
+          "id": "asFillT",
+          "type": "listItem",
+          "props": {
+           "title": "ملء الشاشة",
+           "icon": "fullscreenOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A",
+           "subtitle": "ملء الشاشة مع قص الأطراف"
+          },
+          "on": {
+           "click": {
+            "action": "player.setResizeMode",
+            "args": {
+             "mode": "fill"
+            }
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "eq": [
+              "player.resizeMode",
+              "fill"
+             ]
+            },
+            "props": {
+             "selected": true
+            }
+           }
+          ]
+         },
+         {
+          "id": "asZoomT",
+          "type": "listItem",
+          "props": {
+           "title": "تكبير",
+           "icon": "add",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A",
+           "subtitle": "تكبير الصورة"
+          },
+          "on": {
+           "click": {
+            "action": "player.setResizeMode",
+            "args": {
+             "mode": "zoom"
+            }
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "eq": [
+              "player.resizeMode",
+              "zoom"
+             ]
+            },
+            "props": {
+             "selected": true
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      "variants": [
+       {
+        "when": {
+         "eq": [
+          "ui.sheet",
+          "aspect"
+         ]
+        },
+        "props": {
+         "open": true
+        }
+       }
+      ]
+     },
+     {
+      "id": "moreSheetT",
+      "type": "sheet",
+      "props": {
+       "edge": "end",
+       "width": 440,
+       "height": "fill",
+       "background": "$colors.glassSheet",
+       "padding": [
+        22,
+        22,
+        22,
+        16
+       ],
+       "scrim": "#73000000",
+       "border": {
+        "width": 1,
+        "color": "$colors.line"
+       },
+       "open": false
+      },
+      "on": {
+       "dismiss": {
+        "action": "ui.set",
+        "args": {
+         "key": "sheet",
+         "value": "none"
+        }
+       }
+      },
+      "children": [
+       {
+        "id": "mTT",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 10,
+         "padding": [
+          0,
+          0,
+          0,
+          10
+         ]
+        },
+        "children": [
+         {
+          "id": "mTTBar",
+          "type": "box",
+          "props": {
+           "width": 4,
+           "height": 20,
+           "radius": 2,
+           "background": "$gradients.goldV"
+          }
+         },
+         {
+          "id": "mTTT",
+          "type": "text",
+          "props": {
+           "text": "المزيد",
+           "size": 19,
+           "color": "$colors.text",
+           "font": "cairoBold"
+          }
+         },
+         {
+          "id": "mTTSp",
+          "type": "spacer",
+          "props": {
+           "weight": 1
+          }
+         },
+         {
+          "id": "mTTX",
+          "type": "iconButton",
+          "props": {
+           "icon": "closeOutline",
+           "size": 38,
+           "iconSize": 20,
+           "iconColor": "$colors.text2",
+           "shape": "circle",
+           "background": "$colors.glass2",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "label": "إغلاق"
+          },
+          "on": {
+           "click": {
+            "action": "ui.set",
+            "args": {
+             "key": "sheet",
+             "value": "none"
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "mScrollT",
+        "type": "column",
+        "props": {
+         "width": "fill",
+         "weight": 1,
+         "scroll": true,
+         "spacing": 8
+        },
+        "children": [
+         {
+          "id": "mvserversT",
+          "type": "listItem",
+          "props": {
+           "title": "المصادر",
+           "icon": "serverOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.openFallbackServers"
+           }
+          },
+          "when": {
+           "action": "player.openFallbackServers"
+          }
+         },
+         {
+          "id": "mvepisodesT",
+          "type": "listItem",
+          "props": {
+           "title": "المواسم والحلقات",
+           "icon": "tvOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.openEpisodes"
+           }
+          },
+          "when": {
+           "action": "player.openEpisodes"
+          }
+         },
+         {
+          "id": "mvchannelsT",
+          "type": "listItem",
+          "props": {
+           "title": "القنوات",
+           "icon": "gridOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.openChannels"
+           }
+          },
+          "when": {
+           "action": "player.openChannels"
+          }
+         },
+         {
+          "id": "spLT",
+          "type": "text",
+          "props": {
+           "text": "سرعة التشغيل",
+           "size": 13,
+           "color": "$colors.text2",
+           "font": "cairoSemi",
+           "padding": [
+            2,
+            4,
+            2,
+            2
+           ]
+          }
+         },
+         {
+          "id": "speedsT",
+          "type": "row",
+          "props": {
+           "width": "fill",
+           "spacing": 8,
+           "scroll": true
+          },
+          "children": [
+           {
+            "id": "sp0_5T",
+            "type": "chip",
+            "props": {
+             "label": "0.5×",
+             "size": 13,
+             "font": "cairoBold",
+             "color": "$colors.text",
+             "direction": "ltr",
+             "background": "$colors.glass2",
+             "radius": 999,
+             "padding": [
+              14,
+              7
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "selectedBackground": "$gradients.gold",
+             "selectedColor": "$colors.ink",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.setSpeed",
+              "args": {
+               "speed": 0.5
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "eq": [
+                "player.speed",
+                0.5
+               ]
+              },
+              "props": {
+               "selected": true
+              }
+             }
+            ]
+           },
+           {
+            "id": "sp0_75T",
+            "type": "chip",
+            "props": {
+             "label": "0.75×",
+             "size": 13,
+             "font": "cairoBold",
+             "color": "$colors.text",
+             "direction": "ltr",
+             "background": "$colors.glass2",
+             "radius": 999,
+             "padding": [
+              14,
+              7
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "selectedBackground": "$gradients.gold",
+             "selectedColor": "$colors.ink",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.setSpeed",
+              "args": {
+               "speed": 0.75
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "eq": [
+                "player.speed",
+                0.75
+               ]
+              },
+              "props": {
+               "selected": true
+              }
+             }
+            ]
+           },
+           {
+            "id": "sp1_0T",
+            "type": "chip",
+            "props": {
+             "label": "1×",
+             "size": 13,
+             "font": "cairoBold",
+             "color": "$colors.text",
+             "direction": "ltr",
+             "background": "$colors.glass2",
+             "radius": 999,
+             "padding": [
+              14,
+              7
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "selectedBackground": "$gradients.gold",
+             "selectedColor": "$colors.ink",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.setSpeed",
+              "args": {
+               "speed": 1.0
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "eq": [
+                "player.speed",
+                1.0
+               ]
+              },
+              "props": {
+               "selected": true
+              }
+             }
+            ]
+           },
+           {
+            "id": "sp1_25T",
+            "type": "chip",
+            "props": {
+             "label": "1.25×",
+             "size": 13,
+             "font": "cairoBold",
+             "color": "$colors.text",
+             "direction": "ltr",
+             "background": "$colors.glass2",
+             "radius": 999,
+             "padding": [
+              14,
+              7
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "selectedBackground": "$gradients.gold",
+             "selectedColor": "$colors.ink",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.setSpeed",
+              "args": {
+               "speed": 1.25
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "eq": [
+                "player.speed",
+                1.25
+               ]
+              },
+              "props": {
+               "selected": true
+              }
+             }
+            ]
+           },
+           {
+            "id": "sp1_5T",
+            "type": "chip",
+            "props": {
+             "label": "1.5×",
+             "size": 13,
+             "font": "cairoBold",
+             "color": "$colors.text",
+             "direction": "ltr",
+             "background": "$colors.glass2",
+             "radius": 999,
+             "padding": [
+              14,
+              7
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "selectedBackground": "$gradients.gold",
+             "selectedColor": "$colors.ink",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.setSpeed",
+              "args": {
+               "speed": 1.5
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "eq": [
+                "player.speed",
+                1.5
+               ]
+              },
+              "props": {
+               "selected": true
+              }
+             }
+            ]
+           },
+           {
+            "id": "sp2_0T",
+            "type": "chip",
+            "props": {
+             "label": "2×",
+             "size": 13,
+             "font": "cairoBold",
+             "color": "$colors.text",
+             "direction": "ltr",
+             "background": "$colors.glass2",
+             "radius": 999,
+             "padding": [
+              14,
+              7
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "selectedBackground": "$gradients.gold",
+             "selectedColor": "$colors.ink",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.setSpeed",
+              "args": {
+               "speed": 2.0
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "eq": [
+                "player.speed",
+                2.0
+               ]
+              },
+              "props": {
+               "selected": true
+              }
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "mDivT",
+          "type": "divider",
+          "props": {
+           "color": "#14FFFFFF",
+           "thickness": 1,
+           "padding": [
+            0,
+            8
+           ]
+          }
+         },
+         {
+          "id": "mPrimaryT",
+          "type": "listItem",
+          "props": {
+           "title": "السيرفرات الرئيسية",
+           "icon": "serverOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A",
+           "subtitle": "قائمة السيرفرات الأساسية لهذا العمل"
+          },
+          "on": {
+           "click": {
+            "action": "player.openPrimaryServers"
+           }
+          }
+         },
+         {
+          "id": "mAudioT",
+          "type": "listItem",
+          "props": {
+           "title": "مصدر صوت خارجي",
+           "icon": "audioOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A",
+           "subtitle": "دبلجة أو مسار صوت من مصدر آخر"
+          },
+          "on": {
+           "click": {
+            "action": "player.openAudioSource"
+           }
+          }
+         },
+         {
+          "id": "mNextT",
+          "type": "listItem",
+          "props": {
+           "title": "الحلقة التالية",
+           "icon": "skipNextOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.playNextEpisode"
+           }
+          }
+         },
+         {
+          "id": "mPipT",
+          "type": "listItem",
+          "props": {
+           "title": "صورة داخل صورة",
+           "icon": "pipOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.enterPictureInPicture"
+           }
+          }
+         },
+         {
+          "id": "mHdrT",
+          "type": "listItem",
+          "props": {
+           "title": "فلتر HDR",
+           "icon": "hdrOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A",
+           "subtitle": "لو واجهت تقطعات في المشاهدة أثناء تفعيل HDR يرجى إغلاقه"
+          },
+          "on": {
+           "click": {
+            "action": "player.toggleHdr"
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "truthy": "player.hdrOn"
+            },
+            "props": {
+             "selected": true,
+             "trailing": "مفعّل"
+            }
+           }
+          ]
+         },
+         {
+          "id": "mLockT",
+          "type": "listItem",
+          "props": {
+           "title": "قفل عناصر التحكم",
+           "icon": "lockOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.toggleLock"
+           }
+          }
+         },
+         {
+          "id": "mErrT",
+          "type": "listItem",
+          "props": {
+           "title": "معلومات الخطأ",
+           "icon": "infoOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.showErrorDetails"
+           }
+          }
+         }
+        ]
+       }
+      ],
+      "variants": [
+       {
+        "when": {
+         "eq": [
+          "ui.sheet",
+          "more"
+         ]
+        },
+        "props": {
+         "open": true
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "when": {
+    "orientation": "portrait"
+   },
+   "root": {
+    "id": "rootP",
+    "type": "stack",
+    "props": {
+     "width": "fill",
+     "height": "fill"
+    },
+    "children": [
+     {
+      "id": "videoP",
+      "type": "videoSlot"
+     },
+     {
+      "id": "shadeP",
+      "type": "box",
+      "props": {
+       "width": "fill",
+       "height": "fill",
+       "background": "$gradients.playerShade"
+      }
+     },
+     {
+      "id": "layerP",
+      "type": "column",
+      "props": {
+       "width": "fill",
+       "height": "fill",
+       "padding": [
+        14,
+        14,
+        14,
+        16
+       ],
+       "arrange": "spaceBetween"
+      },
+      "children": [
+       {
+        "id": "topP",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 10,
+         "background": "$gradients.glassBar",
+         "radius": 999,
+         "padding": [
+          8,
+          6,
+          14,
+          6
+         ],
+         "border": {
+          "width": 1,
+          "color": "$colors.lineHi"
+         }
+        },
+        "children": [
+         {
+          "id": "backP",
+          "type": "iconButton",
+          "props": {
+           "icon": "backOutline",
+           "size": 40,
+           "iconSize": 26,
+           "iconColor": "$colors.text",
+           "shape": "circle",
+           "background": "$colors.glass2",
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "label": "رجوع"
+          },
+          "on": {
+           "click": {
+            "action": "player.back"
+           }
+          },
+          "children": []
+         },
+         {
+          "id": "titlesP",
+          "type": "column",
+          "props": {
+           "weight": 1,
+           "spacing": 0
+          },
+          "children": [
+           {
+            "id": "titleRowP",
+            "type": "row",
+            "props": {
+             "spacing": 8
+            },
+            "children": [
+             {
+              "id": "titleP",
+              "type": "text",
+              "props": {
+               "text": "{{player.title}}",
+               "size": 16,
+               "color": "$colors.gold",
+               "font": "cairoBold",
+               "maxLines": 1
+              },
+              "children": []
+             },
+             {
+              "id": "qualityP",
+              "type": "badge",
+              "props": {
+               "text": "{{player.qualityLabel}}",
+               "size": 11,
+               "fontWeight": "bold",
+               "color": "$colors.text",
+               "background": "$colors.glass3",
+               "radius": 7,
+               "padding": [
+                7,
+                2
+               ],
+               "border": {
+                "width": 1,
+                "color": "$colors.lineHi"
+               },
+               "direction": "ltr"
+              },
+              "when": {
+               "exists": "player.qualityLabel"
+              },
+              "children": []
+             },
+             {
+              "id": "liveBP",
+              "type": "badge",
+              "props": {
+               "text": "LIVE",
+               "size": 10,
+               "fontWeight": "bold",
+               "color": "#FFFFFFFF",
+               "background": "$colors.live",
+               "radius": 6,
+               "padding": [
+                7,
+                2
+               ],
+               "direction": "ltr"
+              },
+              "when": {
+               "truthy": "player.isLive"
+              },
+              "children": []
+             }
+            ]
+           },
+           {
+            "id": "subP",
+            "type": "text",
+            "props": {
+             "text": "{{player.subtitle}}",
+             "size": 12,
+             "color": "$colors.text2",
+             "font": "cairoSemi",
+             "maxLines": 1,
+             "direction": "ltr"
+            },
+            "children": []
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "midP",
+        "type": "box",
+        "props": {
+         "width": "fill",
+         "contentAlign": "center"
+        },
+        "children": [
+         {
+          "id": "centerP",
+          "type": "row",
+          "props": {
+           "width": "fill",
+           "arrange": "center",
+           "spacing": 32,
+           "layoutDirection": "ltr"
+          },
+          "children": [
+           {
+            "id": "rewP",
+            "type": "iconButton",
+            "props": {
+             "icon": "replay10Outline",
+             "size": 56,
+             "iconSize": 40,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "background": "#40101217",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "رجوع 10 ثوانٍ"
+            },
+            "on": {
+             "click": {
+              "action": "player.seekBy",
+              "args": {
+               "ms": -10000
+              }
+             }
+            }
+           },
+           {
+            "id": "playSwP",
+            "type": "switch",
+            "children": [
+             {
+              "id": "bufferP",
+              "type": "box",
+              "props": {
+               "width": 76,
+               "height": 76,
+               "shape": "circle",
+               "background": "$gradients.ring",
+               "border": {
+                "width": 2.5,
+                "color": "$colors.gold"
+               },
+               "contentAlign": "center"
+              },
+              "when": {
+               "truthy": "player.isBuffering"
+              },
+              "children": [
+               {
+                "id": "spinP",
+                "type": "progress",
+                "props": {
+                 "circular": true,
+                 "indeterminate": true,
+                 "color": "$colors.gold",
+                 "thickness": 3,
+                 "width": 31.919999999999998,
+                 "height": 31.919999999999998
+                }
+               }
+              ]
+             },
+             {
+              "id": "playP",
+              "type": "iconButton",
+              "props": {
+               "icon": "{{player.playIcon}}",
+               "size": 76,
+               "iconSize": 35,
+               "iconColor": "$colors.text",
+               "shape": "circle",
+               "background": "$gradients.ring",
+               "border": {
+                "width": 2.5,
+                "color": "$colors.gold"
+               },
+               "shadow": 22,
+               "shadowColor": "#B3F4C84A",
+               "focusBorder": {
+                "width": 3.5,
+                "color": "#FFFBE29A"
+               },
+               "focusBackground": "$gradients.ring",
+               "focusScale": 1.06,
+               "requestFocus": true,
+               "label": "تشغيل / إيقاف مؤقت"
+              },
+              "on": {
+               "click": {
+                "action": "player.playPause"
+               }
+              }
+             }
+            ]
+           },
+           {
+            "id": "fwdP",
+            "type": "iconButton",
+            "props": {
+             "icon": "forward10Outline",
+             "size": 56,
+             "iconSize": 40,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "background": "#40101217",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "تقديم 10 ثوانٍ"
+            },
+            "on": {
+             "click": {
+              "action": "player.seekBy",
+              "args": {
+               "ms": 10000
+              }
+             }
+            }
+           }
+          ],
+          "when": {
+           "not": {
+            "truthy": "player.hasError"
+           }
+          }
+         },
+         {
+          "id": "errP",
+          "type": "column",
+          "props": {
+           "maxWidth": 460,
+           "padding": [
+            22,
+            18
+           ],
+           "spacing": 10,
+           "crossAlign": "center",
+           "radius": "$radius.panel",
+           "background": "$colors.glassSheet",
+           "border": {
+            "width": 1,
+            "color": "$colors.goldLine"
+           }
+          },
+          "when": {
+           "truthy": "player.hasError"
+          },
+          "children": [
+           {
+            "id": "errIcP",
+            "type": "icon",
+            "props": {
+             "icon": "error",
+             "size": 34,
+             "color": "$colors.gold"
+            }
+           },
+           {
+            "id": "errTP",
+            "type": "text",
+            "props": {
+             "text": "تعذّر تشغيل هذا المصدر",
+             "size": 17,
+             "color": "$colors.text",
+             "font": "cairoBold",
+             "textAlign": "center"
+            }
+           },
+           {
+            "id": "errMP",
+            "type": "text",
+            "props": {
+             "text": "{{player.errorMessage}}",
+             "size": 12,
+             "color": "$colors.text2",
+             "font": "cairo",
+             "maxLines": 3,
+             "textAlign": "center"
+            }
+           },
+           {
+            "id": "errBtnsP",
+            "type": "row",
+            "props": {
+             "spacing": 10,
+             "padding": [
+              0,
+              6,
+              0,
+              0
+             ]
+            },
+            "children": [
+             {
+              "id": "errRetryP",
+              "type": "button",
+              "props": {
+               "label": "إعادة المحاولة",
+               "icon": "retry",
+               "iconSize": 18,
+               "size": 13,
+               "font": "cairoBold",
+               "spacing": 6,
+               "padding": [
+                16,
+                9
+               ],
+               "shape": "pill",
+               "color": "$colors.ink",
+               "iconColor": "$colors.ink",
+               "background": "$gradients.gold",
+               "border": {
+                "width": 1,
+                "color": "$colors.line"
+               },
+               "focusBorder": {
+                "width": 2,
+                "color": "$colors.text"
+               }
+              },
+              "on": {
+               "click": {
+                "action": "player.retry"
+               }
+              }
+             },
+             {
+              "id": "errSrvP",
+              "type": "button",
+              "props": {
+               "label": "تغيير المصدر",
+               "icon": "serverOutline",
+               "iconSize": 18,
+               "size": 13,
+               "font": "cairoBold",
+               "spacing": 6,
+               "padding": [
+                16,
+                9
+               ],
+               "shape": "pill",
+               "color": "$colors.text",
+               "iconColor": "$colors.gold",
+               "background": "$colors.glass2",
+               "border": {
+                "width": 1,
+                "color": "$colors.line"
+               },
+               "focusBorder": {
+                "width": 2,
+                "color": "$colors.gold"
+               }
+              },
+              "on": {
+               "click": {
+                "action": "player.openFallbackServers"
+               }
+              }
+             },
+             {
+              "id": "errInfoP",
+              "type": "button",
+              "props": {
+               "label": "التفاصيل",
+               "icon": "infoOutline",
+               "iconSize": 18,
+               "size": 13,
+               "font": "cairoBold",
+               "spacing": 6,
+               "padding": [
+                16,
+                9
+               ],
+               "shape": "pill",
+               "color": "$colors.text",
+               "iconColor": "$colors.gold",
+               "background": "$colors.glass2",
+               "border": {
+                "width": 1,
+                "color": "$colors.line"
+               },
+               "focusBorder": {
+                "width": 2,
+                "color": "$colors.gold"
+               }
+              },
+              "on": {
+               "click": {
+                "action": "player.showErrorDetails"
+               }
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "bottomP",
+        "type": "column",
+        "props": {
+         "width": "fill",
+         "background": "$gradients.glassBar",
+         "radius": 26,
+         "border": {
+          "width": 1,
+          "color": "$colors.lineHi"
+         },
+         "spacing": 6,
+         "padding": [
+          16,
+          10,
+          16,
+          8
+         ],
+         "layoutDirection": "ltr"
+        },
+        "children": [
+         {
+          "id": "tlRowP",
+          "type": "row",
+          "props": {
+           "width": "fill"
+          },
+          "children": [
+           {
+            "id": "tlBlockP",
+            "type": "column",
+            "props": {
+             "weight": 1,
+             "spacing": 0
+            },
+            "when": {
+             "not": {
+              "truthy": "player.isLive"
+             }
+            },
+            "children": [
+             {
+              "id": "tlP",
+              "type": "timeline",
+              "props": {
+               "width": "fill",
+               "position": "{{player.position}}",
+               "duration": "{{player.duration}}",
+               "buffered": "{{player.buffered}}",
+               "color": "$gradients.gold",
+               "thumbColor": "$colors.gold",
+               "trackColor": "#2EFFFFFF",
+               "bufferColor": "#5CFFFFFF",
+               "thumbSize": 15,
+               "thickness": 4,
+               "glow": true,
+               "focusBorder": {
+                "width": 0,
+                "color": "transparent"
+               }
+              },
+              "on": {
+               "seek": {
+                "action": "player.seekTo",
+                "args": {
+                 "ms": "{{event.value}}"
+                }
+               }
+              }
+             },
+             {
+              "id": "timesP",
+              "type": "row",
+              "props": {
+               "width": "fill",
+               "padding": [
+                4,
+                0
+               ]
+              },
+              "children": [
+               {
+                "id": "posP",
+                "type": "text",
+                "props": {
+                 "text": "{{player.positionText}}",
+                 "size": 12,
+                 "color": "$colors.text",
+                 "font": "cairoSemi",
+                 "direction": "ltr"
+                }
+               },
+               {
+                "id": "tspP",
+                "type": "spacer",
+                "props": {
+                 "weight": 1
+                }
+               },
+               {
+                "id": "durP",
+                "type": "text",
+                "props": {
+                 "text": "{{player.durationText}}",
+                 "size": 12,
+                 "color": "$colors.text2",
+                 "font": "cairoSemi",
+                 "direction": "ltr"
+                }
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "id": "liveBlkP",
+            "type": "row",
+            "props": {
+             "weight": 1,
+             "spacing": 8,
+             "padding": [
+              4,
+              10
+             ]
+            },
+            "when": {
+             "truthy": "player.isLive"
+            },
+            "children": [
+             {
+              "id": "liveDotP",
+              "type": "box",
+              "props": {
+               "width": 9,
+               "height": 9,
+               "shape": "circle",
+               "background": "$colors.live"
+              }
+             },
+             {
+              "id": "liveTxtP",
+              "type": "text",
+              "props": {
+               "text": "بث مباشر",
+               "size": 14,
+               "color": "$colors.text",
+               "font": "cairoBold"
+              }
+             },
+             {
+              "id": "liveHintP",
+              "type": "text",
+              "props": {
+               "text": "يُعرض الآن",
+               "size": 12,
+               "color": "$colors.text2",
+               "font": "cairo"
+              }
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "hdivP",
+          "type": "divider",
+          "props": {
+           "color": "#14FFFFFF",
+           "thickness": 1
+          }
+         },
+         {
+          "id": "actsP",
+          "type": "row",
+          "props": {
+           "width": "fill",
+           "arrange": "spaceEvenly"
+          },
+          "children": [
+           {
+            "id": "subsP",
+            "type": "iconButton",
+            "props": {
+             "icon": "subtitlesOutline",
+             "size": 46,
+             "iconSize": 26,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "الترجمة",
+             "background": "#00000000",
+             "border": {
+              "width": 0,
+              "color": "#00000000"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.openSubtitles"
+             }
+            }
+           },
+           {
+            "id": "qaP",
+            "type": "iconButton",
+            "props": {
+             "icon": "settingsOutline",
+             "size": 46,
+             "iconSize": 26,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "الجودة والصوت",
+             "background": "#00000000",
+             "border": {
+              "width": 0,
+              "color": "#00000000"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.openTrackSelection"
+             }
+            }
+           },
+           {
+            "id": "aspectP",
+            "type": "iconButton",
+            "props": {
+             "icon": "aspectRatioOutline",
+             "size": 46,
+             "iconSize": 26,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "حجم الشاشة",
+             "background": "#00000000",
+             "border": {
+              "width": 0,
+              "color": "#00000000"
+             }
+            },
+            "when": {
+             "action": "player.setResizeMode"
+            },
+            "on": {
+             "click": {
+              "action": "ui.set",
+              "args": {
+               "key": "sheet",
+               "value": "aspect"
+              }
+             }
+            }
+           },
+           {
+            "id": "moreP",
+            "type": "iconButton",
+            "props": {
+             "icon": "moreOutline",
+             "size": 46,
+             "iconSize": 26,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "focusBackground": "$colors.goldSoft",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             },
+             "focusScale": 1.08,
+             "label": "المزيد",
+             "background": "#00000000",
+             "border": {
+              "width": 0,
+              "color": "#00000000"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "ui.set",
+              "args": {
+               "key": "sheet",
+               "value": "more"
+              }
+             }
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "aspectSheetP",
+      "type": "sheet",
+      "props": {
+       "edge": "end",
+       "width": 340,
+       "height": "fill",
+       "background": "$colors.glassSheet",
+       "padding": [
+        22,
+        22,
+        22,
+        16
+       ],
+       "scrim": "#73000000",
+       "border": {
+        "width": 1,
+        "color": "$colors.line"
+       },
+       "open": false
+      },
+      "on": {
+       "dismiss": {
+        "action": "ui.set",
+        "args": {
+         "key": "sheet",
+         "value": "none"
+        }
+       }
+      },
+      "children": [
+       {
+        "id": "asTP",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 10,
+         "padding": [
+          0,
+          0,
+          0,
+          10
+         ]
+        },
+        "children": [
+         {
+          "id": "asTPBar",
+          "type": "box",
+          "props": {
+           "width": 4,
+           "height": 20,
+           "radius": 2,
+           "background": "$gradients.goldV"
+          }
+         },
+         {
+          "id": "asTPT",
+          "type": "text",
+          "props": {
+           "text": "حجم الشاشة",
+           "size": 19,
+           "color": "$colors.text",
+           "font": "cairoBold"
+          }
+         },
+         {
+          "id": "asTPSp",
+          "type": "spacer",
+          "props": {
+           "weight": 1
+          }
+         },
+         {
+          "id": "asTPX",
+          "type": "iconButton",
+          "props": {
+           "icon": "closeOutline",
+           "size": 38,
+           "iconSize": 20,
+           "iconColor": "$colors.text2",
+           "shape": "circle",
+           "background": "$colors.glass2",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "label": "إغلاق"
+          },
+          "on": {
+           "click": {
+            "action": "ui.set",
+            "args": {
+             "key": "sheet",
+             "value": "none"
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "asHintP",
+        "type": "text",
+        "props": {
+         "text": "لا يتم مطّ الصورة افتراضياً؛ اختر طريقة العرض المناسبة.",
+         "size": 12,
+         "color": "$colors.text2",
+         "font": "cairo",
+         "padding": [
+          0,
+          0,
+          0,
+          12
+         ]
+        }
+       },
+       {
+        "id": "asListP",
+        "type": "column",
+        "props": {
+         "width": "fill",
+         "spacing": 8
+        },
+        "children": [
+         {
+          "id": "asFitP",
+          "type": "listItem",
+          "props": {
+           "title": "ملاءمة",
+           "icon": "aspectRatioOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A",
+           "subtitle": "عرض الصورة كاملة بدون قص"
+          },
+          "on": {
+           "click": {
+            "action": "player.setResizeMode",
+            "args": {
+             "mode": "fit"
+            }
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "eq": [
+              "player.resizeMode",
+              "fit"
+             ]
+            },
+            "props": {
+             "selected": true
+            }
+           }
+          ]
+         },
+         {
+          "id": "asFillP",
+          "type": "listItem",
+          "props": {
+           "title": "ملء الشاشة",
+           "icon": "fullscreenOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A",
+           "subtitle": "ملء الشاشة مع قص الأطراف"
+          },
+          "on": {
+           "click": {
+            "action": "player.setResizeMode",
+            "args": {
+             "mode": "fill"
+            }
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "eq": [
+              "player.resizeMode",
+              "fill"
+             ]
+            },
+            "props": {
+             "selected": true
+            }
+           }
+          ]
+         },
+         {
+          "id": "asZoomP",
+          "type": "listItem",
+          "props": {
+           "title": "تكبير",
+           "icon": "add",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A",
+           "subtitle": "تكبير الصورة"
+          },
+          "on": {
+           "click": {
+            "action": "player.setResizeMode",
+            "args": {
+             "mode": "zoom"
+            }
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "eq": [
+              "player.resizeMode",
+              "zoom"
+             ]
+            },
+            "props": {
+             "selected": true
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      "variants": [
+       {
+        "when": {
+         "eq": [
+          "ui.sheet",
+          "aspect"
+         ]
+        },
+        "props": {
+         "open": true
+        }
+       }
+      ]
+     },
+     {
+      "id": "moreSheetP",
+      "type": "sheet",
+      "props": {
+       "edge": "end",
+       "width": 340,
+       "height": "fill",
+       "background": "$colors.glassSheet",
+       "padding": [
+        22,
+        22,
+        22,
+        16
+       ],
+       "scrim": "#73000000",
+       "border": {
+        "width": 1,
+        "color": "$colors.line"
+       },
+       "open": false
+      },
+      "on": {
+       "dismiss": {
+        "action": "ui.set",
+        "args": {
+         "key": "sheet",
+         "value": "none"
+        }
+       }
+      },
+      "children": [
+       {
+        "id": "mTP",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 10,
+         "padding": [
+          0,
+          0,
+          0,
+          10
+         ]
+        },
+        "children": [
+         {
+          "id": "mTPBar",
+          "type": "box",
+          "props": {
+           "width": 4,
+           "height": 20,
+           "radius": 2,
+           "background": "$gradients.goldV"
+          }
+         },
+         {
+          "id": "mTPT",
+          "type": "text",
+          "props": {
+           "text": "المزيد",
+           "size": 19,
+           "color": "$colors.text",
+           "font": "cairoBold"
+          }
+         },
+         {
+          "id": "mTPSp",
+          "type": "spacer",
+          "props": {
+           "weight": 1
+          }
+         },
+         {
+          "id": "mTPX",
+          "type": "iconButton",
+          "props": {
+           "icon": "closeOutline",
+           "size": 38,
+           "iconSize": 20,
+           "iconColor": "$colors.text2",
+           "shape": "circle",
+           "background": "$colors.glass2",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "label": "إغلاق"
+          },
+          "on": {
+           "click": {
+            "action": "ui.set",
+            "args": {
+             "key": "sheet",
+             "value": "none"
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "mScrollP",
+        "type": "column",
+        "props": {
+         "width": "fill",
+         "weight": 1,
+         "scroll": true,
+         "spacing": 8
+        },
+        "children": [
+         {
+          "id": "mvserversP",
+          "type": "listItem",
+          "props": {
+           "title": "المصادر",
+           "icon": "serverOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.openFallbackServers"
+           }
+          },
+          "when": {
+           "action": "player.openFallbackServers"
+          }
+         },
+         {
+          "id": "mvepisodesP",
+          "type": "listItem",
+          "props": {
+           "title": "المواسم والحلقات",
+           "icon": "tvOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.openEpisodes"
+           }
+          },
+          "when": {
+           "action": "player.openEpisodes"
+          }
+         },
+         {
+          "id": "mvchannelsP",
+          "type": "listItem",
+          "props": {
+           "title": "القنوات",
+           "icon": "gridOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.openChannels"
+           }
+          },
+          "when": {
+           "action": "player.openChannels"
+          }
+         },
+         {
+          "id": "spLP",
+          "type": "text",
+          "props": {
+           "text": "سرعة التشغيل",
+           "size": 13,
+           "color": "$colors.text2",
+           "font": "cairoSemi",
+           "padding": [
+            2,
+            4,
+            2,
+            2
+           ]
+          }
+         },
+         {
+          "id": "speedsP",
+          "type": "row",
+          "props": {
+           "width": "fill",
+           "spacing": 8,
+           "scroll": true
+          },
+          "children": [
+           {
+            "id": "sp0_5P",
+            "type": "chip",
+            "props": {
+             "label": "0.5×",
+             "size": 13,
+             "font": "cairoBold",
+             "color": "$colors.text",
+             "direction": "ltr",
+             "background": "$colors.glass2",
+             "radius": 999,
+             "padding": [
+              14,
+              7
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "selectedBackground": "$gradients.gold",
+             "selectedColor": "$colors.ink",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.setSpeed",
+              "args": {
+               "speed": 0.5
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "eq": [
+                "player.speed",
+                0.5
+               ]
+              },
+              "props": {
+               "selected": true
+              }
+             }
+            ]
+           },
+           {
+            "id": "sp0_75P",
+            "type": "chip",
+            "props": {
+             "label": "0.75×",
+             "size": 13,
+             "font": "cairoBold",
+             "color": "$colors.text",
+             "direction": "ltr",
+             "background": "$colors.glass2",
+             "radius": 999,
+             "padding": [
+              14,
+              7
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "selectedBackground": "$gradients.gold",
+             "selectedColor": "$colors.ink",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.setSpeed",
+              "args": {
+               "speed": 0.75
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "eq": [
+                "player.speed",
+                0.75
+               ]
+              },
+              "props": {
+               "selected": true
+              }
+             }
+            ]
+           },
+           {
+            "id": "sp1_0P",
+            "type": "chip",
+            "props": {
+             "label": "1×",
+             "size": 13,
+             "font": "cairoBold",
+             "color": "$colors.text",
+             "direction": "ltr",
+             "background": "$colors.glass2",
+             "radius": 999,
+             "padding": [
+              14,
+              7
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "selectedBackground": "$gradients.gold",
+             "selectedColor": "$colors.ink",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.setSpeed",
+              "args": {
+               "speed": 1.0
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "eq": [
+                "player.speed",
+                1.0
+               ]
+              },
+              "props": {
+               "selected": true
+              }
+             }
+            ]
+           },
+           {
+            "id": "sp1_25P",
+            "type": "chip",
+            "props": {
+             "label": "1.25×",
+             "size": 13,
+             "font": "cairoBold",
+             "color": "$colors.text",
+             "direction": "ltr",
+             "background": "$colors.glass2",
+             "radius": 999,
+             "padding": [
+              14,
+              7
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "selectedBackground": "$gradients.gold",
+             "selectedColor": "$colors.ink",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.setSpeed",
+              "args": {
+               "speed": 1.25
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "eq": [
+                "player.speed",
+                1.25
+               ]
+              },
+              "props": {
+               "selected": true
+              }
+             }
+            ]
+           },
+           {
+            "id": "sp1_5P",
+            "type": "chip",
+            "props": {
+             "label": "1.5×",
+             "size": 13,
+             "font": "cairoBold",
+             "color": "$colors.text",
+             "direction": "ltr",
+             "background": "$colors.glass2",
+             "radius": 999,
+             "padding": [
+              14,
+              7
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "selectedBackground": "$gradients.gold",
+             "selectedColor": "$colors.ink",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.setSpeed",
+              "args": {
+               "speed": 1.5
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "eq": [
+                "player.speed",
+                1.5
+               ]
+              },
+              "props": {
+               "selected": true
+              }
+             }
+            ]
+           },
+           {
+            "id": "sp2_0P",
+            "type": "chip",
+            "props": {
+             "label": "2×",
+             "size": 13,
+             "font": "cairoBold",
+             "color": "$colors.text",
+             "direction": "ltr",
+             "background": "$colors.glass2",
+             "radius": 999,
+             "padding": [
+              14,
+              7
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "selectedBackground": "$gradients.gold",
+             "selectedColor": "$colors.ink",
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.setSpeed",
+              "args": {
+               "speed": 2.0
+              }
+             }
+            },
+            "variants": [
+             {
+              "when": {
+               "eq": [
+                "player.speed",
+                2.0
+               ]
+              },
+              "props": {
+               "selected": true
+              }
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "id": "mDivP",
+          "type": "divider",
+          "props": {
+           "color": "#14FFFFFF",
+           "thickness": 1,
+           "padding": [
+            0,
+            8
+           ]
+          }
+         },
+         {
+          "id": "mPrimaryP",
+          "type": "listItem",
+          "props": {
+           "title": "السيرفرات الرئيسية",
+           "icon": "serverOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A",
+           "subtitle": "قائمة السيرفرات الأساسية لهذا العمل"
+          },
+          "on": {
+           "click": {
+            "action": "player.openPrimaryServers"
+           }
+          }
+         },
+         {
+          "id": "mAudioP",
+          "type": "listItem",
+          "props": {
+           "title": "مصدر صوت خارجي",
+           "icon": "audioOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A",
+           "subtitle": "دبلجة أو مسار صوت من مصدر آخر"
+          },
+          "on": {
+           "click": {
+            "action": "player.openAudioSource"
+           }
+          }
+         },
+         {
+          "id": "mNextP",
+          "type": "listItem",
+          "props": {
+           "title": "الحلقة التالية",
+           "icon": "skipNextOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.playNextEpisode"
+           }
+          }
+         },
+         {
+          "id": "mPipP",
+          "type": "listItem",
+          "props": {
+           "title": "صورة داخل صورة",
+           "icon": "pipOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.enterPictureInPicture"
+           }
+          }
+         },
+         {
+          "id": "mHdrP",
+          "type": "listItem",
+          "props": {
+           "title": "فلتر HDR",
+           "icon": "hdrOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A",
+           "subtitle": "لو واجهت تقطعات في المشاهدة أثناء تفعيل HDR يرجى إغلاقه"
+          },
+          "on": {
+           "click": {
+            "action": "player.toggleHdr"
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "truthy": "player.hdrOn"
+            },
+            "props": {
+             "selected": true,
+             "trailing": "مفعّل"
+            }
+           }
+          ]
+         },
+         {
+          "id": "mLockP",
+          "type": "listItem",
+          "props": {
+           "title": "قفل عناصر التحكم",
+           "icon": "lockOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.toggleLock"
+           }
+          }
+         },
+         {
+          "id": "mErrP",
+          "type": "listItem",
+          "props": {
+           "title": "معلومات الخطأ",
+           "icon": "infoOutline",
+           "iconColor": "$colors.gold",
+           "titleColor": "$colors.text",
+           "titleSize": 15,
+           "padding": [
+            14,
+            12
+           ],
+           "radius": 16,
+           "width": "fill",
+           "background": "$colors.glass1",
+           "border": {
+            "width": 1,
+            "color": "#14FFFFFF"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 1.5,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.0,
+           "subtitleColor": "$colors.text2",
+           "selectedColor": "$colors.gold",
+           "selectedBackground": "#1FF4C84A"
+          },
+          "on": {
+           "click": {
+            "action": "player.showErrorDetails"
+           }
+          }
+         }
+        ]
+       }
+      ],
+      "variants": [
+       {
+        "when": {
+         "eq": [
+          "ui.sheet",
+          "more"
+         ]
+        },
+        "props": {
+         "open": true
+        }
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "root": {
+  "id": "rootL",
+  "type": "stack",
+  "props": {
+   "width": "fill",
+   "height": "fill"
+  },
+  "children": [
+   {
+    "id": "videoL",
+    "type": "videoSlot"
+   },
+   {
+    "id": "shadeL",
+    "type": "box",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "background": "$gradients.playerShade"
+    }
+   },
+   {
+    "id": "layerL",
+    "type": "column",
+    "props": {
+     "width": "fill",
+     "height": "fill",
+     "padding": [
+      30,
+      16,
+      30,
+      16
+     ],
+     "arrange": "spaceBetween"
+    },
+    "children": [
+     {
+      "id": "topL",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 10,
+       "background": "$gradients.glassBar",
+       "radius": 999,
+       "padding": [
+        8,
+        6,
+        14,
+        6
+       ],
+       "border": {
+        "width": 1,
+        "color": "$colors.lineHi"
+       }
+      },
+      "children": [
+       {
+        "id": "backL",
+        "type": "iconButton",
+        "props": {
+         "icon": "backOutline",
+         "size": 44,
+         "iconSize": 26,
+         "iconColor": "$colors.text",
+         "shape": "circle",
+         "background": "$colors.glass2",
+         "border": {
+          "width": 1,
+          "color": "$colors.line"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 2,
+          "color": "$colors.gold"
+         },
+         "label": "رجوع"
+        },
+        "on": {
+         "click": {
+          "action": "player.back"
+         }
+        },
+        "children": []
+       },
+       {
+        "id": "titlesL",
+        "type": "column",
+        "props": {
+         "weight": 1,
+         "spacing": 0
+        },
+        "children": [
+         {
+          "id": "titleRowL",
+          "type": "row",
+          "props": {
+           "spacing": 8
+          },
+          "children": [
+           {
+            "id": "titleL",
+            "type": "text",
+            "props": {
+             "text": "{{player.title}}",
+             "size": 17,
+             "color": "$colors.gold",
+             "font": "cairoBold",
+             "maxLines": 1
+            },
+            "children": []
+           },
+           {
+            "id": "qualityL",
+            "type": "badge",
+            "props": {
+             "text": "{{player.qualityLabel}}",
+             "size": 11,
+             "fontWeight": "bold",
+             "color": "$colors.text",
+             "background": "$colors.glass3",
+             "radius": 7,
+             "padding": [
+              7,
+              2
+             ],
+             "border": {
+              "width": 1,
+              "color": "$colors.lineHi"
+             },
+             "direction": "ltr"
+            },
+            "when": {
+             "exists": "player.qualityLabel"
+            },
+            "children": []
+           },
+           {
+            "id": "liveBL",
+            "type": "badge",
+            "props": {
+             "text": "LIVE",
+             "size": 10,
+             "fontWeight": "bold",
+             "color": "#FFFFFFFF",
+             "background": "$colors.live",
+             "radius": 6,
+             "padding": [
+              7,
+              2
+             ],
+             "direction": "ltr"
+            },
+            "when": {
+             "truthy": "player.isLive"
+            },
+            "children": []
+           }
+          ]
+         },
+         {
+          "id": "subL",
+          "type": "text",
+          "props": {
+           "text": "{{player.subtitle}}",
+           "size": 12,
+           "color": "$colors.text2",
+           "font": "cairoSemi",
+           "maxLines": 1,
+           "direction": "ltr"
+          },
+          "children": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "midL",
+      "type": "box",
+      "props": {
+       "width": "fill",
+       "contentAlign": "center"
+      },
+      "children": [
+       {
+        "id": "centerL",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "arrange": "center",
+         "spacing": 44,
+         "layoutDirection": "ltr"
+        },
+        "children": [
+         {
+          "id": "rewL",
+          "type": "iconButton",
+          "props": {
+           "icon": "replay10Outline",
+           "size": 62,
+           "iconSize": 40,
+           "iconColor": "$colors.text",
+           "shape": "circle",
+           "background": "#40101217",
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.08,
+           "label": "رجوع 10 ثوانٍ"
+          },
+          "on": {
+           "click": {
+            "action": "player.seekBy",
+            "args": {
+             "ms": -10000
+            }
+           }
+          }
+         },
+         {
+          "id": "playSwL",
+          "type": "switch",
+          "children": [
+           {
+            "id": "bufferL",
+            "type": "box",
+            "props": {
+             "width": 88,
+             "height": 88,
+             "shape": "circle",
+             "background": "$gradients.ring",
+             "border": {
+              "width": 2.5,
+              "color": "$colors.gold"
+             },
+             "contentAlign": "center"
+            },
+            "when": {
+             "truthy": "player.isBuffering"
+            },
+            "children": [
+             {
+              "id": "spinL",
+              "type": "progress",
+              "props": {
+               "circular": true,
+               "indeterminate": true,
+               "color": "$colors.gold",
+               "thickness": 3,
+               "width": 36.96,
+               "height": 36.96
+              }
+             }
+            ]
+           },
+           {
+            "id": "playL",
+            "type": "iconButton",
+            "props": {
+             "icon": "{{player.playIcon}}",
+             "size": 88,
+             "iconSize": 40,
+             "iconColor": "$colors.text",
+             "shape": "circle",
+             "background": "$gradients.ring",
+             "border": {
+              "width": 2.5,
+              "color": "$colors.gold"
+             },
+             "shadow": 22,
+             "shadowColor": "#B3F4C84A",
+             "focusBorder": {
+              "width": 3.5,
+              "color": "#FFFBE29A"
+             },
+             "focusBackground": "$gradients.ring",
+             "focusScale": 1.06,
+             "requestFocus": true,
+             "label": "تشغيل / إيقاف مؤقت"
+            },
+            "on": {
+             "click": {
+              "action": "player.playPause"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "id": "fwdL",
+          "type": "iconButton",
+          "props": {
+           "icon": "forward10Outline",
+           "size": 62,
+           "iconSize": 40,
+           "iconColor": "$colors.text",
+           "shape": "circle",
+           "background": "#40101217",
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.08,
+           "label": "تقديم 10 ثوانٍ"
+          },
+          "on": {
+           "click": {
+            "action": "player.seekBy",
+            "args": {
+             "ms": 10000
+            }
+           }
+          }
+         }
+        ],
+        "when": {
+         "not": {
+          "truthy": "player.hasError"
+         }
+        }
+       },
+       {
+        "id": "errL",
+        "type": "column",
+        "props": {
+         "maxWidth": 460,
+         "padding": [
+          22,
+          18
+         ],
+         "spacing": 10,
+         "crossAlign": "center",
+         "radius": "$radius.panel",
+         "background": "$colors.glassSheet",
+         "border": {
+          "width": 1,
+          "color": "$colors.goldLine"
+         }
+        },
+        "when": {
+         "truthy": "player.hasError"
+        },
+        "children": [
+         {
+          "id": "errIcL",
+          "type": "icon",
+          "props": {
+           "icon": "error",
+           "size": 34,
+           "color": "$colors.gold"
+          }
+         },
+         {
+          "id": "errTL",
+          "type": "text",
+          "props": {
+           "text": "تعذّر تشغيل هذا المصدر",
+           "size": 17,
+           "color": "$colors.text",
+           "font": "cairoBold",
+           "textAlign": "center"
+          }
+         },
+         {
+          "id": "errML",
+          "type": "text",
+          "props": {
+           "text": "{{player.errorMessage}}",
+           "size": 12,
+           "color": "$colors.text2",
+           "font": "cairo",
+           "maxLines": 3,
+           "textAlign": "center"
+          }
+         },
+         {
+          "id": "errBtnsL",
+          "type": "row",
+          "props": {
+           "spacing": 10,
+           "padding": [
+            0,
+            6,
+            0,
+            0
+           ]
+          },
+          "children": [
+           {
+            "id": "errRetryL",
+            "type": "button",
+            "props": {
+             "label": "إعادة المحاولة",
+             "icon": "retry",
+             "iconSize": 18,
+             "size": 13,
+             "font": "cairoBold",
+             "spacing": 6,
+             "padding": [
+              16,
+              9
+             ],
+             "shape": "pill",
+             "color": "$colors.ink",
+             "iconColor": "$colors.ink",
+             "background": "$gradients.gold",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.text"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.retry"
+             }
+            }
+           },
+           {
+            "id": "errSrvL",
+            "type": "button",
+            "props": {
+             "label": "تغيير المصدر",
+             "icon": "serverOutline",
+             "iconSize": 18,
+             "size": 13,
+             "font": "cairoBold",
+             "spacing": 6,
+             "padding": [
+              16,
+              9
+             ],
+             "shape": "pill",
+             "color": "$colors.text",
+             "iconColor": "$colors.gold",
+             "background": "$colors.glass2",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.openFallbackServers"
+             }
+            }
+           },
+           {
+            "id": "errInfoL",
+            "type": "button",
+            "props": {
+             "label": "التفاصيل",
+             "icon": "infoOutline",
+             "iconSize": 18,
+             "size": 13,
+             "font": "cairoBold",
+             "spacing": 6,
+             "padding": [
+              16,
+              9
+             ],
+             "shape": "pill",
+             "color": "$colors.text",
+             "iconColor": "$colors.gold",
+             "background": "$colors.glass2",
+             "border": {
+              "width": 1,
+              "color": "$colors.line"
+             },
+             "focusBorder": {
+              "width": 2,
+              "color": "$colors.gold"
+             }
+            },
+            "on": {
+             "click": {
+              "action": "player.showErrorDetails"
+             }
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "bottomL",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "background": "$gradients.glassBar",
+       "radius": 26,
+       "border": {
+        "width": 1,
+        "color": "$colors.lineHi"
+       },
+       "spacing": 14,
+       "padding": [
+        20,
+        10,
+        12,
+        10
+       ],
+       "layoutDirection": "ltr"
+      },
+      "children": [
+       {
+        "id": "tlBlockL",
+        "type": "column",
+        "props": {
+         "weight": 1,
+         "spacing": 0
+        },
+        "when": {
+         "not": {
+          "truthy": "player.isLive"
+         }
+        },
+        "children": [
+         {
+          "id": "tlL",
+          "type": "timeline",
+          "props": {
+           "width": "fill",
+           "position": "{{player.position}}",
+           "duration": "{{player.duration}}",
+           "buffered": "{{player.buffered}}",
+           "color": "$gradients.gold",
+           "thumbColor": "$colors.gold",
+           "trackColor": "#2EFFFFFF",
+           "bufferColor": "#5CFFFFFF",
+           "thumbSize": 15,
+           "thickness": 4,
+           "glow": true,
+           "focusBorder": {
+            "width": 0,
+            "color": "transparent"
+           }
+          },
+          "on": {
+           "seek": {
+            "action": "player.seekTo",
+            "args": {
+             "ms": "{{event.value}}"
+            }
+           }
+          }
+         },
+         {
+          "id": "timesL",
+          "type": "row",
+          "props": {
+           "width": "fill",
+           "padding": [
+            4,
+            0
+           ]
+          },
+          "children": [
+           {
+            "id": "posL",
+            "type": "text",
+            "props": {
+             "text": "{{player.positionText}}",
+             "size": 12,
+             "color": "$colors.text",
+             "font": "cairoSemi",
+             "direction": "ltr"
+            }
+           },
+           {
+            "id": "tspL",
+            "type": "spacer",
+            "props": {
+             "weight": 1
+            }
+           },
+           {
+            "id": "durL",
+            "type": "text",
+            "props": {
+             "text": "{{player.durationText}}",
+             "size": 12,
+             "color": "$colors.text2",
+             "font": "cairoSemi",
+             "direction": "ltr"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "liveBlkL",
+        "type": "row",
+        "props": {
+         "weight": 1,
+         "spacing": 8,
+         "padding": [
+          4,
+          10
+         ]
+        },
+        "when": {
+         "truthy": "player.isLive"
+        },
+        "children": [
+         {
+          "id": "liveDotL",
+          "type": "box",
+          "props": {
+           "width": 9,
+           "height": 9,
+           "shape": "circle",
+           "background": "$colors.live"
+          }
+         },
+         {
+          "id": "liveTxtL",
+          "type": "text",
+          "props": {
+           "text": "بث مباشر",
+           "size": 14,
+           "color": "$colors.text",
+           "font": "cairoBold"
+          }
+         },
+         {
+          "id": "liveHintL",
+          "type": "text",
+          "props": {
+           "text": "يُعرض الآن",
+           "size": 12,
+           "color": "$colors.text2",
+           "font": "cairo"
+          }
+         }
+        ]
+       },
+       {
+        "id": "vdivL",
+        "type": "divider",
+        "props": {
+         "vertical": true,
+         "color": "$colors.line",
+         "thickness": 1,
+         "height": 34
+        }
+       },
+       {
+        "id": "actsL",
+        "type": "row",
+        "props": {
+         "spacing": 6
+        },
+        "children": [
+         {
+          "id": "subsL",
+          "type": "iconButton",
+          "props": {
+           "icon": "subtitlesOutline",
+           "size": 46,
+           "iconSize": 26,
+           "iconColor": "$colors.text",
+           "shape": "circle",
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.08,
+           "label": "الترجمة",
+           "background": "#00000000",
+           "border": {
+            "width": 0,
+            "color": "#00000000"
+           }
+          },
+          "on": {
+           "click": {
+            "action": "player.openSubtitles"
+           }
+          }
+         },
+         {
+          "id": "qaL",
+          "type": "iconButton",
+          "props": {
+           "icon": "settingsOutline",
+           "size": 46,
+           "iconSize": 26,
+           "iconColor": "$colors.text",
+           "shape": "circle",
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.08,
+           "label": "الجودة والصوت",
+           "background": "#00000000",
+           "border": {
+            "width": 0,
+            "color": "#00000000"
+           }
+          },
+          "on": {
+           "click": {
+            "action": "player.openTrackSelection"
+           }
+          }
+         },
+         {
+          "id": "aspectL",
+          "type": "iconButton",
+          "props": {
+           "icon": "aspectRatioOutline",
+           "size": 46,
+           "iconSize": 26,
+           "iconColor": "$colors.text",
+           "shape": "circle",
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.08,
+           "label": "حجم الشاشة",
+           "background": "#00000000",
+           "border": {
+            "width": 0,
+            "color": "#00000000"
+           }
+          },
+          "when": {
+           "action": "player.setResizeMode"
+          },
+          "on": {
+           "click": {
+            "action": "ui.set",
+            "args": {
+             "key": "sheet",
+             "value": "aspect"
+            }
+           }
+          }
+         },
+         {
+          "id": "moreL",
+          "type": "iconButton",
+          "props": {
+           "icon": "moreOutline",
+           "size": 46,
+           "iconSize": 26,
+           "iconColor": "$colors.text",
+           "shape": "circle",
+           "focusBackground": "$colors.goldSoft",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           },
+           "focusScale": 1.08,
+           "label": "المزيد",
+           "background": "#00000000",
+           "border": {
+            "width": 0,
+            "color": "#00000000"
+           }
+          },
+          "on": {
+           "click": {
+            "action": "ui.set",
+            "args": {
+             "key": "sheet",
+             "value": "more"
+            }
+           }
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "aspectSheetL",
+    "type": "sheet",
+    "props": {
+     "edge": "end",
+     "width": 380,
+     "height": "fill",
+     "background": "$colors.glassSheet",
+     "padding": [
+      22,
+      22,
+      22,
+      16
+     ],
+     "scrim": "#73000000",
+     "border": {
+      "width": 1,
+      "color": "$colors.line"
+     },
+     "open": false
+    },
+    "on": {
+     "dismiss": {
+      "action": "ui.set",
+      "args": {
+       "key": "sheet",
+       "value": "none"
+      }
+     }
+    },
+    "children": [
+     {
+      "id": "asTL",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 10,
+       "padding": [
+        0,
+        0,
+        0,
+        10
+       ]
+      },
+      "children": [
+       {
+        "id": "asTLBar",
+        "type": "box",
+        "props": {
+         "width": 4,
+         "height": 20,
+         "radius": 2,
+         "background": "$gradients.goldV"
+        }
+       },
+       {
+        "id": "asTLT",
+        "type": "text",
+        "props": {
+         "text": "حجم الشاشة",
+         "size": 19,
+         "color": "$colors.text",
+         "font": "cairoBold"
+        }
+       },
+       {
+        "id": "asTLSp",
+        "type": "spacer",
+        "props": {
+         "weight": 1
+        }
+       },
+       {
+        "id": "asTLX",
+        "type": "iconButton",
+        "props": {
+         "icon": "closeOutline",
+         "size": 38,
+         "iconSize": 20,
+         "iconColor": "$colors.text2",
+         "shape": "circle",
+         "background": "$colors.glass2",
+         "focusBorder": {
+          "width": 2,
+          "color": "$colors.gold"
+         },
+         "label": "إغلاق"
+        },
+        "on": {
+         "click": {
+          "action": "ui.set",
+          "args": {
+           "key": "sheet",
+           "value": "none"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "asHintL",
+      "type": "text",
+      "props": {
+       "text": "لا يتم مطّ الصورة افتراضياً؛ اختر طريقة العرض المناسبة.",
+       "size": 12,
+       "color": "$colors.text2",
+       "font": "cairo",
+       "padding": [
+        0,
+        0,
+        0,
+        12
+       ]
+      }
+     },
+     {
+      "id": "asListL",
+      "type": "column",
+      "props": {
+       "width": "fill",
+       "spacing": 8
+      },
+      "children": [
+       {
+        "id": "asFitL",
+        "type": "listItem",
+        "props": {
+         "title": "ملاءمة",
+         "icon": "aspectRatioOutline",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A",
+         "subtitle": "عرض الصورة كاملة بدون قص"
+        },
+        "on": {
+         "click": {
+          "action": "player.setResizeMode",
+          "args": {
+           "mode": "fit"
+          }
+         }
+        },
+        "variants": [
+         {
+          "when": {
+           "eq": [
+            "player.resizeMode",
+            "fit"
+           ]
+          },
+          "props": {
+           "selected": true
+          }
+         }
+        ]
+       },
+       {
+        "id": "asFillL",
+        "type": "listItem",
+        "props": {
+         "title": "ملء الشاشة",
+         "icon": "fullscreenOutline",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A",
+         "subtitle": "ملء الشاشة مع قص الأطراف"
+        },
+        "on": {
+         "click": {
+          "action": "player.setResizeMode",
+          "args": {
+           "mode": "fill"
+          }
+         }
+        },
+        "variants": [
+         {
+          "when": {
+           "eq": [
+            "player.resizeMode",
+            "fill"
+           ]
+          },
+          "props": {
+           "selected": true
+          }
+         }
+        ]
+       },
+       {
+        "id": "asZoomL",
+        "type": "listItem",
+        "props": {
+         "title": "تكبير",
+         "icon": "add",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A",
+         "subtitle": "تكبير الصورة"
+        },
+        "on": {
+         "click": {
+          "action": "player.setResizeMode",
+          "args": {
+           "mode": "zoom"
+          }
+         }
+        },
+        "variants": [
+         {
+          "when": {
+           "eq": [
+            "player.resizeMode",
+            "zoom"
+           ]
+          },
+          "props": {
+           "selected": true
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "variants": [
+     {
+      "when": {
+       "eq": [
+        "ui.sheet",
+        "aspect"
+       ]
+      },
+      "props": {
+       "open": true
+      }
+     }
+    ]
+   },
+   {
+    "id": "moreSheetL",
+    "type": "sheet",
+    "props": {
+     "edge": "end",
+     "width": 380,
+     "height": "fill",
+     "background": "$colors.glassSheet",
+     "padding": [
+      22,
+      22,
+      22,
+      16
+     ],
+     "scrim": "#73000000",
+     "border": {
+      "width": 1,
+      "color": "$colors.line"
+     },
+     "open": false
+    },
+    "on": {
+     "dismiss": {
+      "action": "ui.set",
+      "args": {
+       "key": "sheet",
+       "value": "none"
+      }
+     }
+    },
+    "children": [
+     {
+      "id": "mTL",
+      "type": "row",
+      "props": {
+       "width": "fill",
+       "spacing": 10,
+       "padding": [
+        0,
+        0,
+        0,
+        10
+       ]
+      },
+      "children": [
+       {
+        "id": "mTLBar",
+        "type": "box",
+        "props": {
+         "width": 4,
+         "height": 20,
+         "radius": 2,
+         "background": "$gradients.goldV"
+        }
+       },
+       {
+        "id": "mTLT",
+        "type": "text",
+        "props": {
+         "text": "المزيد",
+         "size": 19,
+         "color": "$colors.text",
+         "font": "cairoBold"
+        }
+       },
+       {
+        "id": "mTLSp",
+        "type": "spacer",
+        "props": {
+         "weight": 1
+        }
+       },
+       {
+        "id": "mTLX",
+        "type": "iconButton",
+        "props": {
+         "icon": "closeOutline",
+         "size": 38,
+         "iconSize": 20,
+         "iconColor": "$colors.text2",
+         "shape": "circle",
+         "background": "$colors.glass2",
+         "focusBorder": {
+          "width": 2,
+          "color": "$colors.gold"
+         },
+         "label": "إغلاق"
+        },
+        "on": {
+         "click": {
+          "action": "ui.set",
+          "args": {
+           "key": "sheet",
+           "value": "none"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "id": "mScrollL",
+      "type": "column",
+      "props": {
+       "width": "fill",
+       "weight": 1,
+       "scroll": true,
+       "spacing": 8
+      },
+      "children": [
+       {
+        "id": "mvserversL",
+        "type": "listItem",
+        "props": {
+         "title": "المصادر",
+         "icon": "serverOutline",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A"
+        },
+        "on": {
+         "click": {
+          "action": "player.openFallbackServers"
+         }
+        },
+        "when": {
+         "action": "player.openFallbackServers"
+        }
+       },
+       {
+        "id": "mvepisodesL",
+        "type": "listItem",
+        "props": {
+         "title": "المواسم والحلقات",
+         "icon": "tvOutline",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A"
+        },
+        "on": {
+         "click": {
+          "action": "player.openEpisodes"
+         }
+        },
+        "when": {
+         "action": "player.openEpisodes"
+        }
+       },
+       {
+        "id": "mvchannelsL",
+        "type": "listItem",
+        "props": {
+         "title": "القنوات",
+         "icon": "gridOutline",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A"
+        },
+        "on": {
+         "click": {
+          "action": "player.openChannels"
+         }
+        },
+        "when": {
+         "action": "player.openChannels"
+        }
+       },
+       {
+        "id": "spLL",
+        "type": "text",
+        "props": {
+         "text": "سرعة التشغيل",
+         "size": 13,
+         "color": "$colors.text2",
+         "font": "cairoSemi",
+         "padding": [
+          2,
+          4,
+          2,
+          2
+         ]
+        }
+       },
+       {
+        "id": "speedsL",
+        "type": "row",
+        "props": {
+         "width": "fill",
+         "spacing": 8,
+         "scroll": true
+        },
+        "children": [
+         {
+          "id": "sp0_5L",
+          "type": "chip",
+          "props": {
+           "label": "0.5×",
+           "size": 13,
+           "font": "cairoBold",
+           "color": "$colors.text",
+           "direction": "ltr",
+           "background": "$colors.glass2",
+           "radius": 999,
+           "padding": [
+            14,
+            7
+           ],
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "selectedBackground": "$gradients.gold",
+           "selectedColor": "$colors.ink",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           }
+          },
+          "on": {
+           "click": {
+            "action": "player.setSpeed",
+            "args": {
+             "speed": 0.5
+            }
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "eq": [
+              "player.speed",
+              0.5
+             ]
+            },
+            "props": {
+             "selected": true
+            }
+           }
+          ]
+         },
+         {
+          "id": "sp0_75L",
+          "type": "chip",
+          "props": {
+           "label": "0.75×",
+           "size": 13,
+           "font": "cairoBold",
+           "color": "$colors.text",
+           "direction": "ltr",
+           "background": "$colors.glass2",
+           "radius": 999,
+           "padding": [
+            14,
+            7
+           ],
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "selectedBackground": "$gradients.gold",
+           "selectedColor": "$colors.ink",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           }
+          },
+          "on": {
+           "click": {
+            "action": "player.setSpeed",
+            "args": {
+             "speed": 0.75
+            }
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "eq": [
+              "player.speed",
+              0.75
+             ]
+            },
+            "props": {
+             "selected": true
+            }
+           }
+          ]
+         },
+         {
+          "id": "sp1_0L",
+          "type": "chip",
+          "props": {
+           "label": "1×",
+           "size": 13,
+           "font": "cairoBold",
+           "color": "$colors.text",
+           "direction": "ltr",
+           "background": "$colors.glass2",
+           "radius": 999,
+           "padding": [
+            14,
+            7
+           ],
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "selectedBackground": "$gradients.gold",
+           "selectedColor": "$colors.ink",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           }
+          },
+          "on": {
+           "click": {
+            "action": "player.setSpeed",
+            "args": {
+             "speed": 1.0
+            }
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "eq": [
+              "player.speed",
+              1.0
+             ]
+            },
+            "props": {
+             "selected": true
+            }
+           }
+          ]
+         },
+         {
+          "id": "sp1_25L",
+          "type": "chip",
+          "props": {
+           "label": "1.25×",
+           "size": 13,
+           "font": "cairoBold",
+           "color": "$colors.text",
+           "direction": "ltr",
+           "background": "$colors.glass2",
+           "radius": 999,
+           "padding": [
+            14,
+            7
+           ],
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "selectedBackground": "$gradients.gold",
+           "selectedColor": "$colors.ink",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           }
+          },
+          "on": {
+           "click": {
+            "action": "player.setSpeed",
+            "args": {
+             "speed": 1.25
+            }
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "eq": [
+              "player.speed",
+              1.25
+             ]
+            },
+            "props": {
+             "selected": true
+            }
+           }
+          ]
+         },
+         {
+          "id": "sp1_5L",
+          "type": "chip",
+          "props": {
+           "label": "1.5×",
+           "size": 13,
+           "font": "cairoBold",
+           "color": "$colors.text",
+           "direction": "ltr",
+           "background": "$colors.glass2",
+           "radius": 999,
+           "padding": [
+            14,
+            7
+           ],
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "selectedBackground": "$gradients.gold",
+           "selectedColor": "$colors.ink",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           }
+          },
+          "on": {
+           "click": {
+            "action": "player.setSpeed",
+            "args": {
+             "speed": 1.5
+            }
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "eq": [
+              "player.speed",
+              1.5
+             ]
+            },
+            "props": {
+             "selected": true
+            }
+           }
+          ]
+         },
+         {
+          "id": "sp2_0L",
+          "type": "chip",
+          "props": {
+           "label": "2×",
+           "size": 13,
+           "font": "cairoBold",
+           "color": "$colors.text",
+           "direction": "ltr",
+           "background": "$colors.glass2",
+           "radius": 999,
+           "padding": [
+            14,
+            7
+           ],
+           "border": {
+            "width": 1,
+            "color": "$colors.line"
+           },
+           "selectedBackground": "$gradients.gold",
+           "selectedColor": "$colors.ink",
+           "focusBorder": {
+            "width": 2,
+            "color": "$colors.gold"
+           }
+          },
+          "on": {
+           "click": {
+            "action": "player.setSpeed",
+            "args": {
+             "speed": 2.0
+            }
+           }
+          },
+          "variants": [
+           {
+            "when": {
+             "eq": [
+              "player.speed",
+              2.0
+             ]
+            },
+            "props": {
+             "selected": true
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "id": "mDivL",
+        "type": "divider",
+        "props": {
+         "color": "#14FFFFFF",
+         "thickness": 1,
+         "padding": [
+          0,
+          8
+         ]
+        }
+       },
+       {
+        "id": "mPrimaryL",
+        "type": "listItem",
+        "props": {
+         "title": "السيرفرات الرئيسية",
+         "icon": "serverOutline",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A",
+         "subtitle": "قائمة السيرفرات الأساسية لهذا العمل"
+        },
+        "on": {
+         "click": {
+          "action": "player.openPrimaryServers"
+         }
+        }
+       },
+       {
+        "id": "mAudioL",
+        "type": "listItem",
+        "props": {
+         "title": "مصدر صوت خارجي",
+         "icon": "audioOutline",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A",
+         "subtitle": "دبلجة أو مسار صوت من مصدر آخر"
+        },
+        "on": {
+         "click": {
+          "action": "player.openAudioSource"
+         }
+        }
+       },
+       {
+        "id": "mNextL",
+        "type": "listItem",
+        "props": {
+         "title": "الحلقة التالية",
+         "icon": "skipNextOutline",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A"
+        },
+        "on": {
+         "click": {
+          "action": "player.playNextEpisode"
+         }
+        }
+       },
+       {
+        "id": "mPipL",
+        "type": "listItem",
+        "props": {
+         "title": "صورة داخل صورة",
+         "icon": "pipOutline",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A"
+        },
+        "on": {
+         "click": {
+          "action": "player.enterPictureInPicture"
+         }
+        }
+       },
+       {
+        "id": "mHdrL",
+        "type": "listItem",
+        "props": {
+         "title": "فلتر HDR",
+         "icon": "hdrOutline",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A",
+         "subtitle": "لو واجهت تقطعات في المشاهدة أثناء تفعيل HDR يرجى إغلاقه"
+        },
+        "on": {
+         "click": {
+          "action": "player.toggleHdr"
+         }
+        },
+        "variants": [
+         {
+          "when": {
+           "truthy": "player.hdrOn"
+          },
+          "props": {
+           "selected": true,
+           "trailing": "مفعّل"
+          }
+         }
+        ]
+       },
+       {
+        "id": "mLockL",
+        "type": "listItem",
+        "props": {
+         "title": "قفل عناصر التحكم",
+         "icon": "lockOutline",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A"
+        },
+        "on": {
+         "click": {
+          "action": "player.toggleLock"
+         }
+        }
+       },
+       {
+        "id": "mErrL",
+        "type": "listItem",
+        "props": {
+         "title": "معلومات الخطأ",
+         "icon": "infoOutline",
+         "iconColor": "$colors.gold",
+         "titleColor": "$colors.text",
+         "titleSize": 15,
+         "padding": [
+          14,
+          12
+         ],
+         "radius": 16,
+         "width": "fill",
+         "background": "$colors.glass1",
+         "border": {
+          "width": 1,
+          "color": "#14FFFFFF"
+         },
+         "focusBackground": "$colors.goldSoft",
+         "focusBorder": {
+          "width": 1.5,
+          "color": "$colors.gold"
+         },
+         "focusScale": 1.0,
+         "subtitleColor": "$colors.text2",
+         "selectedColor": "$colors.gold",
+         "selectedBackground": "#1FF4C84A"
+        },
+        "on": {
+         "click": {
+          "action": "player.showErrorDetails"
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "variants": [
+     {
+      "when": {
+       "eq": [
+        "ui.sheet",
+        "more"
+       ]
+      },
+      "props": {
+       "open": true
+      }
+     }
+    ]
+   }
+  ]
+ }
+}
