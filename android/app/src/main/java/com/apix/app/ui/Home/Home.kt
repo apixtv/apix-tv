@@ -128,28 +128,16 @@ fun HomeRoot(onOpenLive: () -> Unit) {
                         ).show()
                     }
                 },
-                onSettings = { page = HomePage.Settings },
-                onThemes = { page = HomePage.Themes }
+                onSettings = { page = HomePage.Settings }
             )
 
             HomePage.Movies -> HomeScreen(
                 onLive = onOpenLive,
                 onMovies = { page = HomePage.Home },
-                onSettings = { page = HomePage.Settings },
-                onThemes = { page = HomePage.Themes }
+                onSettings = { page = HomePage.Settings }
             )
 
-            HomePage.Settings -> SettingsScreen(
-                onBack = backToHome,
-                onOpenThemes = { page = HomePage.Themes }
-            )
-
-            HomePage.Themes -> {
-                var previewing by remember { mutableStateOf<com.apix.theme.core.ThemePackage?>(null) }
-                val pv = previewing
-                if (pv == null) com.apix.app.theme.ThemeManagerScreen(onBack = backToHome, onPreview = { previewing = it })
-                else com.apix.app.theme.ThemePreviewScreen(pv, onExit = { previewing = null })
-            }
+            HomePage.Settings -> SettingsScreen(onBack = backToHome)
         }
     }
 }
@@ -157,8 +145,7 @@ fun HomeRoot(onOpenLive: () -> Unit) {
 private enum class HomePage {
     Home,
     Movies,
-    Settings,
-    Themes
+    Settings
 }
 
 
@@ -169,7 +156,7 @@ private fun HomeScreen(
     onLive: () -> Unit,
     onMovies: () -> Unit,
     onSettings: () -> Unit,
-    onThemes: () -> Unit = {}
+    @Suppress("UNUSED_PARAMETER") onThemes: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var now by remember { mutableStateOf(Date()) }
@@ -201,7 +188,7 @@ private fun HomeScreen(
                     openLive = onLive, openMovies = onMovies, openSettings = onSettings,
                     openNotifications = { showNotificationsDialog = true },
                     openProfile = { showProfileDialog = true },
-                    openThemes = onThemes,
+                    openThemes = {},
                 ),
             )
             if (showProfileDialog) ProfileDialog(onDismiss = { showProfileDialog = false })

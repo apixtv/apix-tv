@@ -264,6 +264,15 @@ public class SupabaseDataManager {
         }
     }
 
+    /** Fetch one system_settings value object by key (null on network error or when missing). */
+    public static JSONObject fetchSettingValue(String key) throws Exception {
+        String json = restGet("/rest/v1/system_settings?key=eq." + key + "&select=value");
+        JSONArray arr = new JSONArray(json);
+        if (arr.length() == 0) return new JSONObject();
+        JSONObject v = arr.getJSONObject(0).optJSONObject("value");
+        return v != null ? v : new JSONObject();
+    }
+
     /** Fetch app settings (e.g. showSettingsSection). */
     public static JSONObject fetchAppSettings() {
         try {

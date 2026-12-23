@@ -16,7 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onOpenThemes: (() -> Unit)? = null) {
+fun SettingsScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("gate_prefs", 0) }
@@ -63,17 +63,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpenThemes: (() -> Unit)? = null) {
                         (context as? Activity)?.finish()
                     }
                 ) { Text("تغيير الكود / تسجيل الخروج") }
-            }
-        }
-
-        if (onOpenThemes != null) {
-            Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium) {
-                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("المظهر والثيمات", color = Gold, style = MaterialTheme.typography.titleLarge)
-                    val active = com.apix.app.theme.AndroidThemeEngine.active
-                    Text(active?.let { "الثيم الحالي: ${it.manifest.name}" } ?: "المظهر الحالي: الكلاسيكي")
-                    Button(onClick = onOpenThemes) { Text("إدارة الثيمات") }
-                }
             }
         }
 

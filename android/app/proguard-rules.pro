@@ -135,3 +135,12 @@
 
 -keep class com.apix.app.StreamConfig { *; }
 -keepclassmembers class com.apix.app.StreamConfig { *; }
+
+
+# ── Theme engine: never shrink, obfuscate or optimise it. Its catalogue, parser and
+#    renderer look things up by name at runtime, so R8 must leave it untouched.
+-keep class com.apix.theme.** { *; }
+-keepnames class com.apix.theme.** { *; }
+-keep class com.apix.app.theme.** { *; }
+-keep class com.apix.app.CrashReportActivity { *; }
+-dontwarn com.apix.theme.**

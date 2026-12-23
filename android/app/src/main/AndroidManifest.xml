@@ -71,6 +71,14 @@
         android:networkSecurityConfig="@xml/network_security_config"
         tools:targetApi="31">
 
+        <!-- Shows the error report instead of closing silently on an app crash. -->
+        <activity
+            android:name=".CrashReportActivity"
+            android:process=":crash"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.TVPlus.NoActionBar" />
+
         <!-- Splash Activity (Entry Point) -->
         <activity
             android:name=".SplashActivity"

@@ -8,6 +8,7 @@ import NotificationManager from '@/components/admin/NotificationManager';
 import AdConfigManager from '@/components/admin/AdConfigManager';
 import SecurityConfigManager from '@/components/admin/SecurityConfigManager';
 import AppUpdateManager from '@/components/admin/AppUpdateManager';
+import AppThemeManager from '@/components/admin/AppThemeManager';
 import IosUpdateManager from '@/components/admin/IosUpdateManager';
 import PlayerHdrSettings from '@/components/admin/PlayerHdrSettings';
 import WindowsUpdateManager from '@/components/admin/WindowsUpdateManager';
@@ -284,6 +285,7 @@ const AdminDashboard: React.FC = () => {
               {/* Full system settings: Import JSON + Bulk offline cache + Encrypt + GitHub + behavior */}
               <SystemSettingsManager />
               <AppUpdateManager />
+              <AppThemeManager />
               <IosUpdateManager />
               <WindowsUpdateManager />
               <PlayerHdrSettings />

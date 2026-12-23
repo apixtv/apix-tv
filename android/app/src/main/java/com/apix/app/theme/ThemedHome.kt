@@ -45,7 +45,8 @@ fun ThemedHome(pkg: ThemePackage, time: String, date: String, unread: Int, actio
     val host = remember(preview) {
         object : ThemeActionHost {
             override fun isAvailable(actionId: String) = actionId in setOf(
-                "app.openLive", "app.openMovies", "app.openSettings", "app.openNotifications", "app.openProfile", "app.openThemes")
+                "app.openLive", "app.openMovies", "app.openSettings", "app.openNotifications", "app.openProfile")
+            // Themes are chosen in the admin panel, so a theme's own "themes" button is hidden.
             override fun invoke(actionId: String, args: Map<String, Any?>) {
                 if (preview) return // preview shows the design; navigation stays in the manager
                 when (actionId) {

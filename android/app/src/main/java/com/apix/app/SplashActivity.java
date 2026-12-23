@@ -65,8 +65,7 @@ public class SplashActivity extends AppCompatActivity {
         updateInstallButton = findViewById(R.id.update_install_button);
         updateSkipButton = findViewById(R.id.update_skip_button);
 
-        statusText.setVisibility(View.VISIBLE);
-        statusText.setText("التحقق من إذن الإشعارات...");
+        statusText.setText("");
         AdManager.refreshCacheAsync(this);
 
         ensureNotificationPermissionThenBoot();
@@ -382,6 +381,28 @@ public class SplashActivity extends AppCompatActivity {
             } else {
                 displayMode = getSharedPreferences("apix_display", MODE_PRIVATE).getString("mode", "hybrid");
             }
+
+            // Server-applied theme: the panel picks Classic or an uploaded package. A new or
+            // changed package is downloaded once here (with the thin boot bar), verified and
+            // applied before the first screen opens; any failure keeps the current design.
+            try {
+                com.apix.app.theme.ServerThemeSync.sync(SplashActivity.this, new com.apix.app.theme.ServerThemeSync.Listener() {
+                    @Override public void onDownloadStart(String name) {
+                        runOnUiThread(() -> {
+                            progressBar.setProgress(0);
+                            progressBar.setVisibility(View.VISIBLE);
+                            statusText.setText("جارٍ تجهيز المظهر الجديد");
+                            statusText.setVisibility(View.VISIBLE);
+                        });
+                    }
+                    @Override public void onProgress(int percent) {
+                        runOnUiThread(() -> progressBar.setProgress(percent));
+                    }
+                    @Override public void onDone() {
+                        runOnUiThread(() -> { progressBar.setProgress(100); statusText.setVisibility(View.INVISIBLE); });
+                    }
+                });
+            } catch (Throwable themeError) { Log.w(TAG, "Theme sync failed", themeError); }
 
             GateActivity.revalidateBypass(SplashActivity.this, currentCode);
             boolean bypassed = GateActivity.isBypassed(SplashActivity.this);

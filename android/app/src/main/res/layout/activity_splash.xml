@@ -4,47 +4,48 @@
     android:layout_height="match_parent"
     android:background="@color/black">
 
+    <!-- iPhone-style start: logo with a light sweep, a thin bar only while real work runs. -->
     <LinearLayout
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
         android:orientation="vertical"
-        android:gravity="center"
+        android:gravity="center_horizontal"
         android:padding="32dp">
 
-        <!-- App Name only - no icon -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="APiX"
-            android:textColor="@color/gold_accent"
-            android:textSize="36sp"
-            android:textStyle="bold" />
+        <com.apix.app.theme.SplashLogoView
+            android:id="@+id/splash_logo"
+            android:layout_width="170dp"
+            android:layout_height="wrap_content" />
 
         <ProgressBar
             android:id="@+id/splash_progress"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginTop="24dp"
-            android:indeterminateTint="@color/gold_accent" />
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="150dp"
+            android:layout_height="4dp"
+            android:layout_marginTop="56dp"
+            android:indeterminate="false"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/splash_progress_bar"
+            android:visibility="invisible" />
 
         <TextView
             android:id="@+id/splash_status"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text=""
-            android:textColor="#888888"
-            android:textSize="14sp"
-            android:visibility="gone"
-            android:layout_marginTop="12dp" />
+            android:textColor="#8E8E93"
+            android:textSize="13sp"
+            android:visibility="invisible"
+            android:layout_marginTop="14dp" />
 
         <TextView
             android:id="@+id/splash_error"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#FF4444"
-            android:textSize="18sp"
-            android:textStyle="bold"
+            android:textColor="#FF453A"
+            android:textSize="16sp"
             android:gravity="center"
             android:visibility="gone"
             android:layout_marginTop="24dp" />

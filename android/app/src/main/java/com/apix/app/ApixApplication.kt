@@ -20,6 +20,10 @@ class ApixApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        // The crash screen runs in its own process and needs none of the startup below.
+        val proc = if (android.os.Build.VERSION.SDK_INT >= 28) getProcessName() else ""
+        if (proc.endsWith(":crash")) return
+        CrashReportActivity.install(this)
         com.apix.app.ui.Home.Movies.data.DashboardRefresh.schedule(applicationContext)
         com.apix.app.security.InterceptionGuard.start(applicationContext)
         // Mark TV-Box hardware BEFORE loading libv (sec.cpp reads apix.is_tv
