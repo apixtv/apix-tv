@@ -30,6 +30,9 @@ class ThemeRepository(
     private val stagingDir = File(root, "staging")
     private val stateFile = File(root, "state.json")
     private val cache = HashMap<String, ThemePackage>()
+    /** Why the last [load] returned null (for the app's failure report). */
+    @Volatile var lastLoadError: String? = null
+        private set
 
     init { themesDir.mkdirs(); stagingDir.listFiles()?.forEach { it.deleteRecursively() } }
 
@@ -77,8 +80,10 @@ class ThemeRepository(
         return try {
             val hashes = ThemeIntegrity.hashDir(dir).filterKeys { it != ".installed.json" }
             val trust = ThemeIntegrity.verify(dir, hashes, trustStore.copy(allowUntrusted = true))
-            ThemePackageParser(platform, capabilities()).parse(dir, trust).also { cache[themeId] = it }
-        } catch (_: Exception) { null }
+            ThemePackageParser(platform, capabilities()).parse(dir, trust).also { cache[themeId] = it; lastLoadError = null }
+        } catch (e: ThemeValidationException) {
+            lastLoadError = "$themeId: " + e.issues.take(30).joinToString("\n") { "[${it.code}] ${it.path}: ${it.message}" }; null
+        } catch (e: Exception) { lastLoadError = "$themeId: $e"; null }
     }
 
     @Synchronized fun installed(): List<InstalledTheme> = themesDir.listFiles().orEmpty().filter { it.isDirectory }.mapNotNull { d ->

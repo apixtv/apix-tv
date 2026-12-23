@@ -1,7 +1,11 @@
 name: Build Android App
 
+# Automatic release build on every change to main. The debug APK has its own manual
+# workflow (Android Debug) so it no longer runs on every push.
+
 on:
   push:
+    branches: [main]
     paths:
       - 'android/**'
       - 'shared/**'
@@ -90,37 +94,6 @@ jobs:
             2>&1 | tee build.log
           echo "=== RELEASE BUILD COMPLETED (APK + AAB) ==="
 
-      - name: Build Debug APK
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
-          EXTERNAL_PANEL_DECRYPTION_KEY: ${{ secrets.EXTERNAL_PANEL_DECRYPTION_KEY }}
-          ENCRYPTION_SECRET_KEY: ${{ secrets.ENCRYPTION_SECRET_KEY }}
-          APP_API_HMAC_SECRET: ${{ secrets.APP_API_HMAC_SECRET }}
-          WORKER_URL: ${{ secrets.WORKER_URL }}
-          WORKER_PINS: ${{ secrets.WORKER_PINS }}
-          CLOUD_URL: ${{ secrets.CLOUD_URL }}
-          CLOUD_ANON_KEY: ${{ secrets.CLOUD_ANON_KEY }}
-        working-directory: ./android
-        shell: bash
-        run: |
-          set -o pipefail
-          chmod +x ./gradlew
-          SIGN_ARGS=()
-          if [ -n "$KEYSTORE_BASE64" ] && [ -f app/ci-release.keystore ]; then
-            SIGN_ARGS+=( \
-              "-Pandroid.injected.signing.store.file=$(pwd)/app/ci-release.keystore" \
-              "-Pandroid.injected.signing.store.password=$KEYSTORE_PASSWORD" \
-              "-Pandroid.injected.signing.key.alias=$KEY_ALIAS" \
-              "-Pandroid.injected.signing.key.password=$KEY_PASSWORD" \
-            )
-          fi
-          ./gradlew --no-daemon :app:testDebugUnitTest assembleDebug --stacktrace --console=plain "${SIGN_ARGS[@]}" 2>&1 | tee -a build.log
-          echo "=== DEBUG BUILD COMPLETED (signed with release keystore when provided) ==="
-
       - name: Show errors on failure
         if: failure()
         working-directory: ./android
@@ -158,14 +131,6 @@ jobs:
         with:
           name: APiX-Release-AAB
           path: android/app/build/outputs/bundle/release/app-release.aab
-          if-no-files-found: warn
-          retention-days: 30
-
-      - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: APiX-App
-          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: warn
           retention-days: 30
 

@@ -386,7 +386,7 @@ public class SplashActivity extends AppCompatActivity {
             // changed package is downloaded once here (with the thin boot bar), verified and
             // applied before the first screen opens; any failure keeps the current design.
             try {
-                com.apix.app.theme.ServerThemeSync.sync(SplashActivity.this, new com.apix.app.theme.ServerThemeSync.Listener() {
+                com.apix.app.theme.ServerThemeSync.syncAndReport(SplashActivity.this, new com.apix.app.theme.ServerThemeSync.Listener() {
                     @Override public void onDownloadStart(String name) {
                         runOnUiThread(() -> {
                             progressBar.setProgress(0);
