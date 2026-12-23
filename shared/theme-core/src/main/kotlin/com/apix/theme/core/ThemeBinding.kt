@@ -10,7 +10,9 @@ package com.apix.theme.core
  */
 object ThemeBinding {
     private val PATH = Regex("^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+){0,12}$")
-    private val TEMPLATE = Regex("\\{\\{\\s*([^{}]{1,200}?)\\s*}}")
+    // Every brace is escaped: Android's ICU regex engine rejects an unescaped `}`
+    // (the desktop JVM accepts it), which crashed ThemeBinding's initializer on devices.
+    private val TEMPLATE = Regex("\\{\\{\\s*([^\\{\\}]{1,200}?)\\s*\\}\\}")
     private val FILTER = Regex("^([a-zA-Z]+)(?::'([^']{0,60})')?$")
     val FILTERS = setOf("time", "upper", "lower", "count", "default", "percent", "number", "year", "first", "isolate")
 
