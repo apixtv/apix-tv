@@ -33,6 +33,8 @@ object AndroidThemeEngine {
     private val TRUSTED_KEYS: Map<String, ByteArray> = emptyMap()
 
     @Volatile private var repo: ThemeRepository? = null
+    /** Screens of the active theme disabled after a crash (cached; reset on refresh). */
+    @Volatile private var disabled: Set<String>? = null
     var active by mutableStateOf<ThemePackage?>(null)
         private set
     /** Set when the previous launch crashed while drawing a theme and we fell back. */
@@ -62,6 +64,7 @@ object AndroidThemeEngine {
     }
 
     fun refresh(context: Context) {
+        disabled = null
         active = runCatching { repository(context).activePackage() }.getOrNull()
         runCatching { ApixSkin.apply(active, context.applicationContext) }
     }
@@ -69,9 +72,15 @@ object AndroidThemeEngine {
     /** The active theme (for skins of native screens) — loads the repository on first use. */
     fun current(context: Context): ThemePackage? { repository(context); return active }
 
+    /**
+     * The active theme when it draws [screenId]; null means "use the classic screen". A theme
+     * that lacks the screen, or whose screen crashed while drawing, is classic there only.
+     */
     fun activeFor(context: Context, screenId: String): ThemePackage? {
-        repository(context)
-        return active?.takeIf { screenId in it.screens }
+        val r = repository(context)
+        val pkg = active?.takeIf { screenId in it.screens } ?: return null
+        val off = disabled ?: runCatching { r.disabledScreens(pkg.manifest.themeId) }.getOrDefault(emptySet()).also { disabled = it }
+        return pkg.takeIf { screenId !in off }
     }
 
     fun environment(context: Context, widthDp: Int, heightDp: Int, rtl: Boolean): ThemeEnvironment {
@@ -89,8 +98,8 @@ object AndroidThemeEngine {
         )
     }
 
-    fun onRenderStart(context: Context, pkg: ThemePackage) = repository(context).beginRender(pkg.manifest.themeId)
-    fun onFirstFrame(context: Context, pkg: ThemePackage) = repository(context).confirmRender(pkg.manifest.themeId)
+    fun onRenderStart(context: Context, pkg: ThemePackage, screenId: String) = repository(context).beginRender(pkg.manifest.themeId, screenId)
+    fun onFirstFrame(context: Context, pkg: ThemePackage, screenId: String) = repository(context).confirmRender(pkg.manifest.themeId, screenId)
     fun asset(context: Context, pkg: ThemePackage): (String) -> File? = { repository(context).assetFile(pkg, it) }
 
     val services: ThemePlatformServices = object : ThemePlatformServices {

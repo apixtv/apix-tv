@@ -157,4 +157,69 @@ class ThemeEngineTest {
         assertTrue(ThemeConditions.eval(mapOf("all" to listOf(mapOf("formFactor" to "tv"), mapOf("orientation" to "landscape"))), env, data) { false })
         assertFalse(ThemeConditions.eval(mapOf("action" to "player.openEpisodes"), env, data) { false })
     }
+
+    // ── Runtime 1.3: partial themes ──────────────────────────────────────────────────────
+    private val twoScreens = """[{"id":"app.home","file":"screens/home.json"},{"id":"notifications","file":"screens/notifications.json"}]"""
+    private fun screenFile(id: String, root: String) = """{"schemaVersion":1,"screen":"$id","root":$root}""".toByteArray()
+
+    @Test fun brokenScreenIsSkippedWhileTheRestOfTheThemeInstalls() {
+        val r = repo()
+        val files = mapOf(
+            "manifest.json" to manifest(screens = twoScreens).toByteArray(), "tokens.json" to "{}".toByteArray(),
+            "screens/home.json" to home("""{"id":"t","type":"text","props":{"text":"ok"}}""").toByteArray(),
+            "screens/notifications.json" to screenFile("notifications", """{"id":"x","type":"noSuchComponent"}"""),
+        )
+        val res = r.importZip(zip(files))
+        assertTrue("$res", res is ThemeImportResult.Installed)
+        val pkg = r.load("tv.test.sample")!!
+        assertEquals(setOf("app.home"), pkg.screens.keys)
+    }
+
+    @Test fun rejectPolicyStillRejectsABrokenScreen() {
+        val man = manifest(screens = twoScreens).replace("\"missingScreen\":\"classic\"", "\"missingScreen\":\"reject\"")
+        val files = mapOf(
+            "manifest.json" to man.toByteArray(), "tokens.json" to "{}".toByteArray(),
+            "screens/home.json" to home("""{"id":"t","type":"text","props":{"text":"ok"}}""").toByteArray(),
+            "screens/notifications.json" to screenFile("notifications", """{"id":"x","type":"noSuchComponent"}"""),
+        )
+        rejected(repo().importZip(zip(files)))
+    }
+
+    @Test fun themeWithNoUsableScreenIsRejectedWithTheRealReason() {
+        rejected(repo().importZip(zip(pkg("""{"id":"x","type":"noSuchComponent"}"""))))
+    }
+
+    @Test fun screenFromANewerRuntimeIsIgnoredNotFatal() {
+        val screens = """[{"id":"app.home","file":"screens/home.json"},{"id":"future.screen","file":"screens/future.json"}]"""
+        val files = pkg("""{"id":"t","type":"text","props":{"text":"ok"}}""", manifest(screens = screens)) +
+            ("screens/future.json" to screenFile("future.screen", """{"id":"t","type":"text"}"""))
+        val res = repo().importZip(zip(files))
+        assertTrue("$res", res is ThemeImportResult.Installed)
+    }
+
+    @Test fun manifestAndSecurityProblemsStayFatalInPartialMode() {
+        // Bad manifest field and tampered checksums are never isolated to one screen.
+        rejected(repo().importZip(zip(pkg("""{"id":"t","type":"text"}""", manifest(extra = ""","bogus":1""")))))
+        rejected(repo().importZip(zip(pkg("""{"id":"t","type":"text"}"""), withChecksums = false)))
+    }
+
+    @Test fun crashInOneScreenDisablesOnlyThatScreen() {
+        val root = tmp(); val r = repo(root)
+        r.importZip(File(distDir(), "cineglass-night.zip"))
+        assertTrue(r.activate("tv.apix.cineglass-night").isSuccess)
+        r.beginRender("tv.apix.cineglass-night", "app.home"); r.confirmRender("tv.apix.cineglass-night", "app.home")
+        r.beginRender("tv.apix.cineglass-night", "player.native") // never confirmed: the process died
+        val again = repo(root)
+        assertEquals("tv.apix.cineglass-night", again.recoverFromCrash())
+        assertEquals("theme stays active", "tv.apix.cineglass-night", again.activeId())
+        assertEquals(setOf("player.native"), again.disabledScreens("tv.apix.cineglass-night"))
+        // The last remaining screen crashing too rolls the whole theme back.
+        again.beginRender("tv.apix.cineglass-night", "app.home")
+        val third = repo(root)
+        third.recoverFromCrash()
+        assertNull(third.activeId())
+        // Activating again gives every screen a new chance.
+        assertTrue(third.activate("tv.apix.cineglass-night").isSuccess)
+        assertTrue(third.disabledScreens("tv.apix.cineglass-night").isEmpty())
+    }
 }

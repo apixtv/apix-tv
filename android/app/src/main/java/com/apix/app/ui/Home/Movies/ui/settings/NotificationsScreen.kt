@@ -43,6 +43,29 @@ fun NotificationsScreen(state: ApixUiState, onBack: () -> Unit, onOpen: (String)
         }
         series + releases
     }
+    val themed = com.apix.app.theme.themeFor("notifications")
+    if (themed != null) {
+        val key = { e: FollowedEntry -> (if (e.series) "s:" else "r:") + e.key }
+        val items = entries.map { e ->
+            mapOf(
+                "id" to key(e), "title" to e.title, "detail" to e.detail,
+                "kind" to (if (e.series) "series" else "release"),
+                "kindLabel" to (if (e.series) "حلقات جديدة" else "موعد النزول"),
+                "isSeries" to e.series, "isRelease" to !e.series, "canOpen" to e.route.isNotBlank(),
+                "openLabel" to "فتح", "unfollowLabel" to "إيقاف",
+            )
+        }
+        com.apix.app.theme.ThemedAppScreen(themed, "notifications", mapOf("notifications" to mapOf(
+            "title" to "الإشعارات", "items" to items, "count" to items.size, "hasItems" to items.isNotEmpty(), "empty" to items.isEmpty(),
+            "seriesCount" to entries.count { it.series }, "releaseCount" to entries.count { !it.series },
+            "emptyText" to "لم تفعّل الجرس لأي مسلسل بعد. فعّله من صفحة المسلسل لتصلك إشعارات الحلقات الجديدة.",
+        )), mapOf(
+            "navigation.back" to com.apix.app.theme.themeAct { onBack() },
+            "notifications.open" to com.apix.app.theme.themeAct { a -> entries.firstOrNull { key(it) == a["id"]?.toString() }?.takeIf { it.route.isNotBlank() }?.let { onOpen(it.route) } },
+            "notifications.unfollow" to com.apix.app.theme.themeAct { a -> entries.firstOrNull { key(it) == a["id"]?.toString() }?.let { onUnfollow(it.series, it.key) } },
+        ))
+        return
+    }
     Column(Modifier.fillMaxSize().background(ApixBackground)) {
         AppTopBar("الإشعارات", onBack = onBack)
         if (entries.isEmpty()) {

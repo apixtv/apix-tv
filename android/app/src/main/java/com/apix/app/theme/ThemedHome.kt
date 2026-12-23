@@ -64,11 +64,11 @@ fun ThemedHome(pkg: ThemePackage, time: String, date: String, unread: Int, actio
         val env = remember(maxWidth, maxHeight) {
             AndroidThemeEngine.environment(context, maxWidth.value.toInt(), maxHeight.value.toInt(), rtl = (pkg.manifest.raw["direction"] as? String) != "ltr")
         }
-        remember(pkg) { if (!preview) AndroidThemeEngine.onRenderStart(context, pkg); 0 }
+        remember(pkg) { if (!preview) AndroidThemeEngine.onRenderStart(context, pkg, "app.home"); 0 }
         ThemeScreenView(
             pkg = pkg, screenId = "app.home", env = env, data = data, host = host,
             services = AndroidThemeEngine.services, assetResolver = AndroidThemeEngine.asset(context, pkg),
-            onFirstFrame = { if (!preview) AndroidThemeEngine.onFirstFrame(context, pkg) },
+            onFirstFrame = { if (!preview) AndroidThemeEngine.onFirstFrame(context, pkg, "app.home") },
         )
     }
 }

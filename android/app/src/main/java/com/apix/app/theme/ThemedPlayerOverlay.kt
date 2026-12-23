@@ -46,11 +46,11 @@ fun ThemedPlayerOverlay(pkg: ThemePackage, bridge: PlayerThemeBridge, modifier: 
         val env = remember(maxWidth, maxHeight) {
             AndroidThemeEngine.environment(context, maxWidth.value.toInt(), maxHeight.value.toInt(), rtl = (pkg.manifest.raw["direction"] as? String) != "ltr")
         }
-        remember(pkg) { AndroidThemeEngine.onRenderStart(context, pkg); 0 }
+        remember(pkg) { AndroidThemeEngine.onRenderStart(context, pkg, "player.native"); 0 }
         ThemeScreenView(
             pkg = pkg, screenId = "player.native", env = env, data = data, host = host,
             services = AndroidThemeEngine.services, assetResolver = AndroidThemeEngine.asset(context, pkg),
-            onFirstFrame = { AndroidThemeEngine.onFirstFrame(context, pkg) },
+            onFirstFrame = { AndroidThemeEngine.onFirstFrame(context, pkg, "player.native") },
             onSurfacesOpen = onSurfacesOpen,
         )
     }

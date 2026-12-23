@@ -113,6 +113,7 @@ class ThemeRepository(
     @Synchronized fun activate(themeId: String): Result<ThemePackage> {
         cache.remove(themeId)
         val pkg = load(themeId) ?: return Result.failure(IllegalStateException("Theme is missing or no longer valid"))
+        writeDisabled(themeId, emptySet())
         writeState(themeId, activeId())
         return Result.success(pkg)
     }
@@ -133,16 +134,56 @@ class ThemeRepository(
         return File(themesDir, themeId).deleteRecursively()
     }
 
-    // ── Crash recovery: a theme whose first frame never completes is rolled back on next start. ──
+    // ── Crash recovery, per screen ──
+    // Every themed screen is marked "pending" while its first frame is being drawn. If the
+    // process dies before the mark is cleared, the next start disables only those screens of
+    // that theme (the classic screen is used there); the rest of the theme keeps working. The
+    // theme is rolled back to the previous state only when none of its screens is left.
     private val pendingFile = File(root, "render.pending")
-    @Synchronized fun beginRender(themeId: String) { runCatching { pendingFile.writeText(themeId) } }
-    @Synchronized fun confirmRender(themeId: String) { if (runCatching { pendingFile.readText() }.getOrNull() == themeId) pendingFile.delete() }
-    /** Call once at startup, before rendering. Returns the theme id that was rolled back, if any. */
+    private val disabledFile = File(root, "disabled-screens.json")
+
+    private fun pendingLines(): MutableSet<String> =
+        runCatching { pendingFile.readLines().map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet() }.getOrNull() ?: mutableSetOf()
+    private fun writePending(lines: Set<String>) {
+        runCatching { if (lines.isEmpty()) pendingFile.delete() else pendingFile.writeText(lines.joinToString("\n")) }
+    }
+
+    @Synchronized fun beginRender(themeId: String, screenId: String = "*") {
+        writePending(pendingLines().apply { add("$themeId\t$screenId") })
+    }
+    @Synchronized fun confirmRender(themeId: String, screenId: String = "*") {
+        val l = pendingLines(); if (l.remove("$themeId\t$screenId") || l.remove(themeId)) writePending(l)
+    }
+
+    /** Screens of [themeId] that crashed while drawing; the app shows its classic screen there. */
+    @Synchronized fun disabledScreens(themeId: String): Set<String> =
+        runCatching { ThemeJson.parseObject(disabledFile.readText())[themeId].asList()?.mapNotNull { it as? String }?.toSet() }.getOrNull() ?: emptySet()
+
+    private fun writeDisabled(themeId: String, screens: Set<String>) {
+        val all = runCatching { ThemeJson.parseObject(disabledFile.readText()) }.getOrNull()?.let { LinkedHashMap(it) } ?: LinkedHashMap()
+        if (screens.isEmpty()) all.remove(themeId) else all[themeId] = screens.sorted()
+        runCatching { if (all.isEmpty()) disabledFile.delete() else disabledFile.writeText(ThemeJson.write(all)) }
+    }
+
+    /** A fresh activation (or re-import) gives every screen another chance. */
+    @Synchronized fun clearDisabled(themeId: String) = writeDisabled(themeId, emptySet())
+
+    /** Call once at startup, before rendering. Returns the theme id that was affected, if any. */
     @Synchronized fun recoverFromCrash(): String? {
-        val pending = runCatching { pendingFile.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
-        pendingFile.delete()
-        if (activeId() == pending) { rollback(pending); return pending }
-        return null
+        val lines = pendingLines().takeIf { it.isNotEmpty() } ?: return null
+        writePending(emptySet())
+        val active = activeId() ?: return null
+        val crashed = lines.mapNotNull { l ->
+            val (t, sc) = if ('\t' in l) l.substringBefore('\t') to l.substringAfter('\t') else l to "*"
+            sc.takeIf { t == active }
+        }
+        if (crashed.isEmpty()) return null
+        if ("*" in crashed) { rollback(active); return active }
+        val disabled = disabledScreens(active) + crashed
+        writeDisabled(active, disabled)
+        val pkg = load(active)
+        if (pkg == null || pkg.screens.keys.all { it in disabled }) { rollback(active); writeDisabled(active, emptySet()) }
+        return active
     }
 
     fun assetFile(pkg: ThemePackage, src: String): File? {

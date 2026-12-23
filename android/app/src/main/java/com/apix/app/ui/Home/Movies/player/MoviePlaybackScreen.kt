@@ -76,7 +76,34 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
     }
     val resumePosition = pendingResumePosition
     val resumeConfig = pendingConfig
-    if (resumePosition != null && resumeConfig != null) {
+    val resumeTheme = com.apix.app.theme.themeFor("player.resume")
+    if (resumePosition != null && resumeConfig != null && resumeTheme != null) {
+        val engineOf = { c: PlayerConfig -> if (c.actionType == "shaka_web" || c.actionType == "jw_web") ENGINE_HYBRID else ENGINE_NATIVE }
+        val fromStart = {
+            config = resumeConfig.copy(startPositionMs = 0L); activeEngine = engineOf(resumeConfig)
+            pendingConfig = null; pendingResumePosition = null
+        }
+        com.apix.app.theme.ThemedAppScreen(resumeTheme, "player.resume", mapOf("resume" to mapOf(
+            "isMovie" to resumeConfig.isMovie, "isEpisode" to !resumeConfig.isMovie,
+            "title" to (if (resumeConfig.isMovie) "متابعة الفيلم؟" else "متابعة الحلقة؟"),
+            "workTitle" to resumeConfig.title.orEmpty(),
+            "position" to resumePosition, "positionText" to com.apix.app.PlaybackProgressStore.formatTime(resumePosition),
+            "message" to "وجدنا موضع المشاهدة السابق: ${com.apix.app.PlaybackProgressStore.formatTime(resumePosition)}",
+            "continueLabel" to "أكمل من حيث وصلت",
+            "restartLabel" to (if (resumeConfig.isMovie) "ابدأ الفيلم من البداية" else "ابدأ الحلقة من البداية"),
+        )), mapOf(
+            "resume.continue" to com.apix.app.theme.themeAct {
+                config = resumeConfig.copy(startPositionMs = resumePosition); activeEngine = engineOf(resumeConfig)
+                pendingConfig = null; pendingResumePosition = null
+            },
+            "resume.restart" to com.apix.app.theme.themeAct {
+                com.apix.app.PlaybackProgressStore.clear(context, resumeConfig.progressKey ?: ""); fromStart()
+            },
+            // Back = dismiss, exactly like the classic dialog: start from 0 but keep the saved position.
+            "navigation.back" to com.apix.app.theme.themeAct { fromStart() },
+        ))
+        BackHandler { fromStart() }
+    } else if (resumePosition != null && resumeConfig != null) {
         AlertDialog(
             onDismissRequest = {
                 val item = resumeConfig

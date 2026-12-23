@@ -49,11 +49,11 @@ fun ThemedAppScreen(
         val env = remember(maxWidth, maxHeight) {
             AndroidThemeEngine.environment(context, maxWidth.value.toInt(), maxHeight.value.toInt(), rtl = (pkg.manifest.raw["direction"] as? String) != "ltr")
         }
-        remember(pkg, screenId) { AndroidThemeEngine.onRenderStart(context, pkg); 0 }
+        remember(pkg, screenId) { AndroidThemeEngine.onRenderStart(context, pkg, screenId); 0 }
         ThemeScreenView(
             pkg = pkg, screenId = screenId, env = env, data = scope, host = host,
             services = AndroidThemeEngine.services, assetResolver = AndroidThemeEngine.asset(context, pkg),
-            onFirstFrame = { AndroidThemeEngine.onFirstFrame(context, pkg) },
+            onFirstFrame = { AndroidThemeEngine.onFirstFrame(context, pkg, screenId) },
         )
     }
 }
@@ -64,3 +64,14 @@ fun Map<String, Any?>.int(k: String): Int? = (this[k] as? Number)?.toInt() ?: th
 
 /** Gives an action lambda its argument type (Kotlin cannot infer it through `to`). */
 fun themeAct(f: (Map<String, Any?>) -> Unit): (Map<String, Any?>) -> Unit = f
+
+/**
+ * The active theme when it draws [screenId], read through the engine's state so a theme
+ * switched while the screen is open applies at once. Null: draw the classic screen.
+ */
+@Composable
+fun themeFor(screenId: String): ThemePackage? {
+    val context = LocalContext.current
+    AndroidThemeEngine.active // state read: recompose on theme changes
+    return AndroidThemeEngine.activeFor(context, screenId)
+}

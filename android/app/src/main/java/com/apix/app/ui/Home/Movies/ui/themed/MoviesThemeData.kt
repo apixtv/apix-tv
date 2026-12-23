@@ -51,7 +51,7 @@ object MoviesThemeData {
     fun items(list: List<ApixItem>, state: ApixUiState, limit: Int = 40): List<Map<String, Any?>> =
         list.distinctBy { it.id }.take(limit).map { item(it, state) }
 
-    fun history(entries: List<WatchHistoryEntry>, state: ApixUiState): List<Map<String, Any?>> = entries.take(20).map { e ->
+    fun history(entries: List<WatchHistoryEntry>, state: ApixUiState, limit: Int = 20): List<Map<String, Any?>> = entries.take(limit).map { e ->
         item(e.item, state) + mapOf(
             "progress" to (e.progress ?: 0f).coerceIn(0f, 1f),
             "hasProgress" to ((e.progress ?: 0f) > 0.01f),

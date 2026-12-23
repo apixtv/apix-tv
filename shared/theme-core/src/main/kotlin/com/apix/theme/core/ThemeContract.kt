@@ -21,6 +21,7 @@ object ThemeActions {
     const val VERSION = 1
     private val MOVIES = setOf("movies.home", "movies.section", "media.detail", "media.search", "favorites", "history", "settings", "movies.account")
     private val LIVE = setOf("live.main", "live.subchannels")
+    private val DOWNLOADS = setOf("downloads", "download.setup")
     private fun a(id: String, d: String, args: Map<String, ArgType> = emptyMap(), req: Set<String> = emptySet(), screens: Set<String> = emptySet()) =
         ActionSpec(id, d, args, req, screens)
 
@@ -94,6 +95,20 @@ object ThemeActions {
         a("account.openNotifications", "Show the smart notifications panel", screens = setOf("app.settings")),
         a("account.logout", "Change the code / sign out (asks for confirmation)", screens = setOf("app.settings", "movies.account")),
         a("loading.retry", "Retry what the loading screen is waiting for", screens = setOf("app.loading")),
+        // Runtime 1.3: notifications, downloads library, download setup, resume prompt.
+        a("notifications.open", "Open the work of a followed entry", mapOf("id" to ArgType.STRING), setOf("id"), setOf("notifications")),
+        a("notifications.unfollow", "Turn the bell off for a followed entry", mapOf("id" to ArgType.STRING), setOf("id"), setOf("notifications")),
+        a("downloads.setTab", "Show downloaded movies or episodes: movies, series", mapOf("id" to ArgType.STRING), setOf("id"), setOf("downloads")),
+        a("downloads.play", "Play a completed download offline", mapOf("id" to ArgType.STRING), setOf("id"), DOWNLOADS),
+        a("downloads.openOptions", "Show the native options of a download (play / retry / cancel / delete)", mapOf("id" to ArgType.STRING), setOf("id"), setOf("downloads")),
+        a("downloads.retry", "Retry a failed download", mapOf("id" to ArgType.STRING), setOf("id"), setOf("downloads")),
+        a("downloads.cancel", "Cancel a queued or running download", mapOf("id" to ArgType.STRING), setOf("id"), setOf("downloads")),
+        a("downloads.delete", "Delete a finished or failed download with its subtitles", mapOf("id" to ArgType.STRING), setOf("id"), setOf("downloads")),
+        a("downloads.start", "Start downloading one offered quality", mapOf("id" to ArgType.STRING), setOf("id"), setOf("download.setup")),
+        a("downloads.openLibrary", "Open the downloads library", screens = setOf("download.setup")),
+        a("media.historyOptions", "Show the native options of a history entry (resume / details / remove)", mapOf("id" to ArgType.STRING), setOf("id"), setOf("history")),
+        a("resume.continue", "Continue from the saved position", screens = setOf("player.resume")),
+        a("resume.restart", "Start from the beginning (forgets the saved position)", screens = setOf("player.resume")),
     ).associateBy { it.id }
 
     fun validateArgs(spec: ActionSpec, args: Map<String, Any?>): String? {
@@ -123,6 +138,10 @@ object ThemeDataKeys {
         // Runtime 1.2.
         "account" to setOf("app.settings", "movies.account", "settings"),
         "loading" to setOf("app.loading"),
+        // Runtime 1.3.
+        "notifications" to setOf("notifications"),
+        "downloads" to setOf("downloads", "download.setup"),
+        "resume" to setOf("player.resume"),
     )
     fun rootOf(path: String) = path.substringBefore('.')
 }
@@ -137,5 +156,8 @@ object ThemeScreens {
         // Runtime 1.2: home settings (account / code), movies account page and the shared
         // loading screen (playback waiting for servers, live TV loading).
         "app.settings", "movies.account", "app.loading",
+        // Runtime 1.3: followed-series notifications, the download setup page of one work and
+        // the "continue watching?" prompt shown before playback.
+        "notifications", "download.setup", "player.resume",
     )
 }

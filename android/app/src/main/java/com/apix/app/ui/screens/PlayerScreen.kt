@@ -513,7 +513,12 @@ fun PlayerScreen(
     // Themed player (runtime 1.2): a theme sheet (more / speed / aspect…) keeps the controls up,
     // and the remote's first key only reveals the controls instead of also pressing something.
     var themeSurfaceOpen by remember { mutableStateOf(false) }
-    val playerThemeActive = remember { com.apix.app.theme.AndroidThemeEngine.activeFor(context, "player.native") != null }
+    // Read through the engine's state so a theme switched while the player is open applies at once.
+    val playerThemePkg = com.apix.app.theme.AndroidThemeEngine.run { active; activeFor(context, "player.native") }
+    val playerThemeActive = playerThemePkg != null
+    // A themed player that draws its own buffering ring (binds player.isBuffering) owns that
+    // moment while its controls are up; the app's ring then stays out of the way.
+    val themeDrawsBuffering = remember(playerThemePkg) { playerThemePkg?.let { com.apix.app.theme.ThemeBindingsScan.usesPath(it, "player.native", "player.isBuffering") } == true }
     val pipFocusRequester = remember { FocusRequester() }
 
     // Movies and episodes open stretched to the full screen (cinematic look); the user
@@ -1341,9 +1346,15 @@ fun PlayerScreen(
                 }
             }
 
-            if (isBuffering) {
+            val skinRing = com.apix.app.theme.ApixSkin.playerBufferingMode
+            val ringHiddenByTheme = playerThemeActive && when (skinRing) {
+                "hidden" -> true
+                "native" -> false
+                else -> themeDrawsBuffering && showControls
+            }
+            if (isBuffering && !ringHiddenByTheme) {
                 CircularProgressIndicator(
-                    color = MediumRed, strokeWidth = 3.dp,
+                    color = com.apix.app.theme.ApixSkin.playerBufferingColor ?: MediumRed, strokeWidth = 3.dp,
                     modifier = Modifier
                         .size(44.dp)
                         .align(Alignment.Center)
@@ -1396,7 +1407,7 @@ fun PlayerScreen(
 
             // Theme engine: an active theme with a player.native screen draws this control layer.
             // Same player, PlayerView, dialogs and drawers; Classic below is untouched.
-            val playerTheme = remember { com.apix.app.theme.AndroidThemeEngine.activeFor(context, "player.native") }
+            val playerTheme = playerThemePkg
             if (playerTheme != null) {
                 val hasFallbacksT = !config.fallbackServers.isNullOrEmpty() || !resolvedConfig.fallbackServers.isNullOrEmpty()
                 val hasSubsT = !resolvedConfig.subtitles.isNullOrEmpty() || !resolvedConfig.subtitleUrl.isNullOrEmpty() || hasEmbeddedSubtitles

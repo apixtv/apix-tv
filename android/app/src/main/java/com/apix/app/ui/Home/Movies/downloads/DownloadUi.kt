@@ -325,6 +325,50 @@ fun DownloadSourceScreen(
         if (pending == p) { pending = null; start(p) }
     }
 
+    val themedSetup = com.apix.app.theme.themeFor("download.setup")
+    if (themedSetup != null) {
+        val optionId = { o: DownloadOption -> "${o.height}|${o.url}|${o.variantUrl}" }
+        val offered = options.toList()
+        com.apix.app.theme.ThemedAppScreen(themedSetup, "download.setup", mapOf("downloads" to mapOf(
+            "title" to "تحميل",
+            "work" to mapOf(
+                "id" to item.id, "title" to item.title, "poster" to item.posterUrl.ifBlank { item.backdropUrl }, "backdrop" to item.backdropUrl.ifBlank { item.posterUrl },
+                "isMovie" to isMovie, "kindText" to (if (isMovie) "فيلم" else "الموسم ${season ?: 1} • الحلقة ${episode ?: 1}"),
+                "note" to "يُحفظ داخل التطبيق ويعمل بدون إنترنت",
+            ),
+            "existing" to mapOf(
+                "has" to (existing?.status == DownloadStatus.COMPLETED), "id" to existing?.id.orEmpty(),
+                "qualityLabel" to existing?.qualityLabel.orEmpty(),
+                "text" to (existing?.takeIf { it.status == DownloadStatus.COMPLETED }?.let { "تم تحميله مسبقاً (${it.qualityLabel})" } ?: ""),
+            ),
+            "resolving" to resolving, "qualitiesText" to (if (resolving) "جاري جلب الدقات من المصادر…" else "${offered.size} دقة متاحة"),
+            "qualities" to offered.map { o ->
+                val fps = VideoQualityPolicy.formatFps(o.fps)
+                mapOf(
+                    "id" to optionId(o), "label" to o.label,
+                    "detail" to listOfNotNull(if (o.height > 0) "${o.height}p" else null, fps).joinToString(" • ").ifBlank { "الدقة الأصلية للمصدر" },
+                    "server" to o.server, "height" to o.height, "is4k" to (o.height >= 2000),
+                    "warn" to (!device4K && VideoQualityPolicy.is4K(o.height)), "warnText" to VideoQualityPolicy.WARNING_4K,
+                    "waiting" to (pending == o),
+                )
+            },
+            "hasQualities" to offered.isNotEmpty(), "noSource" to (!resolving && offered.isEmpty()),
+            "noSourceText" to "لم يتم العثور على مصدر قابل للتحميل لهذا العمل",
+            "subsSearching" to subsSearching,
+            "subsText" to (if (subsSearching) "جاري البحث عن الترجمة العربية…" else "تُحمّل تلقائياً مع الملف (حتى 3 ترجمات)"),
+            "arabicCount" to arabic.size, "englishCount" to english.size,
+            "noArabic" to (!subsSearching && arabic.isEmpty()), "noArabicText" to "لم تتوفر ترجمة عربية لهذا العمل حالياً؛ سيتم تحميل المتاح.",
+            "waitingSubtitles" to (pending != null),
+        )), mapOf(
+            "navigation.back" to com.apix.app.theme.themeAct { onBack() },
+            "downloads.openLibrary" to com.apix.app.theme.themeAct { onOpenDownloads() },
+            "downloads.play" to com.apix.app.theme.themeAct { existing?.takeIf { it.status == DownloadStatus.COMPLETED }?.let { OfflinePlayerActivity.open(context, it.id) } },
+            "downloads.start" to com.apix.app.theme.themeAct { a ->
+                val o = offered.firstOrNull { optionId(it) == a["id"]?.toString() }
+                if (o != null && pending == null) { if (arabic.isEmpty() && subsSearching) pending = o else start(o) }
+            },
+        ))
+    } else
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -503,6 +547,33 @@ fun DownloadsScreen(isTv: Boolean, onBack: () -> Unit) {
         .sortedWith(compareBy<OfflineDownload> { it.title }.thenBy { it.season ?: 0 }.thenBy { it.episode ?: 0 })
         .let { list -> if (tab == 0) list.sortedByDescending { it.createdAt } else list }
 
+    val themed = com.apix.app.theme.themeFor("downloads")
+    if (themed != null) {
+        val items = shown.map { e -> DownloadThemeData.entry(context, e) }
+        com.apix.app.theme.ThemedAppScreen(themed, "downloads", mapOf("downloads" to mapOf(
+            "title" to "التحميلات", "tab" to (if (tab == 0) "movies" else "series"),
+            "tabs" to listOf(
+                mapOf("id" to "movies", "label" to "أفلام", "count" to all.count { it.isMovie }, "selected" to (tab == 0)),
+                mapOf("id" to "series", "label" to "مسلسلات", "count" to all.count { !it.isMovie }, "selected" to (tab == 1)),
+            ),
+            "items" to items, "count" to items.size, "hasItems" to items.isNotEmpty(), "empty" to items.isEmpty(), "total" to all.size,
+            "emptyTitle" to (if (tab == 0) "لا توجد أفلام محمّلة" else "لا توجد حلقات محمّلة"),
+            "emptyText" to "اضغط زر «تحميل» في صفحة أي عمل",
+            "activeCount" to all.count { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED },
+        )), mapOf(
+            "navigation.back" to com.apix.app.theme.themeAct { onBack() },
+            "downloads.setTab" to com.apix.app.theme.themeAct { a -> tab = if (a["id"]?.toString() == "series") 1 else 0 },
+            "downloads.play" to com.apix.app.theme.themeAct { a -> all.firstOrNull { it.id == a["id"]?.toString() && it.status == DownloadStatus.COMPLETED }?.let { OfflinePlayerActivity.open(context, it.id) } },
+            "downloads.openOptions" to com.apix.app.theme.themeAct { a -> options = all.firstOrNull { it.id == a["id"]?.toString() } },
+            "downloads.retry" to com.apix.app.theme.themeAct { a -> all.firstOrNull { it.id == a["id"]?.toString() && it.status == DownloadStatus.FAILED }?.let { OfflineDownloadService.retry(context, it.id) } },
+            "downloads.cancel" to com.apix.app.theme.themeAct { a -> all.firstOrNull { it.id == a["id"]?.toString() && (it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED) }?.let { OfflineDownloadService.cancel(context, it.id) } },
+            "downloads.delete" to com.apix.app.theme.themeAct { a ->
+                all.firstOrNull { it.id == a["id"]?.toString() && it.status != DownloadStatus.DOWNLOADING && it.status != DownloadStatus.QUEUED }?.let {
+                    OfflineDownloadStore.remove(context, it.id); Toast.makeText(context, "تم الحذف", Toast.LENGTH_SHORT).show()
+                }
+            },
+        ))
+    } else
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -673,3 +744,41 @@ private fun DownloadCard(entry: OfflineDownload, onClick: () -> Unit, onLongPres
     }
 }
 
+
+
+/** Plain data of one download for a theme's downloads screen. */
+internal object DownloadThemeData {
+    fun entry(context: android.content.Context, e: OfflineDownload): Map<String, Any?> {
+        val watched = OfflineDownloadStore.position(context, e.id)
+        val status = when (e.status) {
+            DownloadStatus.COMPLETED -> "completed"; DownloadStatus.DOWNLOADING -> "downloading"
+            DownloadStatus.QUEUED -> "queued"; DownloadStatus.FAILED -> "failed"
+        }
+        val statusText = when (e.status) {
+            DownloadStatus.COMPLETED -> "${OfflineDownloadStore.formatBytes(maxOf(e.totalBytes, e.downloadedBytes))} • ${e.subtitles.size} ترجمة"
+            DownloadStatus.DOWNLOADING -> "جاري التحميل ${(e.progress * 100).toInt()}%" +
+                (if (e.totalBytes > 0) " • ${OfflineDownloadStore.formatBytes(e.downloadedBytes)} / ${OfflineDownloadStore.formatBytes(e.totalBytes)}" else "")
+            DownloadStatus.QUEUED -> "في قائمة الانتظار"
+            DownloadStatus.FAILED -> "فشل التحميل"
+        }
+        val watchedProgress = watched?.let { (p, d) -> if (d > 0) (p.toFloat() / d).coerceIn(0f, 1f) else 0f } ?: 0f
+        return mapOf(
+            "id" to e.id, "title" to e.title, "episodeTitle" to e.episodeTitle,
+            "subtitle" to buildString {
+                if (e.isSeriesEpisode) append("S${e.season ?: 1} • E${e.episode}") else append("فيلم")
+                if (e.qualityLabel.isNotBlank()) append(" • ${e.qualityLabel}")
+            },
+            "episodeText" to (if (e.isSeriesEpisode) "S${e.season ?: 1} · E${e.episode}" else ""),
+            "qualityLabel" to e.qualityLabel, "poster" to e.posterUrl.ifBlank { e.backdropUrl }, "backdrop" to e.backdropUrl.ifBlank { e.posterUrl },
+            "status" to status, "statusText" to statusText,
+            "isCompleted" to (e.status == DownloadStatus.COMPLETED), "isDownloading" to (e.status == DownloadStatus.DOWNLOADING),
+            "isQueued" to (e.status == DownloadStatus.QUEUED), "isFailed" to (e.status == DownloadStatus.FAILED),
+            "isActive" to (e.status == DownloadStatus.DOWNLOADING || e.status == DownloadStatus.QUEUED),
+            "progress" to e.progress.coerceIn(0f, 1f), "progressText" to "${(e.progress * 100).toInt()}%",
+            "watchedProgress" to watchedProgress, "hasWatched" to (watchedProgress > 0.01f),
+            "error" to (e.error?.takeIf { e.status == DownloadStatus.FAILED }.orEmpty()),
+            "subtitlesCount" to e.subtitles.size,
+            "sizeText" to OfflineDownloadStore.formatBytes(maxOf(e.totalBytes, e.downloadedBytes)),
+        )
+    }
+}

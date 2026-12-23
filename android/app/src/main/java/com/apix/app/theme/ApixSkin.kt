@@ -65,6 +65,10 @@ object ApixSkin {
     var hiddenSettings by mutableStateOf<Set<String>>(emptySet()); private set
     var settingsOrder by mutableStateOf<List<String>>(emptyList()); private set
     var playerAutoHideMs by mutableStateOf<Long?>(null); private set
+    /** Colour of the native buffering ring while a theme is active (ui.player.bufferingColor, else the accent). */
+    var playerBufferingColor by mutableStateOf<Color?>(null); private set
+    /** ui.player.buffering: "auto" (theme ring when the theme draws one), "native" (always the app ring) or "hidden". */
+    var playerBufferingMode by mutableStateOf("auto"); private set
     var loadingLabel by mutableStateOf<String?>(null); private set
 
     fun formFactor(context: Context): String {
@@ -143,7 +147,10 @@ object ApixSkin {
         val settings = ui["settings"] as? Map<*, *>
         hiddenSettings = (settings?.get("hidden") as? List<*>)?.mapNotNull { it as? String }?.toSet().orEmpty()
         settingsOrder = (settings?.get("order") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
-        playerAutoHideMs = r.num((ui["player"] as? Map<*, *>)?.get("autoHideMs"))?.toLong()?.coerceIn(1500L, 15000L)
+        val pl = ui["player"] as? Map<*, *>
+        playerAutoHideMs = r.num(pl?.get("autoHideMs"))?.toLong()?.coerceIn(1500L, 15000L)
+        playerBufferingColor = r.color(pl?.get("bufferingColor")) ?: accent
+        playerBufferingMode = (pl?.get("buffering") as? String)?.takeIf { it in setOf("auto", "native", "hidden") } ?: "auto"
         loadingLabel = (l?.get("label") as? String)?.takeIf { it.isNotBlank() }
         themed = true
     }
@@ -151,7 +158,7 @@ object ApixSkin {
     private fun clear() {
         themed = false; dialog = null; loader = null; screen = null; nav = null
         hiddenTabs = emptySet(); tabOrder = emptyList(); hiddenSettings = emptySet(); settingsOrder = emptyList()
-        playerAutoHideMs = null; loadingLabel = null
+        playerAutoHideMs = null; loadingLabel = null; playerBufferingColor = null; playerBufferingMode = "auto"
     }
 
     /** Orders ids by the theme's list (unknown ids keep their place after the listed ones) and drops hidden ones. */

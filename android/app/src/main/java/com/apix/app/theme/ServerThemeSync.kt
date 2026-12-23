@@ -89,7 +89,10 @@ object ServerThemeSync {
         // A theme that crashed while drawing is marked bad for this exact package.
         AndroidThemeEngine.recoveredFrom?.let { crashed ->
             AndroidThemeEngine.recoveredFrom = null
-            if (crashed == prefs.getString("themeId", null)) {
+            if (repo.activeId() == crashed) {
+                // Only some screens crashed: they were switched to classic, the theme stays.
+                Log.w(TAG, "theme $crashed: screens ${repo.disabledScreens(crashed)} crashed while drawing and use the classic design")
+            } else if (crashed == prefs.getString("themeId", null)) {
                 val sha = prefs.getString("sha", null)
                 prefs.edit().putString("badSha", sha).apply()
                 val crash = runCatching { File(ctx.filesDir, "last_crash.txt").readText().take(4000) }.getOrDefault("")

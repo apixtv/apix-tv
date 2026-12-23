@@ -36,15 +36,34 @@ class ThemePackageParser(
     private var tokens: Map<String, Any?> = emptyMap()
 
     fun parse(dir: File, trust: ThemeTrust): ThemePackage {
-        issues.clear(); totalNodes = 0
+        issues.clear(); skippedScreens.clear(); totalNodes = 0
         val manifestRaw = readJson(dir, "manifest.json") ?: throw ThemeValidationException(issues.toList())
         val manifest = parseManifest(manifestRaw)
         tokens = (readJson(dir, "tokens.json") ?: emptyMap()).let { mergeOverrides(it, manifest) }
         checkTokens(tokens, "tokens", 0)
         val screens = LinkedHashMap<String, ThemeScreen>()
+        // Partial themes: with missingScreen = "classic" a screen that fails validation is
+        // left out (the app draws its classic screen there) instead of rejecting the whole
+        // theme. Only issues raised while reading that one screen file are isolated; manifest,
+        // tokens, assets, integrity and ZIP safety stay fatal.
+        val lenient = manifest.missingScreenPolicy == "classic"
+        val isolated = mutableListOf<ValidationIssue>()
         for (ref in manifest.screens) {
-            val raw = readJson(dir, ref.file) ?: continue
-            parseScreen(ref, raw)?.let { screens[ref.id] = it }
+            val mark = issues.size
+            val parsed = readJson(dir, ref.file)?.let { parseScreen(ref, it) }
+            val local = issues.subList(mark, issues.size).toList()
+            if (lenient && local.any { it.blocking }) {
+                repeat(issues.size - mark) { issues.removeAt(issues.size - 1) }
+                isolated += local
+                local.forEach { issues += it.copy(blocking = false) }
+                warn("SCREEN_SKIPPED", ref.file, "Screen '${ref.id}' failed validation and was skipped; the classic screen is used there")
+                skippedScreens += ref.id
+            } else if (parsed != null) screens[ref.id] = parsed
+        }
+        if (lenient && screens.isEmpty() && isolated.isNotEmpty()) {
+            // Nothing usable is left: report the real reasons as blocking.
+            issues += isolated
+            err("NO_USABLE_SCREENS", "manifest.screens", "Every screen failed validation")
         }
         for (a in manifest.assets) {
             val f = File(dir, a.path)
@@ -56,6 +75,9 @@ class ThemePackageParser(
     }
 
     fun warnings(): List<ValidationIssue> = issues.filter { !it.blocking }
+
+    /** Screen ids left out of the last parsed package (failed validation or unknown to this runtime). */
+    val skippedScreens = mutableListOf<String>()
 
     private fun readJson(dir: File, rel: String): Map<String, Any?>? {
         val f = File(dir, rel)
@@ -95,15 +117,21 @@ class ThemePackageParser(
         if (targets.isEmpty()) err("PLATFORM", "manifest.targetPlatforms", "No target platforms")
         else if ("all" !in targets && platform.id !in targets) err("PLATFORM_NOT_TARGETED", "manifest.targetPlatforms", "Theme does not target ${platform.id}")
 
+        val lenientScreens = (m["fallbackBehavior"].asMap()?.get("missingScreen").asStr() ?: "classic") == "classic"
         val screens = mutableListOf<ThemeScreenRef>()
         val screensRaw = m["screens"].asList() ?: run { err("SCREENS", "manifest.screens", "screens list required"); emptyList() }
         screensRaw.forEachIndexed { i, s ->
             val sm = s.asMap() ?: run { err("TYPE", "manifest.screens[$i]", "Expected object"); return@forEachIndexed }
             strictKeys(sm, setOf("id", "file"), "manifest.screens[$i]")
             val id = sm["id"].asStr().orEmpty(); val file = sm["file"].asStr().orEmpty()
-            if (id !in ThemeScreens.ALL) err("SCREEN_ID", "manifest.screens[$i].id", "Unknown screen id '$id'")
             if (!SCREEN_FILE.matches(file)) err("SCREEN_FILE", "manifest.screens[$i].file", "Screen files must be screens/<name>.json")
             if (screens.any { it.id == id || it.file == file }) err("DUPLICATE_SCREEN", "manifest.screens[$i]", "Duplicate screen")
+            if (id !in ThemeScreens.ALL) {
+                // A screen from a newer runtime: an older app keeps its classic screen there.
+                if (lenientScreens && id.isNotBlank()) { warn("SCREEN_ID", "manifest.screens[$i].id", "Screen '$id' is not part of this runtime; skipped"); skippedScreens += id }
+                else err("SCREEN_ID", "manifest.screens[$i].id", "Unknown screen id '$id'")
+                return@forEachIndexed
+            }
             screens += ThemeScreenRef(id, file)
         }
         if (screens.isEmpty()) err("NO_SCREENS", "manifest.screens", "Theme defines no screens")

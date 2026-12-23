@@ -285,9 +285,30 @@ fun WatchHistoryScreen(
     onOpenDetails: (WatchHistoryEntry) -> Unit,
     onRemove: (WatchHistoryEntry) -> Unit,
     onClearAll: () -> Unit,
+    /** App state for the theme's data (posters, kinds); the theme is used only when given. */
+    state: com.apix.app.ui.Home.Movies.data.ApixUiState? = null,
 ) {
     var options by remember { mutableStateOf<WatchHistoryEntry?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+    val themed = com.apix.app.theme.themeFor("history").takeIf { state != null }
+    if (themed != null && state != null) {
+        // The theme draws the page; the options sheet and the clear confirmation stay native.
+        val byId = { id: String -> entries.firstOrNull { it.id == id } }
+        val items = com.apix.app.ui.Home.Movies.ui.themed.MoviesThemeData.history(entries, state, limit = 500)
+        com.apix.app.theme.ThemedAppScreen(themed, "history", mapOf("movies" to mapOf(
+            "title" to "آخر ما تم مشاهدته",
+            "history" to items, "historyCount" to items.size, "hasHistory" to items.isNotEmpty(), "historyEmpty" to items.isEmpty(),
+            "historyEmptyText" to "سجل المشاهدة فارغ", "confirmClear" to confirmClear,
+        )), mapOf(
+            "navigation.back" to com.apix.app.theme.themeAct { onBack() },
+            "media.open" to com.apix.app.theme.themeAct { a -> byId(a["id"]?.toString().orEmpty())?.let(onOpenDetails) },
+            "media.play" to com.apix.app.theme.themeAct { a -> byId(a["id"]?.toString().orEmpty())?.let(onResume) },
+            "media.resumeHistory" to com.apix.app.theme.themeAct { a -> byId(a["id"]?.toString().orEmpty())?.let(onResume) },
+            "media.removeHistory" to com.apix.app.theme.themeAct { a -> byId(a["id"]?.toString().orEmpty())?.let(onRemove) },
+            "media.historyOptions" to com.apix.app.theme.themeAct { a -> options = byId(a["id"]?.toString().orEmpty()) },
+            "media.clearHistory" to com.apix.app.theme.themeAct { if (entries.isNotEmpty()) confirmClear = true },
+        ))
+    } else
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         // Physical left/right regardless of RTL: trash on the LEFT, back + title on the right.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
