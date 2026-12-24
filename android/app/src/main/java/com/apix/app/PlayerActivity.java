@@ -99,6 +99,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
 
         config = new Gson().fromJson(json, StreamConfig.class);
+        if (config != null && config.workId != null) lastWorkId = config.workId;
         if (config == null) { finish(); return; }
         firstMovieSource = config.url != null && !config.url.trim().isEmpty() && !config.waitingForSources;
 
@@ -196,6 +197,7 @@ public class PlayerActivity extends AppCompatActivity {
             }
             StreamConfig incoming = new Gson().fromJson(json, StreamConfig.class);
             if (incoming == null) return;
+            if (incoming.waitingForSources && incoming.workId != null) lastWorkId = incoming.workId;
             boolean same = com.apix.app.player.StreamPlaybackUpdates.sameContent(config, incoming);
             if (!same) { saveProgress(); firstMovieSource = false; }
             if (incoming.waitingForSources) {
@@ -232,6 +234,9 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
+    /** Work of the current request, from the waiting payload (sources do not carry it). */
+    private String lastWorkId;
+
     private void showResumeChoice(StreamConfig incoming, long savedPosition) {
         String kind = incoming.isMovie ? "الفيلم" : "الحلقة";
         String text = "وجدنا موضع المشاهدة السابق: " + PlaybackProgressStore.formatTime(savedPosition);
@@ -253,10 +258,47 @@ public class PlayerActivity extends AppCompatActivity {
                     hideWaitingOverlay();
                     setupServerButton(); setupQualityButton(); setupSubtitleButton();
                 })
+                .setNeutralButton("المزيد", (dialog, which) -> showResumeMore(incoming, savedPosition))
                 .setOnCancelListener(dialog -> {
-                    // Keep the source waiting; the viewer can still decide without auto-start.
+                    // Back = start from the beginning but keep the saved position (same as the
+                    // Compose player), so the viewer is never left on a frozen screen.
+                    incoming.startPositionMs = 0L;
                     pendingResumeKey = null;
+                    applyResolvedMovieConfig(incoming);
+                    hideWaitingOverlay();
+                    setupServerButton(); setupQualityButton(); setupSubtitleButton();
                 })
+                .show();
+    }
+
+    /** «المزيد» of the resume prompt: work details, server choice, leave the player. */
+    private void showResumeMore(StreamConfig incoming, long savedPosition) {
+        final String workId = lastWorkId;
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        java.util.List<Runnable> runs = new java.util.ArrayList<>();
+        if (workId != null && !workId.isEmpty()) {
+            labels.add("تفاصيل العمل");
+            runs.add(() -> {
+                com.apix.app.ui.Home.Movies.player.ApixUnifiedPlayback.INSTANCE.getDetailsRequest().setValue(workId);
+                finish();
+            });
+        }
+        labels.add("اختيار السيرفر");
+        runs.add(() -> {
+            // Plays from the saved position, then opens the server list on the loaded sources.
+            incoming.startPositionMs = savedPosition;
+            pendingResumeKey = null;
+            applyResolvedMovieConfig(incoming);
+            hideWaitingOverlay();
+            setupServerButton(); setupQualityButton(); setupSubtitleButton();
+            showServerDialog();
+        });
+        labels.add("رجوع");
+        runs.add(this::finish);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("المزيد")
+                .setItems(labels.toArray(new String[0]), (d, which) -> runs.get(which).run())
+                .setOnCancelListener(d -> showResumeChoice(incoming, savedPosition))
                 .show();
     }
 

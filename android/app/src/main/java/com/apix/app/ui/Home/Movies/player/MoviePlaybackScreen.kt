@@ -11,6 +11,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.focusRequester
 import com.apix.app.ui.screens.PlayerScreen
 import com.apix.app.ui.screens.ENGINE_NATIVE
 import com.apix.app.ui.screens.ENGINE_HYBRID
@@ -23,9 +27,26 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
     var config by remember { mutableStateOf<PlayerConfig?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var currentKey by remember { mutableStateOf<String?>(null) }
+    // Saved position of the requested title; non-null while the resume prompt waits for a choice.
     var pendingResumePosition by remember { mutableStateOf<Long?>(null) }
+    // First source(s) that arrived while the prompt was still open.
     var pendingConfig by remember { mutableStateOf<PlayerConfig?>(null) }
+    // Choice made before any source arrived: applied to the first source.
+    var chosenStart by remember { mutableStateOf<Long?>(null) }
+    var chosenServer by remember { mutableStateOf<Int?>(null) }
+    var waitingTitle by remember { mutableStateOf("") }
+    var waitingIsMovie by remember { mutableStateOf(false) }
+    var workId by remember { mutableStateOf<String?>(null) }
+    var showResumeMore by remember { mutableStateOf(false) }
+    var showResumeServers by remember { mutableStateOf(false) }
     var activeEngine by remember { mutableStateOf(ENGINE_NATIVE) }
+    val engineOf = { c: PlayerConfig -> if (c.actionType == "shaka_web" || c.actionType == "jw_web") ENGINE_HYBRID else ENGINE_NATIVE }
+    /** The config to start with: the chosen server (if any) at the chosen position. */
+    fun startConfig(base: PlayerConfig, start: Long, server: Int?): PlayerConfig {
+        val fb = server?.let { base.fallbackServers?.getOrNull(it) }
+        val picked = if (fb != null) com.apix.app.ui.screens.mergeFallbackConfig(base, fb) else base
+        return picked.copy(startPositionMs = start)
+    }
     BackHandler { onBack() }
     DisposableEffect(Unit) { onDispose { ApixUnifiedPlayback.cancel(); com.apix.app.ui.screens.EpisodeNavigator.clear() } }
     LaunchedEffect(update, initialJson) {
@@ -41,9 +62,16 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
                 }
                 currentKey = key
                 pendingConfig = null
+                chosenStart = null; chosenServer = null
+                showResumeMore = false; showResumeServers = false
                 pendingResumePosition = if (root.optBoolean("isVod", true))
                     com.apix.app.PlaybackProgressStore.record(context, key)?.positionMs
                 else null
+            }
+            if (root.optBoolean("waitingForSources")) {
+                waitingTitle = root.optString("title")
+                waitingIsMovie = root.optBoolean("isMovie", false)
+                workId = root.optString("workId").takeIf { it.isNotBlank() && it != "null" }
             }
             when {
                 root.has("sourceError") -> error = root.optString("sourceError")
@@ -56,13 +84,14 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
                     val active = config
                     if (active == null) {
                         if (pendingResumePosition != null) {
-                            pendingConfig = incoming
+                            // The viewer has not chosen yet: keep collecting servers for «اختيار السيرفر».
+                            pendingConfig = pendingConfig?.let { PlaybackUpdates.metadata(it, incoming) } ?: incoming
                         } else {
-                            config = incoming
-                            activeEngine = when (incoming.actionType) {
-                                "shaka_web", "jw_web" -> ENGINE_HYBRID
-                                else -> ENGINE_NATIVE
-                            }
+                            val started = if (chosenStart != null || chosenServer != null)
+                                startConfig(incoming, chosenStart ?: incoming.startPositionMs, chosenServer) else incoming
+                            config = started
+                            activeEngine = engineOf(started)
+                            chosenStart = null; chosenServer = null
                         }
                     } else {
                         // Progressive updates add servers. Do not reset the user's current
@@ -74,66 +103,108 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
             }
         }.onFailure { error = it.message ?: "تعذر فتح المشغل" }
     }
+
+    /** Closes the prompt; plays now when a source is ready, otherwise the loader comes back. */
+    fun decide(start: Long, server: Int? = null) {
+        val ready = pendingConfig
+        pendingResumePosition = null; pendingConfig = null
+        showResumeMore = false; showResumeServers = false
+        if (ready != null) {
+            val started = startConfig(ready, start, server)
+            config = started; activeEngine = engineOf(started)
+        } else { chosenStart = start; chosenServer = server }
+    }
+    val openDetails: () -> Unit = {
+        workId?.let { ApixUnifiedPlayback.detailsRequest.value = it }
+        onBack()
+    }
+
     val resumePosition = pendingResumePosition
-    val resumeConfig = pendingConfig
-    val resumeTheme = com.apix.app.theme.themeFor("player.resume")
-    if (resumePosition != null && resumeConfig != null && resumeTheme != null) {
-        val engineOf = { c: PlayerConfig -> if (c.actionType == "shaka_web" || c.actionType == "jw_web") ENGINE_HYBRID else ENGINE_NATIVE }
-        val fromStart = {
-            config = resumeConfig.copy(startPositionMs = 0L); activeEngine = engineOf(resumeConfig)
-            pendingConfig = null; pendingResumePosition = null
+    if (resumePosition != null && config == null) {
+        // The prompt owns the screen while it is open: no loader, no loader back button behind
+        // or above it, so touch and remote focus go to the prompt only.
+        val ready = pendingConfig
+        val isMovie = ready?.isMovie ?: waitingIsMovie
+        val servers = ready?.fallbackServers.orEmpty()
+        val workTitle = ready?.title?.takeIf { it.isNotBlank() } ?: waitingTitle
+        val posText = com.apix.app.PlaybackProgressStore.formatTime(resumePosition)
+        val restartLabel = if (isMovie) "ابدأ الفيلم من البداية" else "ابدأ الحلقة من البداية"
+        val restart = { com.apix.app.PlaybackProgressStore.clear(context, currentKey ?: ""); decide(0L) }
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+            val resumeTheme = com.apix.app.theme.themeFor("player.resume")
+            if (resumeTheme != null) {
+                com.apix.app.theme.ThemedAppScreen(resumeTheme, "player.resume", mapOf("resume" to mapOf(
+                    "isMovie" to isMovie, "isEpisode" to !isMovie,
+                    "title" to (if (isMovie) "متابعة الفيلم؟" else "متابعة الحلقة؟"),
+                    "workTitle" to workTitle,
+                    "position" to resumePosition, "positionText" to posText,
+                    "message" to "وجدنا موضع المشاهدة السابق: $posText",
+                    "continueLabel" to "أكمل من حيث وصلت",
+                    "restartLabel" to restartLabel,
+                    "moreLabel" to "المزيد",
+                    "detailsLabel" to "تفاصيل العمل",
+                    "serversLabel" to "اختيار السيرفر",
+                    "exitLabel" to "رجوع",
+                    "hasDetails" to (workId != null),
+                    "sourcesReady" to (ready != null),
+                    "loadingSources" to (ready == null && error == null),
+                    "serverCount" to servers.size,
+                )), buildMap<String, (Map<String, Any?>) -> Unit> {
+                    put("resume.continue", com.apix.app.theme.themeAct { decide(resumePosition) })
+                    put("resume.restart", com.apix.app.theme.themeAct { restart() })
+                    // Back = dismiss, exactly like the classic dialog: start from 0 but keep the saved position.
+                    put("navigation.back", com.apix.app.theme.themeAct { decide(0L) })
+                    put("resume.openMore", com.apix.app.theme.themeAct { showResumeMore = true })
+                    put("resume.exit", com.apix.app.theme.themeAct { onBack() })
+                    if (workId != null) put("resume.openDetails", com.apix.app.theme.themeAct { openDetails() })
+                    if (servers.isNotEmpty()) put("resume.openServers", com.apix.app.theme.themeAct { showResumeServers = true })
+                })
+            } else {
+                val continueFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                AlertDialog(
+                    onDismissRequest = { decide(0L) },
+                    title = { Text(if (isMovie) "متابعة الفيلم؟" else "متابعة الحلقة؟") },
+                    text = { Text("وجدنا موضع المشاهدة السابق: $posText") },
+                    confirmButton = {
+                        Row {
+                            TextButton(onClick = { showResumeMore = true }) { Text("المزيد") }
+                            TextButton(onClick = { decide(resumePosition) }, modifier = Modifier.focusRequester(continueFocus)) { Text("أكمل من حيث وصلت") }
+                        }
+                    },
+                    dismissButton = { TextButton(onClick = { restart() }) { Text(restartLabel) } },
+                )
+                LaunchedEffect(Unit) { kotlinx.coroutines.delay(120); runCatching { continueFocus.requestFocus() } }
+            }
+            if (showResumeMore) {
+                ResumeMoreDialog(
+                    hasDetails = workId != null,
+                    serversReady = servers.isNotEmpty(),
+                    onDetails = openDetails,
+                    onServers = { showResumeMore = false; showResumeServers = true },
+                    onExit = onBack,
+                    onDismiss = { showResumeMore = false },
+                )
+            }
+            if (showResumeServers) {
+                AlertDialog(
+                    onDismissRequest = { showResumeServers = false },
+                    title = { Text("اختيار السيرفر") },
+                    text = {
+                        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                            if (servers.isEmpty()) Text("جارٍ جلب السيرفرات…")
+                            servers.forEachIndexed { i, s ->
+                                TextButton(onClick = { decide(resumePosition, i) }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(s.name?.takeIf { it.isNotBlank() } ?: "سيرفر ${i + 1}", modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showResumeServers = false }) { Text("رجوع") } },
+                )
+            }
         }
-        com.apix.app.theme.ThemedAppScreen(resumeTheme, "player.resume", mapOf("resume" to mapOf(
-            "isMovie" to resumeConfig.isMovie, "isEpisode" to !resumeConfig.isMovie,
-            "title" to (if (resumeConfig.isMovie) "متابعة الفيلم؟" else "متابعة الحلقة؟"),
-            "workTitle" to resumeConfig.title.orEmpty(),
-            "position" to resumePosition, "positionText" to com.apix.app.PlaybackProgressStore.formatTime(resumePosition),
-            "message" to "وجدنا موضع المشاهدة السابق: ${com.apix.app.PlaybackProgressStore.formatTime(resumePosition)}",
-            "continueLabel" to "أكمل من حيث وصلت",
-            "restartLabel" to (if (resumeConfig.isMovie) "ابدأ الفيلم من البداية" else "ابدأ الحلقة من البداية"),
-        )), mapOf(
-            "resume.continue" to com.apix.app.theme.themeAct {
-                config = resumeConfig.copy(startPositionMs = resumePosition); activeEngine = engineOf(resumeConfig)
-                pendingConfig = null; pendingResumePosition = null
-            },
-            "resume.restart" to com.apix.app.theme.themeAct {
-                com.apix.app.PlaybackProgressStore.clear(context, resumeConfig.progressKey ?: ""); fromStart()
-            },
-            // Back = dismiss, exactly like the classic dialog: start from 0 but keep the saved position.
-            "navigation.back" to com.apix.app.theme.themeAct { fromStart() },
-        ))
-        BackHandler { fromStart() }
-    } else if (resumePosition != null && resumeConfig != null) {
-        AlertDialog(
-            onDismissRequest = {
-                val item = resumeConfig
-                if (item != null) {
-                    config = item.copy(startPositionMs = 0L)
-                    activeEngine = if (item.actionType == "shaka_web" || item.actionType == "jw_web") ENGINE_HYBRID else ENGINE_NATIVE
-                }
-                pendingConfig = null
-                pendingResumePosition = null
-            },
-            title = { Text(if (resumeConfig.isMovie) "متابعة الفيلم؟" else "متابعة الحلقة؟") },
-            text = { Text("وجدنا موضع المشاهدة السابق: ${com.apix.app.PlaybackProgressStore.formatTime(resumePosition)}") },
-            confirmButton = {
-                TextButton(onClick = {
-                    config = resumeConfig.copy(startPositionMs = resumePosition)
-                    activeEngine = if (resumeConfig.actionType == "shaka_web" || resumeConfig.actionType == "jw_web") ENGINE_HYBRID else ENGINE_NATIVE
-                    pendingConfig = null
-                    pendingResumePosition = null
-                }) { Text("أكمل من حيث وصلت") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    com.apix.app.PlaybackProgressStore.clear(context, resumeConfig.progressKey ?: "")
-                    config = resumeConfig.copy(startPositionMs = 0L)
-                    activeEngine = if (resumeConfig.actionType == "shaka_web" || resumeConfig.actionType == "jw_web") ENGINE_HYBRID else ENGINE_NATIVE
-                    pendingConfig = null
-                    pendingResumePosition = null
-                }) { Text(if (resumeConfig.isMovie) "ابدأ الفيلم من البداية" else "ابدأ الحلقة من البداية") }
-            },
-        )
+        BackHandler { if (showResumeServers) showResumeServers = false else if (showResumeMore) showResumeMore = false else decide(0L) }
+        return
     }
     val active = config
     if (active != null) {
@@ -164,6 +235,37 @@ fun MoviePlaybackScreen(initialJson: String? = null, onBack: () -> Unit) {
         // Same look as the start-up splash (logo + thin bar), styled by the theme's `ui.loader`.
         com.apix.app.theme.ApixLoadingScreen(status = "جاري جلب مصادر المشاهدة", error = error, onBack = onBack)
     }
+}
+
+/** «المزيد» of the resume prompt — same menu for the classic design and for themes. */
+@Composable
+private fun ResumeMoreDialog(
+    hasDetails: Boolean,
+    serversReady: Boolean,
+    onDetails: () -> Unit,
+    onServers: () -> Unit,
+    onExit: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("المزيد") },
+        text = {
+            Column {
+                if (hasDetails) TextButton(onClick = onDetails, modifier = Modifier.fillMaxWidth().focusRequester(first)) {
+                    Text("تفاصيل العمل", modifier = Modifier.fillMaxWidth())
+                }
+                TextButton(onClick = onServers, enabled = serversReady,
+                    modifier = Modifier.fillMaxWidth().then(if (hasDetails) Modifier else Modifier.focusRequester(first))) {
+                    Text(if (serversReady) "اختيار السيرفر" else "اختيار السيرفر (جارٍ جلب السيرفرات…)", modifier = Modifier.fillMaxWidth())
+                }
+                TextButton(onClick = onExit, modifier = Modifier.fillMaxWidth()) { Text("رجوع", modifier = Modifier.fillMaxWidth()) }
+            }
+        },
+        confirmButton = {},
+    )
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(120); runCatching { first.requestFocus() } }
 }
 
 fun parseMovieConfig(root: JSONObject, context: Context? = null): PlayerConfig {

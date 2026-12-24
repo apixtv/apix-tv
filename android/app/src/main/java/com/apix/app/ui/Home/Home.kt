@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.ui.draw.scale
 import com.apix.app.notification.SmartNotification
 import com.apix.app.notification.SmartNotificationManager
@@ -156,7 +157,6 @@ private fun HomeScreen(
     onLive: () -> Unit,
     onMovies: () -> Unit,
     onSettings: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") onThemes: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var now by remember { mutableStateOf(Date()) }
@@ -164,6 +164,16 @@ private fun HomeScreen(
     var showNotificationsDialog by remember { mutableStateOf(false) }
     var unreadCount by remember { mutableStateOf(SmartNotificationManager.getUnreadCount(context)) }
     val liveFocus = remember { FocusRequester() }
+    // «إظهار الثيمات» from the admin panel, read live on every visit (no app update needed).
+    var showThemesButton by remember { mutableStateOf(com.apix.app.theme.ServerThemeSync.cachedShowThemes(context)) }
+    var showThemePicker by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.apix.app.theme.ServerThemeSync.fetchCatalog(context).show } }
+                .onSuccess { showThemesButton = it }
+            delay(60_000)
+        }
+    }
 
     LaunchedEffect(Unit) {
         SmartNotificationManager.checkSubscriptionExpiry(context)
@@ -188,9 +198,11 @@ private fun HomeScreen(
                     openLive = onLive, openMovies = onMovies, openSettings = onSettings,
                     openNotifications = { showNotificationsDialog = true },
                     openProfile = { showProfileDialog = true },
-                    openThemes = {},
+                    openThemes = { if (showThemesButton) showThemePicker = true },
                 ),
+                showThemes = showThemesButton,
             )
+            if (showThemePicker && showThemesButton) com.apix.app.theme.ThemePickerDialog(onDismiss = { showThemePicker = false })
             if (showProfileDialog) ProfileDialog(onDismiss = { showProfileDialog = false })
             if (showNotificationsDialog) {
                 SmartNotificationsDialog(
@@ -240,7 +252,8 @@ private fun HomeScreen(
                     },
                     onProfileClick = {
                         showProfileDialog = true
-                    }
+                    },
+                    onThemesClick = if (showThemesButton) ({ showThemePicker = true }) else null,
                 )
                 Spacer(Modifier.height(if (landscape) 8.dp else 28.dp))
                 Logo(big = !landscape)
@@ -273,6 +286,9 @@ private fun HomeScreen(
             if (showProfileDialog) {
                 ProfileDialog(onDismiss = { showProfileDialog = false })
             }
+            if (showThemePicker && showThemesButton) {
+                com.apix.app.theme.ThemePickerDialog(onDismiss = { showThemePicker = false })
+            }
 
             if (showNotificationsDialog) {
                 SmartNotificationsDialog(
@@ -302,6 +318,7 @@ private fun TopBar(
     unreadNotifications: Int,
     onNotificationsClick: () -> Unit,
     onProfileClick: () -> Unit,
+    onThemesClick: (() -> Unit)? = null,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column {
@@ -309,6 +326,10 @@ private fun TopBar(
             Text(date, color = Color(0xFFD9C79B), fontSize = 12.sp)
         }
         Spacer(Modifier.weight(1f))
+        if (onThemesClick != null) {
+            RoundIcon(icon = Icons.Filled.Palette, badgeCount = 0, onClick = onThemesClick)
+            Spacer(Modifier.width(12.dp))
+        }
         RoundIcon(
             icon = Icons.Filled.Notifications,
             badgeCount = unreadNotifications,

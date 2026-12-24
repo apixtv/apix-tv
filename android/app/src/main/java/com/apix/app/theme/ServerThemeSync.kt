@@ -104,7 +104,13 @@ object ServerThemeSync {
         val cfg = try { SupabaseDataManager.fetchSettingValue("appTheme") } catch (e: Exception) {
             Log.w(TAG, "appTheme unavailable, keeping current design", e); return // offline: keep the stored theme
         }
-        val activeId = cfg.optString("active", "classic").ifBlank { "classic" }
+        rememberVisibility(ctx, cfg)
+        val adminActive = cfg.optString("active", "classic").ifBlank { "classic" }
+        // A theme the viewer picked from the «الثيمات» button wins while the admin shows the
+        // button and that theme is still on the server; otherwise the admin's choice applies.
+        val choice = prefs.getString(KEY_CHOICE, null)
+        val activeId = if (cfg.optBoolean(KEY_SHOW, false) && choice != null &&
+            (choice == "classic" || entries(cfg).any { it.optString("themeId") == choice })) choice else adminActive
         val entry = cfg.optJSONArray("themes")?.let { arr ->
             (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.firstOrNull { it.optString("themeId") == activeId }
         }
@@ -173,6 +179,95 @@ object ServerThemeSync {
             }
             AndroidThemeEngine.refresh(ctx)
             verifyActive(ctx, repo, activeId, sha)
+        } finally {
+            tmp.delete()
+            listener?.onDone()
+        }
+    }
+
+    // ── «الثيمات» button (runtime catalogue for viewers) ──
+
+    private const val KEY_CHOICE = "userChoice"
+    private const val KEY_SHOW = "showThemes"
+
+    /** One theme the admin uploaded, as the viewer's picker shows it. */
+    data class CatalogTheme(val themeId: String, val name: String, val version: String, val previewUrl: String?, val entry: org.json.JSONObject)
+    data class Catalog(val show: Boolean, val themes: List<CatalogTheme>)
+
+    private fun entries(cfg: org.json.JSONObject): List<org.json.JSONObject> =
+        cfg.optJSONArray("themes")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it) } }.orEmpty()
+
+    private fun rememberVisibility(ctx: Context, cfg: org.json.JSONObject) {
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_SHOW, cfg.optBoolean(KEY_SHOW, false)).apply()
+    }
+
+    /** Last known admin switch «إظهار الثيمات» (offline / before the first fetch). Default hidden. */
+    @JvmStatic
+    fun cachedShowThemes(ctx: Context): Boolean =
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SHOW, false)
+
+    /** Reads system_settings.appTheme now (network; call off the main thread). */
+    @JvmStatic
+    fun fetchCatalog(ctx: Context): Catalog {
+        val cfg = SupabaseDataManager.fetchSettingValue("appTheme")
+        rememberVisibility(ctx, cfg)
+        val themes = entries(cfg).mapNotNull { e ->
+            val id = e.optString("themeId").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val preview = e.optString("previewUrl").takeIf { it.startsWith("https://") }
+            CatalogTheme(id, e.optString("name").ifBlank { id }, e.optString("version"), preview, e)
+        }
+        return Catalog(cfg.optBoolean(KEY_SHOW, false), themes)
+    }
+
+    /** The viewer's choice: back to the app's own design (kept across launches). */
+    @JvmStatic
+    fun chooseClassic(ctx: Context) {
+        val app = ctx.applicationContext
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CHOICE, "classic").apply()
+        val repo = AndroidThemeEngine.repository(app)
+        if (repo.activeId() != null) repo.restoreClassic()
+        AndroidThemeEngine.refresh(app)
+    }
+
+    /**
+     * Downloads (when needed), checks and activates [theme] through the same path as the admin
+     * theme: sha256 of the download, ZIP structure, checksums, signature and runtime/contract
+     * validation by the engine. Any failure leaves the current design active and returns why.
+     * Blocking; call off the main thread.
+     */
+    @JvmStatic
+    fun installAndActivate(ctx: Context, theme: CatalogTheme, listener: Listener?): Result<Unit> {
+        val app = ctx.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val repo = AndroidThemeEngine.repository(app)
+        val sha = theme.entry.optString("sha256").lowercase()
+        if (sha.length != 64) return Result.failure(IllegalStateException("الثيم بلا بصمة sha256 صحيحة في اللوحة"))
+        fun activateStored(): Result<Unit> = repo.activate(theme.themeId).map {
+            prefs.edit().putString("sha", sha).putString("themeId", theme.themeId).putString(KEY_CHOICE, theme.themeId)
+                .remove("badSha").apply()
+            AndroidThemeEngine.refresh(app)
+        }
+        if (sha == prefs.getString("sha", null) && prefs.getString("themeId", null) == theme.themeId && repo.load(theme.themeId) != null)
+            return activateStored()
+        listener?.onDownloadStart(theme.name)
+        val tmp = File(app.cacheDir, "picked-theme-${System.nanoTime()}.zip")
+        try {
+            val errors = mutableListOf<String>()
+            val ok = candidateUrls(theme.entry).any { url ->
+                runCatching { download(url, tmp, sha, theme.entry.optLong("bytes", 0), listener) }
+                    .onFailure { errors += it.message ?: it.javaClass.simpleName }.getOrDefault(false)
+            }
+            if (!ok) return Result.failure(IllegalStateException("تعذّر تنزيل الثيم: " + errors.joinToString(" · ").ifBlank { "لا يوجد رابط صالح" }))
+            return when (val r = repo.importZip(tmp)) {
+                is ThemeImportResult.Installed ->
+                    if (r.theme.themeId != theme.themeId) Result.failure(IllegalStateException("معرّف الثيم داخل الملف لا يطابق اللوحة"))
+                    else activateStored()
+                is ThemeImportResult.Rejected ->
+                    Result.failure(IllegalStateException("رفض المحرك الثيم بعد الفحص (${r.code}): " + r.issues.take(3).joinToString(" · ") { it.message }))
+            }
+        } catch (t: Throwable) {
+            return Result.failure(t)
         } finally {
             tmp.delete()
             listener?.onDone()

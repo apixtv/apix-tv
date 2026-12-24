@@ -89,6 +89,10 @@ public class StreamConfig {
     /** True while the extension engine is resolving the first playable stream. */
     @SerializedName("waitingForSources")
     public boolean waitingForSources;
+
+    /** Movies area: id of the work being played (resume prompt «تفاصيل العمل»). */
+    @SerializedName("workId")
+    public String workId;
     
     public static class Headers {
         @SerializedName("User-Agent")

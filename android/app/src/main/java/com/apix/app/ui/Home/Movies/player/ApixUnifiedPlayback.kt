@@ -445,11 +445,17 @@ object ApixUnifiedPlayback {
     @Volatile var onCancel: (() -> Unit)? = null
     fun cancel() { onCancel?.invoke(); onCancel = null; activeKey = null; updates.value = null }
 
-    fun launchWaiting(context: Context, title: String, progressKey: String?, isMovie: Boolean = false): Boolean {
+    /**
+     * «تفاصيل العمل» from the player's resume prompt: the movies screen behind the player opens
+     * this work's details page when it comes back to the front.
+     */
+    val detailsRequest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    fun launchWaiting(context: Context, title: String, progressKey: String?, isMovie: Boolean = false, workId: String? = null, workTitle: String? = null): Boolean {
         activeKey = progressKey
         val json = JSONObject().put("title", title).put("actionType", "native")
             .put("isVod", true).put("waitingForSources", true).put("progressKey", progressKey)
-            .put("isMovie", isMovie).toString()
+            .put("isMovie", isMovie).put("workId", workId).put("workTitle", workTitle).toString()
         updates.value = json
         return runCatching {
             context.startActivity(Intent(context, playerClass(context))
@@ -458,11 +464,11 @@ object ApixUnifiedPlayback {
         }.getOrDefault(false)
     }
     /** Switch to another episode inside the already-open player (no new screen). */
-    fun switchWaiting(title: String, progressKey: String?, isMovie: Boolean = false) {
+    fun switchWaiting(title: String, progressKey: String?, isMovie: Boolean = false, workId: String? = null, workTitle: String? = null) {
         activeKey = progressKey
         updates.value = JSONObject().put("title", title).put("actionType", "native")
             .put("isVod", true).put("waitingForSources", true).put("progressKey", progressKey)
-            .put("isMovie", isMovie).toString()
+            .put("isMovie", isMovie).put("workId", workId).put("workTitle", workTitle).toString()
     }
     fun closeWaiting(context: Context): Boolean {
         updates.value = JSONObject().put("sourceError", "لم يتم العثور على مصدر مشاهدة متاح").toString()

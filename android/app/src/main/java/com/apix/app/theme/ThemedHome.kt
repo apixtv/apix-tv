@@ -24,10 +24,11 @@ class HomeActions(
 )
 
 @Composable
-fun ThemedHome(pkg: ThemePackage, time: String, date: String, unread: Int, actions: HomeActions, preview: Boolean = false) {
+fun ThemedHome(pkg: ThemePackage, time: String, date: String, unread: Int, actions: HomeActions, preview: Boolean = false, showThemes: Boolean = false) {
     val context = LocalContext.current
     val t = rememberUpdatedState(time); val d = rememberUpdatedState(date); val u = rememberUpdatedState(unread)
     val a = rememberUpdatedState(actions)
+    val st = rememberUpdatedState(showThemes)
     val data = remember {
         ThemeDataScope { path ->
             when (path) {
@@ -35,6 +36,7 @@ fun ThemedHome(pkg: ThemePackage, time: String, date: String, unread: Int, actio
                 "home.date" -> d.value
                 "home.unreadNotifications" -> u.value
                 "home.hasUnread" -> u.value > 0
+                "home.showThemes" -> st.value
                 "app.name" -> "APiX TV"
                 "app.version" -> BuildConfig.VERSION_NAME
                 "app.preview" -> preview
@@ -45,8 +47,9 @@ fun ThemedHome(pkg: ThemePackage, time: String, date: String, unread: Int, actio
     val host = remember(preview) {
         object : ThemeActionHost {
             override fun isAvailable(actionId: String) = actionId in setOf(
-                "app.openLive", "app.openMovies", "app.openSettings", "app.openNotifications", "app.openProfile")
-            // Themes are chosen in the admin panel, so a theme's own "themes" button is hidden.
+                "app.openLive", "app.openMovies", "app.openSettings", "app.openNotifications", "app.openProfile") ||
+                // «الثيمات» exists only while the admin switch «إظهار الثيمات» is on.
+                (actionId == "app.openThemes" && st.value)
             override fun invoke(actionId: String, args: Map<String, Any?>) {
                 if (preview) return // preview shows the design; navigation stays in the manager
                 when (actionId) {

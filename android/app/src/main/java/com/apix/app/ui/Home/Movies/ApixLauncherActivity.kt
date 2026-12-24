@@ -174,6 +174,13 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String, downloadsSignal: 
     }
 
     LaunchedEffect(downloadsSignal) { if (downloadsSignal > 0) push(ApixRoute.Downloads) }
+    // «تفاصيل العمل» chosen in the player's resume prompt (the player closes itself first).
+    val detailsRequest by ApixUnifiedPlayback.detailsRequest.collectAsState()
+    LaunchedEffect(detailsRequest) {
+        val id = detailsRequest ?: return@LaunchedEffect
+        ApixUnifiedPlayback.detailsRequest.value = null
+        push(ApixRoute.Detail(id))
+    }
     LaunchedEffect(Unit) { com.apix.app.ui.Home.Movies.downloads.OfflineDownloadStore.ensureLoaded(context) }
     val offlineDownloads by com.apix.app.ui.Home.Movies.downloads.OfflineDownloadStore.downloads.collectAsState()
 
@@ -235,8 +242,8 @@ private fun ApixShell(vm: ApixViewModel, initialRoute: String, downloadsSignal: 
             com.apix.app.ui.screens.EpisodeNavigator.clear()
         }
         val playerOpened = if (inPlayer) {
-            ApixUnifiedPlayback.switchWaiting(label, progressKey, isMovie); true
-        } else ApixUnifiedPlayback.launchWaiting(context, label, progressKey, isMovie)
+            ApixUnifiedPlayback.switchWaiting(label, progressKey, isMovie, item.id, item.title); true
+        } else ApixUnifiedPlayback.launchWaiting(context, label, progressKey, isMovie, item.id, item.title)
         if (!playerOpened) {
             resolving = false
             Toast.makeText(context, "تعذر فتح مشغل الفيديو", Toast.LENGTH_LONG).show()

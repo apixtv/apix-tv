@@ -1,4 +1,4 @@
-# APiX Theme Design Prompt — Runtime 1.3.0
+# APiX Theme Design Prompt — Runtime 1.4.0
 ## المواصفة المستقلة الكاملة لبناء وتصميم ثيم APiX دون الحاجة إلى GitHub أو ملفات المشروع
 
 أنت مهندس واجهات Android وAndroid TV، ومهندس حزم Themes، ومراجع توافق JSON Runtime. مهمتك تصميم ثيم كامل جديد لتطبيق APiX يعمل على الهاتف والتابلت وتلفاز Android TV بالريموت، ثم إنشاء ملف ZIP واحد جاهز للاستيراد.
@@ -20,9 +20,19 @@
 
 ## بصمة هذه المواصفة وحدود صلاحيتها
 
-هذه المواصفة تلخّص عقد محرك APiX Runtime **1.3.0** وSchema **1** لتطبيق Android كما في مصدر المحرك بتاريخ 23 ديسمبر 2026 (المبني فوق `63c874684c62b16e0fb9eddefcbf57baf4158f12`).
+هذه المواصفة تلخّص عقد محرك APiX Runtime **1.4.0** وSchema **1** لتطبيق Android كما في مصدر المحرك بتاريخ 24 ديسمبر 2026 (المبني فوق `3c7d51e0acd02533af085b4de0c3e43758291adf`). روجعت بندًا بندًا مقابل كتالوج المكونات وسجل Actions وكود ربط البيانات الفعلي.
 
-المستودع الذي استُخرجت منه المواصفة هو `apixtv/apix-tv`، لكن **لا يلزم على الذكاء الاصطناعي الرجوع إليه**؛ المعلومات اللازمة مدرجة هنا. لا تفترض أن هذه المواصفة تغطي Runtime أحدث من 1.3.0.
+المستودع الذي استُخرجت منه المواصفة هو `apixtv/apix-tv`، لكن **لا يلزم على الذكاء الاصطناعي الرجوع إليه**؛ المعلومات اللازمة مدرجة هنا. لا تفترض أن هذه المواصفة تغطي Runtime أحدث من 1.4.0.
+
+### ما الجديد في Runtime 1.4.0
+
+1. **زر «المزيد» في نافذة المتابعة `player.resume`:** أربعة Actions جديدة خاصة بهذه الشاشة: `resume.openMore` (يفتح قائمة «المزيد» الأصلية: تفاصيل العمل / اختيار السيرفر / رجوع)، `resume.openDetails`، `resume.openServers`، `resume.exit`؛ وحقول جديدة تحت `resume.*` (القسمان 10.1-P و11).
+2. **نافذة المتابعة تملك الشاشة:** أثناء ظهور `player.resume` لا تُرسم شاشة «جاري جلب مصادر المشاهدة» ولا زر رجوعها، فلا شيء فوق النافذة أو تحتها يأخذ اللمس أو التركيز. بعد «أكمل» أو «من البداية» تعود شاشة التحميل إن لم تكن المصادر جاهزة. لا تحتاج لجعل `tokens.ui.loader` شفافًا لإظهار النافذة.
+3. **زر «الثيمات» في `app.home`:** `app.openThemes` صار يعمل: يفتح قائمة الثيمات المرفوعة على السيرفر (الاسم، المعاينة، المفعّل حاليًا) ليُنزّل المستخدم أي ثيم ويفعّله أو يرجع للتصميم الأصلي. متاح فقط عندما يشغّل الأدمن مفتاح «إظهار الثيمات» (مخفي افتراضيًا)، والحقل `home.showThemes` يعكس ذلك.
+4. **تصنيف TV Box:** `formFactor = tv` يشمل الآن أجهزة TV Box العامة (القسم 12).
+5. **تصحيحات توثيق:** القيم المسموحة لكل خاصية ENUM (القسم 8.6)، حذف `player.qualityLabel` و`iconName` غير الموجودين، توضيح أن `player.toggleLock` و`player.retry` غير متاحين على Android، وأن `angle` في التدرج يُقبل ولا يُرسم، وتحذير خلفية جذر `player.native` (القسم 13)، وإضافة حقول فعلية لم تكن موثقة في `media.detail` وغيرها.
+
+أي ثيم يستخدم Actions أو حقول 1.4 يضع `"minRuntime": "1.4.0"`. ثيم 1.3.0 أو 1.2.0 يعمل كما هو دون تعديل.
 
 ### ما الجديد في Runtime 1.3.0
 
@@ -46,7 +56,7 @@
 
 ### 0.1 لا تطلب الوصول إلى المشروع
 
-لا تطلب GitHub، ولا ملفات Kotlin، ولا APK، ولا ثيم CineGlass، ولا ملف JSON Schema خارجي. لا تؤجل العمل بسبب عدم توفر هذه الأشياء. استخدم القواعد الواردة في هذا المستند باعتبارها المواصفة الكاملة لعقد Runtime 1.3.0.
+لا تطلب GitHub، ولا ملفات Kotlin، ولا APK، ولا ثيم CineGlass، ولا ملف JSON Schema خارجي. لا تؤجل العمل بسبب عدم توفر هذه الأشياء. استخدم القواعد الواردة في هذا المستند باعتبارها المواصفة الكاملة لعقد Runtime 1.4.0.
 
 يمكن للمستخدم أن يرفق ثيمًا ناجحًا أو تقرير Validator اختياريًا للمقارنة أو تصحيح خطأ محدد، لكن ذلك **ليس شرطًا** لفهم بنية الحزمة أو إنشاء ثيم جديد.
 
@@ -111,7 +121,7 @@ integrity/signature.ed25519   (اختياري فقط عند توفر توقيع 
 
 ### 2.2 حدود ZIP الفعلية في ThemeZip
 
-التزم بالحدود التالية كما يطبقها مصدر Runtime 1.3.0:
+التزم بالحدود التالية كما يطبقها مصدر Runtime 1.4.0:
 
 - حجم أرشيف ZIP المضغوط: 32MB كحد أقصى.
 - عدد عناصر الأرشيف: 400 كحد أقصى.
@@ -197,7 +207,7 @@ integrity/signature.ed25519   (اختياري فقط عند توفر توقيع 
   "author": "APiX",
   "description": "وصف مختصر للثيم",
   "runtimeCompatibility": {
-    "minRuntime": "1.3.0"
+    "minRuntime": "1.4.0"
   },
   "targetPlatforms": ["android"],
   "screens": [
@@ -239,7 +249,7 @@ integrity/signature.ed25519   (اختياري فقط عند توفر توقيع 
 - `themeId` يجب أن يطابق الصيغة الفعلية: يبدأ بحرف صغير، ثم أحرف/أرقام صغيرة، ويتكون من 2 إلى 7 مقاطع مفصولة بنقاط؛ المقطع اللاحق يبدأ بحرف/رقم صغير ويمكن أن يحتوي `-`. مثال: `tv.apix.my-theme`.
 - `name`: من 1 إلى 60 حرفًا.
 - `version` و`runtimeCompatibility.minRuntime`: صيغة `MAJOR.MINOR.PATCH`؛ كل مقطع رقمي من 1 إلى 4 أرقام.
-- `minRuntime` لا يزيد على `1.3.0` لهذا المحرك. استخدم `1.3.0` إذا استخدمت أي شاشة أو Action أو حقل من إضافات 1.3، وإلا يمكن `1.2.0`.
+- `minRuntime` لا يزيد على `1.4.0` لهذا المحرك (قيمة أعلى ترفض الحزمة بـ `RUNTIME_TOO_OLD`). استخدم `1.4.0` إذا استخدمت Actions أو حقول 1.4 (`resume.openMore`, `resume.openDetails`, `resume.openServers`, `resume.exit`, `resume.moreLabel`… ، `home.showThemes`)، و`1.3.0` لإضافات 1.3، وإلا يمكن `1.2.0`.
 - `author` حدّه 80 حرفًا في نموذج Manifest.
 - `description` لا يتجاوز 400 حرف.
 - `targetPlatforms`: استخدم `android` لهذا المشروع. المنصات المعرفة في كود المحرك هي `android`, `ios`, `ipados`, `tvos`, `macCatalyst`, `windows`، ويمكن استخدام `all` وفق قواعد المحرك. لا تضع قيمة مخترعة.
@@ -677,7 +687,7 @@ integrity/signature.ed25519   (اختياري فقط عند توفر توقيع 
 | `shadowColor` | لون صالح |
 | `alpha` | رقم 0–1 |
 | `blur` | رقم 0–40؛ يطمس العنصر ومحتواه، لذلك استخدمه فقط عندما يكون ذلك مقصودًا وعلى طبقات الخلفية |
-| `align` | `start`, `center`, `end`, `top`, `bottom`, `topStart`, `topCenter`, `topEnd`, `centerStart`, `centerEnd`, `bottomStart`, `bottomCenter`, `bottomEnd` |
+| `align` | `start`, `center`, `end`, `top`, `bottom`, `topStart`, `topCenter`, `topEnd`, `centerStart`, `centerEnd`, `bottomStart`, `bottomCenter`, `bottomEnd` — موضع العنصر داخل أبيه؛ معناه يختلف حسب الأب (القسم 8.6) |
 | `zIndex` | رقم -100 إلى 100 |
 | `clip` | Boolean |
 | `focusBorder` | كائن `{ "width": 2, "color": "#RRGGBB" }`؛ ليس لونًا نصيًا |
@@ -739,6 +749,10 @@ integrity/signature.ed25519   (اختياري فقط عند توفر توقيع 
 | `videoSlot` | لا خصائص خاصة | لا يوجد | لا |
 | `timeline` | `position`, `duration`, `buffered`, `color`, `trackColor`, `bufferColor`, `thumbColor`, `thumbSize` 0–40، `thickness` 1–20، `glow` | `seek` | لا |
 
+- `row`/`column` يقبلان أيضًا `scroll` (Boolean): تمرير أفقي للصف وعمودي للعمود.
+- `searchField`: الحدث `submit` يُرسل عند ضغط زر «بحث» في كيبورد الهاتف (Runtime 1.4) وعند Enter في الريموت/الكيبورد الخارجي؛ `change` مع كل حرف.
+- `progress` مع `circular: true`: لون الدائرة من `color` (لون أو تدرج يُؤخذ أول لونه).
+
 ### 8.3 خصائص النص
 
 تدعم `text`, `badge`، كما تدعمها مكونات `button`, `chip`, `searchField` حيث ينطبق:
@@ -777,16 +791,43 @@ integrity/signature.ed25519   (اختياري فقط عند توفر توقيع 
 - `ENUM`: قيمة من القائمة المحددة حرفيًا مع مراعاة حالة الأحرف.
 - `EDGES`: رقم أو قائمة من قيمتين أو أربع قيم.
 - `BORDER`: كائن بمفتاحين فقط `width` و`color`. العرض 0–20.
-- `GRADIENT`: لون مباشر أو كائن تدرج. مفاتيحه المعروفة `type`, `colors`, `stops`, `angle`. `type` إحدى `vertical`, `horizontal`, `radial`, `linear`. `colors` من 2 إلى 8 ألوان. عند وجود `stops` يجب أن يساوي عددها عدد الألوان وأن تكون كل قيمة بين 0 و1. لا تستخدم `angle` ما لم تؤكد دعم Renderer له.
+- `GRADIENT`: لون مباشر أو كائن تدرج. مفاتيحه المعروفة `type`, `colors`, `stops`, `angle`. `type` إحدى `vertical`, `horizontal`, `radial`, `linear`. `colors` من 2 إلى 8 ألوان. عند وجود `stops` يجب أن يساوي عددها عدد الألوان وأن تكون كل قيمة بين 0 و1. `angle` يمر من الفحص لكن Renderer على Android **يتجاهله**: `linear` يُرسم دائمًا قطريًا من أعلى البداية إلى أسفل النهاية. استخدم `vertical` أو `horizontal` لاتجاه مضمون ولا تكتب `angle`.
 - `ICON`: اسم أيقونة مسجل أو مسار `asset://` معلن.
 - `SRC`: مسار `asset://` معلن أو Binding بيانات صالح؛ لا URL خارجي.
 - لا تضع كائنًا أو مصفوفة في خاصية تتوقع لونًا أو رقمًا أو Boolean.
+
+### 8.6 القيم المسموحة لكل خاصية ENUM — مطابقة لكتالوج المحرك حرفيًا
+
+أي قيمة خارج هذه القوائم (بما فيها اختلاف حالة الأحرف) ترفض الشاشة بـ `PROPERTY_VALUE`. القيم المأخوذة من Binding تُفحص عند الرسم وتعود للافتراضي إن لم تطابق.
+
+| الخاصية | المكوّنات | القيم المقبولة | الافتراضي/ملاحظات |
+|---|---|---|---|
+| `fit` | `image` | `cover`, `contain`, `fill`, `fitWidth`, `fitHeight`, `none` | الافتراضي `cover` (قص لملء الإطار). **`crop` مرفوض** — استعمل `cover` بدلًا منه. `fill` يمط الصورة، `none` بحجمها الأصلي |
+| `arrange` | `row`, `column` | `start`, `center`, `end`, `spaceBetween`, `spaceAround`, `spaceEvenly` | التوزيع على المحور الرئيسي (أفقي للصف، عمودي للعمود). مع `spacing` > 0 وقيمة `start/center/end` تبقى المسافة الثابتة |
+| `crossAlign` | `row`, `column` | `start`, `center`, `end` | المحور العرضي: عمودي للصف (`start`=أعلى)، أفقي للعمود (`start`=البداية وفق RTL/LTR) |
+| `align` | كل المكوّنات (مشتركة) | `start`, `center`, `end`, `top`, `bottom`, `topStart`, `topCenter`, `topEnd`, `centerStart`, `centerEnd`, `bottomStart`, `bottomCenter`, `bottomEnd` | داخل `box`/`stack`/`card`/`overlay`: موضع ثنائي الأبعاد (`start` = `centerStart`، `end` = `centerEnd`، `top` = `topCenter`، `bottom` = `bottomCenter`). داخل `row`: المحور العمودي فقط (`top`, `topStart`, `topCenter`, `topEnd`, `start` → أعلى؛ `bottom`, `bottomStart`, `bottomCenter`, `bottomEnd`, `end` → أسفل؛ الباقي وسط). داخل `column`: المحور الأفقي فقط (`start`, `topStart`, `centerStart`, `bottomStart` → البداية؛ `end`, `topEnd`, `centerEnd`, `bottomEnd` → النهاية؛ الباقي وسط) |
+| `contentAlign` | `box`, `stack`, `card`, `overlay` | نفس قيم `align` الثلاث عشرة | موضع الأبناء داخل الحاوية؛ الافتراضي `center` عند غياب الخاصية أو قيمة غير معروفة. ضع `topStart` صراحة إذا أردت البدء من الأعلى |
+| `shape` | كل المكوّنات | `rect`, `rounded`, `circle`, `pill`, `cut` | `rounded`/`cut` يستخدمان `radius` |
+| `enter` | كل المكوّنات | `none`, `fade`, `slideUp`, `slideDown`, `slideStart`, `slideEnd`, `scale` | يُتجاهل عند `env.reducedMotion` |
+| `layoutDirection` | كل المكوّنات | `auto`, `ltr`, `rtl` | `ltr` لصف الوقت وأزرار الترجيع/التقديم |
+| `fontWeight` | النصوص | `thin`, `light`, `regular`, `medium`, `semibold`, `bold`, `black` | — |
+| `textAlign` | النصوص | `start`, `center`, `end` | — |
+| `direction` | النصوص | `auto`, `rtl`, `ltr` | اتجاه النص نفسه |
+| `iconPosition` | `button` | `start`, `end`, `top` | لا توجد `bottom` |
+| `orientation` | `list` | `vertical`, `horizontal` | — |
+| `orientation` | `split` | `horizontal`, `vertical` | — |
+| `edge` | `sheet` | `bottom`, `top`, `start`, `end` | — |
+| `type` (داخل GRADIENT) | خصائص التدرج | `vertical`, `horizontal`, `radial`, `linear` | `angle` يُتجاهل |
+| `mode` (Arg لـ `player.setResizeMode`) | Action | `fit`, `fill`, `zoom` | — |
+| `id` (Arg لـ `downloads.setTab`) | Action | `movies`, `series` | — |
+
+خصائص Boolean الشائعة: `clip`, `requestFocus`, `scroll`, `snap`, `vertical` (divider), `indeterminate`, `circular`, `selected`, `enabled`, `checked`, `open`, `glow`, `italic`, `shadowText`.
 
 ---
 
 ## 9) الأيقونات المسموحة
 
-استخدم الأسماء التالية فقط ما لم يكن `icon` أو `iconName` (بحسب نوع المكوّن) يشير إلى Asset أيقونة معلن عبر `asset://`.
+استخدم الأسماء التالية فقط ما لم تكن خاصية `icon` تشير إلى Asset أيقونة معلن عبر `asset://`. لا توجد خاصية اسمها `iconName` في أي مكوّن؛ كتابتها ترفض الشاشة بـ `UNKNOWN_PROPERTY`.
 
 ### Material
 
@@ -818,6 +859,8 @@ integrity/signature.ed25519   (اختياري فقط عند توفر توقيع 
 
 `app.openLive`, `app.openMovies`, `app.openSettings`, `app.openNotifications`, `app.openProfile`, `app.openThemes`.
 
+`app.openThemes` (Runtime 1.4) متاح فقط عندما يكون مفتاح الأدمن «إظهار الثيمات» مشغّلًا؛ وإلا يخفي Runtime أي عنصر له. ضع على زره دائمًا `"when": { "action": "app.openThemes" }` أو `"when": { "path": "home.showThemes" }`.
+
 ### player.native فقط
 
 - `player.back`
@@ -837,9 +880,11 @@ integrity/signature.ed25519   (اختياري فقط عند توفر توقيع 
 - `player.setSpeed { "speed": رقم }`
 - `player.toggleHdr`
 - `player.enterPictureInPicture`
-- `player.toggleLock`
+- `player.toggleLock` — مسجّل في العقد لكنه **غير متاح على Android**؛ أي عنصر له يُخفى.
 - `player.showErrorDetails`
-- `player.retry`
+- `player.retry` — مسجّل في العقد لكنه **غير متاح على Android**؛ أي عنصر له يُخفى.
+
+لا تجعل وظيفة أساسية تعتمد على `player.toggleLock` أو `player.retry`، وإن وضعتهما فضع عليهما `when: { "action": ... }`.
 
 ### شاشات الأفلام
 
@@ -896,6 +941,17 @@ Actions:
 - `downloads.openOptions`, `downloads.retry`, `downloads.cancel`, `downloads.delete` — كلها `{ "id": نص }` في `downloads` فقط.
 - `downloads.start { "id": نص }` و`downloads.openLibrary` في `download.setup` فقط.
 - `resume.continue` و`resume.restart` في `player.resume` فقط، بلا Args.
+
+### Runtime 1.4 — «المزيد» في نافذة المتابعة
+
+كلها في `player.resume` فقط، بلا Args:
+
+- `resume.openMore` — يفتح قائمة «المزيد» الأصلية (تفاصيل العمل / اختيار السيرفر / رجوع) بألوان `tokens.ui.dialog`. أسهل طريقة لرسم زر «المزيد».
+- `resume.openDetails` — يغلق المشغل ويفتح صفحة تفاصيل العمل. متاح فقط عند معرفة العمل (`resume.hasDetails`).
+- `resume.openServers` — يفتح قائمة السيرفرات الأصلية؛ السيرفر المختار يبدأ من الموضع المحفوظ. متاح فقط بعد وصول المصادر (`resume.sourcesReady`)؛ قبلها يُخفى.
+- `resume.exit` — مغادرة المشغل دون تشغيل.
+
+يمكنك رسم «المزيد» كزر واحد بـ `resume.openMore`، أو رسم القائمة بنفسك كـ `sheet` تفتحه بـ `ui.set { key: "sheet", value: "more" }` وتضع فيه الأزرار الثلاثة بـ `resume.openDetails` و`resume.openServers` و`resume.exit` مع `when: { "action": ... }` لكل منها.
 - `navigation.back` متاح في كل الشاشات وهو زر الرجوع في كل الشاشات الجديدة.
 - في `movies.account` المتاح فعليًا على Android: `account.refresh` و`navigation.back`. العقد يسمح بـ `account.openDeviceInfo` و`account.logout` هناك، لكن Android لا يوفرهما في هذه الشاشة، فيخفي Runtime أي عنصر مشروط بهما. لا تضع زرًا لهما دون `when: { "action": ... }`.
 
@@ -923,7 +979,9 @@ Actions:
 | زر الإعدادات | `app.openSettings` | لا شيء | يفتح إعدادات التطبيق |
 | الإشعارات | `app.openNotifications` | لا شيء | يفتح لوحة الإشعارات الأصلية |
 | الملف الشخصي/الحساب | `app.openProfile` | لا شيء | يفتح لوحة الحساب الأصلية |
-| إدارة الثيمات | `app.openThemes` | لا شيء | يفتح إدارة الثيمات |
+| الثيمات (Runtime 1.4) | `app.openThemes` | لا شيء | يفتح قائمة الثيمات المرفوعة على السيرفر: اسم كل ثيم ومعاينته والمفعّل حاليًا، تنزيل وتفعيل أي ثيم أو الرجوع للتصميم الأصلي. يظهر فقط عند تشغيل «إظهار الثيمات» من لوحة الأدمن؛ استخدم `when: { "action": "app.openThemes" }` |
+
+عن قائمة الثيمات: هي نافذة أصلية (Native) تُلوَّن بـ `tokens.ui.dialog`، والثيم لا يرسمها. كل ثيم يختاره المستخدم يمر بنفس فحص الأدمن (sha256، بنية ZIP، checksums، التوقيع، Parser والتوافق)؛ إن فشل يبقى التصميم الحالي وتظهر رسالة السبب. إطفاء الأدمن للمفتاح يخفي الزر خلال دقيقة دون تحديث التطبيق، ويعود الثيم الذي حدده الأدمن عند فتح التطبيق التالي.
 
 لا تربط هذه الأزرار بـ `nav.openTab`؛ هذه الشاشة تستخدم Actions الخاصة ببوابة التطبيق فقط. لا تعرض بيانات مكتبة الأفلام داخل `app.home`؛ بيانات هذه الشاشة المسموحة هي `home.*` فقط.
 
@@ -960,9 +1018,9 @@ Actions:
 | السرعة | `player.setSpeed` | `{ "speed": رقم }` | اختيار سرعة تشغيل يدعمها التطبيق؛ لا تخترع Action أو قائمة سرعة جديدة |
 | HDR | `player.toggleHdr` | لا شيء | تبديل طبقة HDR عند توفر القدرة |
 | صورة داخل صورة | `player.enterPictureInPicture` | لا شيء | تفعيل PiP عند توفر `player.pip` |
-| قفل التحكم | `player.toggleLock` | لا شيء | قفل/فتح لوحة التحكم الأصلية |
+| قفل التحكم | `player.toggleLock` | لا شيء | غير متاح على Android حاليًا — يُخفى |
 | معلومات الخطأ | `player.showErrorDetails` | لا شيء | عرض تفاصيل الخطأ الأصلية |
-| إعادة المحاولة | `player.retry` | لا شيء | إعادة محاولة المصدر الحالي |
+| إعادة المحاولة | `player.retry` | لا شيء | غير متاح على Android حاليًا — يُخفى. عند الخطأ استخدم `player.showErrorDetails` أو `player.openPrimaryServers` |
 
 **حالات المشغل:** استخدم `player.isPlaying`, `player.isBuffering`, `player.isLive`, `player.hasError`, `player.hasEpisodes`, `player.hasNextEpisode`, `player.hdrOn`، وغيرها من الحقول المعروفة فقط. لا تخترع حالة مثل `player.canCast` أو `player.isLocked` إذا لم تكن مدرجة.
 
@@ -1123,19 +1181,25 @@ Actions:
 - `q.waiting` صحيح على الدقة التي اختارها المستخدم بينما ينتظر التطبيق الترجمة العربية؛ اعرضها كحالة «جارٍ التجهيز» وليس كزر جديد. `downloads.waitingSubtitles` صحيح خلال ذلك.
 - قسم الترجمات للعرض فقط: `{{downloads.subsText}}`, `downloads.subsSearching`, `downloads.arabicCount`, `downloads.englishCount`, و`downloads.noArabic` مع `downloads.noArabicText`. لا يوجد Action لاختيار ترجمة يدويًا.
 
-### P) `player.resume` — نافذة متابعة المشاهدة (Runtime 1.3)
+### P) `player.resume` — نافذة متابعة المشاهدة (Runtime 1.3، «المزيد» Runtime 1.4)
 
-تظهر قبل التشغيل عندما يوجد موضع محفوظ. تُرسم فوق خلفية المشغل السوداء؛ صمّمها كبطاقة/Sheet في الوسط أو الأسفل.
+تظهر قبل التشغيل عندما يوجد موضع محفوظ، وقد تظهر **قبل** وصول المصادر. أثناء ظهورها تملك الشاشة كاملة: لا تُرسم شاشة التحميل ولا زر رجوعها، والتركيز واللمس للنافذة فقط (هاتف وتلفاز وTV Box). تُرسم فوق خلفية سوداء؛ صمّمها كبطاقة/Sheet في الوسط أو الأسفل.
 
 | العنصر | Action | الوظيفة |
 |---|---|---|
-| أكمل من حيث وصلت | `resume.continue` | التشغيل من `resume.position` |
-| ابدأ من البداية | `resume.restart` | التشغيل من الصفر ونسيان الموضع |
-| زر الرجوع في الجهاز | (تلقائي) | يعادل البدء من البداية مع الإبقاء على الموضع المحفوظ |
+| أكمل من حيث وصلت | `resume.continue` | التشغيل من `resume.position`؛ إن لم تجهز المصادر تعود شاشة التحميل ثم يبدأ من الموضع |
+| ابدأ من البداية | `resume.restart` | التشغيل من الصفر ونسيان الموضع؛ تعود شاشة التحميل إن لم تجهز المصادر |
+| المزيد (1.4) | `resume.openMore` | قائمة أصلية: تفاصيل العمل / اختيار السيرفر / رجوع |
+| تفاصيل العمل (1.4) | `resume.openDetails` | يغلق المشغل ويفتح صفحة تفاصيل العمل؛ اشرطه بـ `when: { "action": "resume.openDetails" }` |
+| اختيار السيرفر (1.4) | `resume.openServers` | قائمة السيرفرات؛ المختار يبدأ من الموضع المحفوظ؛ يظهر بعد جاهزية المصادر فقط |
+| رجوع داخل «المزيد» (1.4) | `resume.exit` | مغادرة المشغل دون تشغيل |
+| زر الرجوع في الجهاز | (تلقائي) أو `navigation.back` | يغلق «المزيد»/السيرفرات إن كانت مفتوحة، وإلا يعادل البدء من البداية مع **الإبقاء** على الموضع المحفوظ |
 
-- النصوص: `{{resume.title}}` (متابعة الفيلم؟/الحلقة؟)، `{{resume.workTitle}}`، `{{resume.message}}`، `{{resume.positionText}}`، و`{{resume.continueLabel}}` و`{{resume.restartLabel}}` للأزرار.
+- النصوص: `{{resume.title}}` (متابعة الفيلم؟/الحلقة؟)، `{{resume.workTitle}}`، `{{resume.message}}`، `{{resume.positionText}}`، وتسميات الأزرار `{{resume.continueLabel}}` و`{{resume.restartLabel}}` و`{{resume.moreLabel}}` و`{{resume.detailsLabel}}` و`{{resume.serversLabel}}` و`{{resume.exitLabel}}`.
+- الحالة: `resume.sourcesReady` (المصادر وصلت)، `resume.loadingSources` (ما زال الجلب جاريًا — يمكنك عرض سطر صغير «جاري جلب المصادر…» داخل البطاقة نفسها)، `resume.serverCount`، `resume.hasDetails`.
 - ضع `requestFocus: true` على زر «أكمل» حتى يعمل OK على الريموت مباشرة.
-- لا تضع `navigation.back` هنا كزر ثالث ولا Actions المشغل؛ `player.*` غير متاح على هذه الشاشة.
+- انتبه للفرق: زر «رجوع» داخل «المزيد» هو `resume.exit` ويغادر المشغل دون تشغيل؛ أما رجوع الجهاز أو `navigation.back` فيبدأ من البداية مع حفظ الموضع. لا تضع `navigation.back` كزر مرئي في هذه الشاشة؛ استخدم `resume.exit` لزر الرجوع واعرض نصه من `{{resume.exitLabel}}`.
+- `player.*` غير متاح على هذه الشاشة.
 
 ### Q) `movies.account` — الحساب والجهاز (Runtime 1.3)
 
@@ -1179,7 +1243,7 @@ Actions:
 
 ### app.home
 
-`home.time`, `home.date`, `home.hasUnread`.
+`home.time`, `home.date`, `home.hasUnread`، و`home.showThemes` (Runtime 1.4: true عند تشغيل «إظهار الثيمات» في لوحة الأدمن).
 
 ### app.settings
 
@@ -1187,7 +1251,9 @@ Actions:
 
 ### player.native
 
-`player.title`, `player.subtitle`, `player.isPlaying`, `player.isBuffering`, `player.isLive`, `player.hasError`, `player.errorMessage`, `player.position`, `player.duration`, `player.buffered`, `player.progress`, `player.positionText`, `player.durationText`, `player.remainingText`, `player.playIcon`, `player.playIconIos`, `player.speed`, `player.resizeMode`, `player.hdrOn`, `player.hasEpisodes`, `player.hasNextEpisode`, `player.qualityLabel`.
+`player.title`, `player.subtitle`, `player.isPlaying`, `player.isBuffering`, `player.isLive`, `player.hasError`, `player.errorMessage`, `player.position`, `player.duration`, `player.buffered`, `player.progress`, `player.positionText`, `player.durationText`, `player.remainingText`, `player.playIcon`, `player.playIconIos`, `player.speed`, `player.resizeMode`, `player.hdrOn`, `player.hasEpisodes`, `player.hasNextEpisode`.
+
+لا يوجد `player.qualityLabel` — كان موثقًا خطأً ولا يملؤه التطبيق؛ اعرض الجودة عبر زر `player.openTrackSelection` فقط. `player.resizeMode` إحدى `fit`, `fill`, `zoom`.
 
 `player.playIcon` يعيد `play` أو `pause`، و`player.playIconIos` يعيد `iosPlay` أو `iosPause`.
 
@@ -1212,7 +1278,7 @@ Actions:
 
 ### media.detail
 
-`movies.detail.id`, `title`, `year`, `genre`, `duration`, `overview`, `poster`, `backdrop`, `kindLabel`, `ratingText`, `hasRating`, `loading`, `ready`, `hasError`, `error`, `locked`, `lockedText`, `isFavorite`, `playLabel`, `notificationsOn`, `notificationsLabel`, `hasSeasons`, `seasons[] {number, title, selected}`, `season.title`, `season.count`, `episodesLoading`, `episodes[] {season, number, title, label, overview, still, duration, current}`, `hasSimilar`, `similar[] {...}`.
+`movies.detail.id`, `title`, `subtitle`, `year`, `genre`, `duration`, `overview`, `poster`, `backdrop`, `meta`, `kind`, `kindLabel`, `rating`, `ratingText`, `hasRating`, `tags`, `seasonsCount`, `isUpcoming`, `releaseText`, `loading`, `ready`, `hasError`, `error`, `isFilm`, `isSeries`, `locked`, `lockedText`, `isFavorite`, `playLabel`, `canDownload` (اشرط به زر `media.download`), `notifications` (للعمل زر إشعارات/تنبيه نزول)، `notificationsOn`, `notificationsLabel`, `hasSeasons`, `seasons[] {number, title, selected, count}`, `season.number`, `season.title`, `season.count`, `season.ascending` (false بعد `media.reverseEpisodes`؛ الترتيب الافتراضي تصاعدي), `hasEpisodes`, `episodesLoading`, `episodes[] {season, number, title, label, overview, still, duration, locked, current}`, `hasSimilar`, `similar[] {...}`.
 
 ### media.search
 
@@ -1262,6 +1328,8 @@ Actions:
 
 `resume.isMovie`, `resume.isEpisode`, `resume.title`, `resume.workTitle`, `resume.position` (ms), `resume.positionText`, `resume.message`, `resume.continueLabel`, `resume.restartLabel`.
 
+Runtime 1.4: `resume.moreLabel` («المزيد»)، `resume.detailsLabel` («تفاصيل العمل»)، `resume.serversLabel` («اختيار السيرفر»)، `resume.exitLabel` («رجوع»)، `resume.hasDetails`, `resume.sourcesReady`, `resume.loadingSources`, `resume.serverCount`.
+
 ### movies.account (Runtime 1.3)
 
 `account.title`, `status`, `checked`, `active`, `code`, `hasCode`, `expiryText`, `hasExpiry`, `daysLeft` (‎-1 عند عدم المعرفة), `daysLeftText`, `devices`, `deviceCount`, `maxDevices`, `device`, `deviceId`, `rows[] {id, label, value, icon}` و`items[]` بنفس المحتوى.
@@ -1272,7 +1340,12 @@ Actions:
 
 ## 12) قواعد الهاتف والتابلت وAndroid TV والريموت
 
-- Android يحدد `formFactor` بهذه الأولوية: `tv` إذا كان الجهاز TV؛ وإلا `tablet` إذا كان أصغر بُعد للشاشة ≥600dp؛ وإلا `phone`.
+- Android يحدد `formFactor` بهذه الأولوية:
+  1. `tv` إذا تحقق **أي** شرط: وضع واجهة التلفاز (`UI_MODE_TYPE_TELEVISION`)، أو ميزة `android.software.leanback`، أو ميزة `android.hardware.type.television`، أو **عدم وجود شاشة لمس** (`android.hardware.touchscreen` غير معلنة). الشرط الأخير يلتقط أجهزة TV Box العامة التي تعمل بنسخة Android الهاتف ولا تعلن ميزات التلفاز (Runtime 1.4؛ قبلها كانت هذه الأجهزة تُصنَّف `tablet` أو `phone`).
+  2. وإلا `tablet` إذا كان أصغر بُعد للشاشة ≥600dp.
+  3. وإلا `phone`.
+- لذلك TV Box = `tv` في Runtime 1.4، ويأخذ Variant التلفاز و`lowPerformance = true`. TV Box يعلن شاشة لمس (نادر) يبقى `tablet`/`phone`، فاجعل Variant التابلت الأفقي قابلًا للاستخدام بالريموت أيضًا (تركيز واضح، `requestFocus`).
+- الشرط في `when`: `{ "formFactor": "tv" }` يكفي للتلفاز وTV Box؛ لا تكتب شرطًا على اسم الجهاز.
 - Orientation تكون `landscape` إذا كان العرض أكبر من الارتفاع، وإلا `portrait`.
 - `lowPerformance` يكون true على التلفاز أو جهاز منخفض الذاكرة وفق كود التطبيق. صمم واجهة خفيفة على التلفاز ولا تعتمد على Blur وظلال ثقيلة.
 - كل عنصر قابل للضغط يجب أن يكون واضح التركيز بالريموت. استخدم `focusBorder` كائنًا و/أو `focusBackground` مع `focusScale` بين 1.03 و1.08.
@@ -1288,6 +1361,12 @@ Actions:
 ---
 
 ## 13) player.native — الهيكل المطلوب
+
+**تحذير خلفية الجذر:** على Android لا يُرسم الفيديو داخل `videoSlot`؛ الفيديو سطح أصلي تحت الثيم، و`videoSlot` مساحة فارغة شفافة. واجهة `player.native` تُرسم **فوق** الفيديو فقط أثناء ظهور أزرار التحكم. لذلك:
+
+- لا تضع `background` صلبًا (معتمًا) على جذر `player.native` ولا على طبقة بملء الشاشة: سيغطي الفيديو كاملًا كلما ظهرت الأزرار.
+- للتظليل استخدم تدرجات شفافة جزئيًا في الأعلى والأسفل فقط (مثل `#CC000000` إلى `transparent`)، أو لونًا بشفافية ≤ 40% (`#66000000`).
+- القوائم/الأوراق (`sheet`) يمكن أن تكون معتمة لأنها تغطي جزءًا فقط.
 
 استخدم جذر `stack`، ويكون ترتيب الطبقات:
 
@@ -1307,7 +1386,7 @@ Actions:
 - Timeline مربوط إلى `player.position`, `player.duration`, `player.buffered`، مع حدث `seek` ينفذ `player.seekTo` باستخدام `{{event.value}}` كقيمة خام.
 - أظهر الوقت الحالي والمدة/المتبقي باستخدام الحقول المسجلة.
 - إجراءات: الترجمات، الجودة/الصوت، الحلقات (عند إتاحة `player.openEpisodes`)، تغيير ملء الشاشة، والمزيد.
-- ورقة «المزيد» تستخدم `ui.set` لفتح `ui.sheet=more`، وتضم الإجراءات المتاحة فقط: السيرفرات الاحتياطية، القنوات، مصدر الصوت، الحلقة التالية، السرعة، PiP، القفل، HDR، ومعلومات الخطأ.
+- ورقة «المزيد» تستخدم `ui.set` لفتح `ui.sheet=more`، وتضم الإجراءات المتاحة فقط: السيرفرات الاحتياطية، القنوات، مصدر الصوت، الحلقة التالية، السرعة، PiP، HDR، ومعلومات الخطأ (القفل غير متاح على Android).
 - استخدم `layoutDirection: "ltr"` على صف الوقت والتحكم الأوسط حتى يبقى الترجيع يسارًا والتقديم يمينًا.
 - لا تضع Action على مكوّن لا يدعم الحدث الذي تستخدمه.
 
@@ -1622,7 +1701,7 @@ def build_theme(source_dir: str, output_zip: str):
 
 if __name__ == "__main__":
     import argparse
-    parser = argparse.ArgumentParser(description="Build a self-contained APiX Runtime 1.3.0 theme ZIP")
+    parser = argparse.ArgumentParser(description="Build a self-contained APiX Runtime 1.4.0 theme ZIP")
     parser.add_argument("source_dir")
     parser.add_argument("output_zip")
     args = parser.parse_args()
@@ -1697,7 +1776,10 @@ if __name__ == "__main__":
 
 - اذكر قائمة الشاشات التي صممتها مقابل الـ 17 شاشة الموصى بها، وأي شاشة تُركت عمدًا للتصميم الأصلي.
 - `fallbackBehavior.missingScreen` = `classic`.
-- `minRuntime` = `1.3.0` إذا استُخدمت شاشات/Actions/حقول 1.3.
+- `minRuntime` = `1.4.0` إذا استُخدمت Actions/حقول 1.4، و`1.3.0` لإضافات 1.3.
+- لا `background` معتم على جذر `player.native`.
+- زر `app.openThemes` وأزرار `resume.openDetails`/`resume.openServers` مشروطة بـ `when: { "action": ... }`.
+- لا `crop` في `fit`، ولا `iconName`، ولا `player.qualityLabel`، ولا `angle`.
 - لا توجد ملفات شاشة لـ `live.search` أو `player.hybrid` أو `app.loading`.
 - كل Action في الشاشات الجديدة من القائمة المسموحة لتلك الشاشة تحديدًا (مثلًا `downloads.start` في `download.setup` فقط، و`downloads.retry` في `downloads` فقط).
 - لا تعتمد على الرسم الجزئي لتمرير شاشة معطوبة: إن ظهر `SCREEN_SKIPPED` في تقرير الاستيراد فأصلح الشاشة.
@@ -1790,7 +1872,7 @@ if __name__ == "__main__":
 هذه التعليمات موجهة إلى أي ذكاء اصطناعي لا يملك أي ملف آخر ولا صلاحية GitHub:
 
 1. لا تطلب مستودع APiX أو ملفات Kotlin أو APK أو `cineglass-premium.zip`.
-2. لا تقل إنك لا تستطيع فهم المحرك دون الملفات؛ عقد Runtime 1.3.0 موضّح بالكامل في الأقسام السابقة.
+2. لا تقل إنك لا تستطيع فهم المحرك دون الملفات؛ عقد Runtime 1.4.0 موضّح بالكامل في الأقسام السابقة.
 3. لا تختصر هذا المستند عند التنفيذ؛ ارجع إلى جداول المكونات والخصائص والأحداث وActions والبيانات في كل شاشة.
 4. لا تعتمد على أمثلة JSON وحدها؛ الأمثلة توضيحية، والقواعد والقيود المكتوبة هي العقد.
 5. لا تستخدم أي ميزة خارج القوائم حتى لو كانت شائعة في Android أو Netflix أو iOS أو CSS.
@@ -1799,7 +1881,7 @@ if __name__ == "__main__":
 8. يجب أن تصمم Root وVariants وتراعي كل formFactor، مع اختلاف بنيوي حقيقي عندما يحتاج الجهاز لذلك.
 9. يجب أن تربط كل عنصر تفاعلي بوظيفته المسجلة الصحيحة. اترك العناصر غير المدعومة خارج الواجهة.
 10. يجب أن تسلّم ZIP واحدًا نهائيًا فقط، وبجواره في الرد نصًا مختصرًا يتضمن بصمة ZIP الخارجية ونتيجة الفحص وحدود الاختبار. لا تضف ملفات عمل داخل ZIP.
-11. عند عدم توفر Validator أو التطبيق، قل بوضوح: «تم الفحص الساكن وفق مواصفة Runtime 1.3.0، ولم يتم تأكيد الاستيراد داخل التطبيق الفعلي».
+11. عند عدم توفر Validator أو التطبيق، قل بوضوح: «تم الفحص الساكن وفق مواصفة Runtime 1.4.0، ولم يتم تأكيد الاستيراد داخل التطبيق الفعلي».
 
 ### ما يجب أن يكون مكتملًا في كل شاشة
 

@@ -109,6 +109,11 @@ object ThemeActions {
         a("media.historyOptions", "Show the native options of a history entry (resume / details / remove)", mapOf("id" to ArgType.STRING), setOf("id"), setOf("history")),
         a("resume.continue", "Continue from the saved position", screens = setOf("player.resume")),
         a("resume.restart", "Start from the beginning (forgets the saved position)", screens = setOf("player.resume")),
+        // Runtime 1.4: the resume prompt's «المزيد» menu (details, server choice, leave).
+        a("resume.openMore", "Open the native «More» menu of the resume prompt (details / server / back)", screens = setOf("player.resume")),
+        a("resume.openDetails", "Leave the player and open the work's details page", screens = setOf("player.resume")),
+        a("resume.openServers", "Open the native server list; the chosen server plays from the saved position", screens = setOf("player.resume")),
+        a("resume.exit", "Leave the player without playing", screens = setOf("player.resume")),
     ).associateBy { it.id }
 
     fun validateArgs(spec: ActionSpec, args: Map<String, Any?>): String? {

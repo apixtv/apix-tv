@@ -607,6 +607,9 @@ private fun NodeBody(node: ThemeNode, scope: ThemeDataScope, ctx: ThemeRenderCon
                 Box(Modifier.weight(1f)) {
                     if (text.isEmpty()) Text(p.str("placeholder").orEmpty(), color = p.color("placeholderColor") ?: Color(0x88FFFFFF), fontSize = (p.num("size") ?: 15f).sp)
                     BasicTextField(value = text, singleLine = true, textStyle = TextStyle(color = color, fontSize = (p.num("size") ?: 15f).sp),
+                        // Phone keyboards send «بحث» as an IME action, not an Enter key: submit on it too.
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { node.on["submit"]?.let { ctx.dispatch(it, EventScope(scope, text)) } }),
                         cursorBrush = SolidColor(color), modifier = Modifier.fillMaxWidth()
                             .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyUp && e.key == Key.Enter) { node.on["submit"]?.let { ctx.dispatch(it, EventScope(scope, text)) }; true } else false },
                         onValueChange = { v -> val t = v.take(200); ctx.ui[k] = t; node.on["change"]?.let { ctx.dispatch(it, EventScope(scope, t)) } })
@@ -683,7 +686,7 @@ private fun ThemeImage(p: P, ctx: ThemeRenderContext, m: Modifier) {
 @Composable
 private fun ThemeProgress(p: P, m: Modifier) {
     if (p.bool("circular") == true || p.bool("indeterminate") == true) {
-        CircularProgressIndicator(m, color = p.color("trackColor")?.let { p.color("bufferColor") } ?: (p.brush("color") as? SolidColor)?.value ?: Color.White, strokeWidth = (p.num("thickness") ?: 3f).dp)
+        CircularProgressIndicator(m, color = (p.brush("color") as? SolidColor)?.value ?: p.color("color") ?: Color.White, strokeWidth = (p.num("thickness") ?: 3f).dp)
         return
     }
     val v = (p.num("value") ?: 0f).coerceIn(0f, 1f); val b = (p.num("buffered") ?: 0f).coerceIn(0f, 1f)

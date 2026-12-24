@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { adminDb } from '@/lib/adminDb';
 import { inspectTheme } from '@/lib/themeZip';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { CheckCircle2, Loader2, Palette, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,7 +20,8 @@ export interface ServerTheme {
   screens: string[]; sha256: string; bytes: number; storagePath: string; url: string;
   previewUrl?: string; previewPath?: string; uploadedAt: number;
 }
-export interface AppThemeConfig { active: string; themes: ServerTheme[]; updatedAt?: number }
+/** showThemes: the users' «الثيمات» button (hidden by default). Read live by the app. */
+export interface AppThemeConfig { active: string; themes: ServerTheme[]; showThemes?: boolean; updatedAt?: number }
 
 const KEY = 'appTheme';
 const BUCKET = 'app-builds';
@@ -35,7 +37,7 @@ const AppThemeManager: React.FC = () => {
     (async () => {
       const { data } = await supabase.from('system_settings').select('value').eq('key', KEY).maybeSingle();
       const v = (data?.value as any) ?? {};
-      setConfig({ active: typeof v.active === 'string' ? v.active : CLASSIC, themes: Array.isArray(v.themes) ? v.themes : [] });
+      setConfig({ active: typeof v.active === 'string' ? v.active : CLASSIC, themes: Array.isArray(v.themes) ? v.themes : [], showThemes: v.showThemes === true });
       setLoaded(true);
     })();
   }, []);
@@ -95,8 +97,15 @@ const AppThemeManager: React.FC = () => {
     try {
       await supabase.storage.from(BUCKET).remove([t.storagePath, t.previewPath].filter(Boolean) as string[]).catch(() => null);
       const themes = config.themes.filter((x) => x.themeId !== t.themeId);
-      await save({ active: config.active === t.themeId ? CLASSIC : config.active, themes }, 'تم حذف الثيم');
+      await save({ ...config, active: config.active === t.themeId ? CLASSIC : config.active, themes }, 'تم حذف الثيم');
     } catch (e: any) { toast.error(`فشل الحذف: ${e?.message ?? 'خطأ'}`); }
+    finally { setBusy(null); }
+  };
+
+  const toggleShowThemes = async (on: boolean) => {
+    setBusy('showThemes');
+    try { await save({ ...config, showThemes: on }, on ? 'زر «الثيمات» ظاهر للمستخدمين الآن' : 'تم إخفاء زر «الثيمات»'); }
+    catch (e: any) { toast.error(`فشل الحفظ: ${e?.message ?? 'خطأ'}`); }
     finally { setBusy(null); }
   };
 
@@ -137,6 +146,16 @@ const AppThemeManager: React.FC = () => {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        <div className="flex items-center justify-between gap-4 p-3 rounded-xl border border-border bg-secondary/40">
+          <div className="min-w-0">
+            <p className="font-medium text-foreground">إظهار الثيمات</p>
+            <p className="text-xs text-muted-foreground">
+              عند التشغيل يظهر زر «الثيمات» في الواجهة الرئيسية (التصميم الأصلي والثيمات) ليختار المستخدم أي ثيم مرفوع هنا أو يرجع للتصميم الأصلي.
+              يصل التغيير للتطبيق خلال دقيقة دون تحديثه.
+            </p>
+          </div>
+          <Switch checked={config.showThemes === true} disabled={!loaded || busy !== null} onCheckedChange={toggleShowThemes} aria-label="إظهار الثيمات" />
+        </div>
         <input ref={fileRef} type="file" accept=".zip,application/zip" className="hidden"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) handleUpload(f); }} />
         <Button type="button" variant="outline" className="w-full" disabled={!loaded || busy !== null} onClick={() => fileRef.current?.click()}>

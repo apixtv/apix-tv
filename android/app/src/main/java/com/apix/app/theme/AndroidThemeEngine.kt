@@ -47,9 +47,18 @@ object AndroidThemeEngine {
             context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) add("player.pip")
     }
 
-    fun isTv(context: Context): Boolean =
-        (context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
-            context.packageManager.hasSystemFeature("android.software.leanback")
+    /**
+     * formFactor "tv": Android TV / Google TV (TV ui mode or leanback), boxes that declare TV
+     * hardware, and generic Android TV Boxes, which often report none of those but never have a
+     * touchscreen. Same rule as ApixApplication's TV-Box detection, plus the touchscreen check.
+     */
+    fun isTv(context: Context): Boolean {
+        val pm = context.packageManager
+        return (context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            pm.hasSystemFeature("android.software.leanback") ||
+            pm.hasSystemFeature("android.hardware.type.television") ||
+            !pm.hasSystemFeature("android.hardware.touchscreen")
+    }
 
     @Synchronized fun repository(context: Context): ThemeRepository = repo ?: ThemeRepository(
         root = File(context.applicationContext.filesDir, "theme-engine"),
