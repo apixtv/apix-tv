@@ -48,6 +48,19 @@
     }
 
     // استخراج الجودات والصوتيات وإرسالها للأندرويد
+    // Highest height this device really plays (from the app's 2K/4K check). Auto never goes above it.
+    let maxAutoH = 0;
+    function applyMaxH() {
+        if (!player || maxAutoH <= 0) return;
+        try {
+            const list = player.getBitrateInfoListFor("video") || [];
+            const ok = list.filter(b => b.height && b.height <= maxAutoH).map(b => b.bitrate);
+            if (!ok.length || ok.length === list.length) return;
+            player.updateSettings({ streaming: { abr: { maxBitrate: { video: Math.ceil(Math.max(...ok) / 1000) } } } });
+        } catch(e) {}
+    }
+    window.setMaxH = (h) => { maxAutoH = parseInt(h, 10) || 0; applyMaxH(); };
+
     function sendTracks() {
         if(!player || !window.AndroidHybrid) return;
         try {
@@ -60,6 +73,7 @@
             let audios = audioTracks.map(a => a.lang || a.id || 'unknown');
             
             window.AndroidHybrid.updateTracks(heights.join(','), audios.join(','));
+            applyMaxH();
         } catch(e) {}
     }
 

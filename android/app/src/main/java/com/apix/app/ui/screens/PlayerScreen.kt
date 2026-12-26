@@ -47,6 +47,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -384,6 +385,8 @@ fun PlayerScreen(
     var playerReady by remember(config.title) { mutableStateOf(false) }
     val subtitleAttempts = remember(config.title) { mutableMapOf<String, Int>() }
     var activeSubtitle by remember { mutableStateOf<String?>(null) }
+    // External subtitle shown over the video (no media-source rebuild → the video never stops).
+    var externalCues by remember(config.progressKey ?: config.url) { mutableStateOf<List<com.apix.app.player.subtitles.ExternalSubtitleCues.Line>?>(null) }
     val subScope = androidx.compose.runtime.rememberCoroutineScope()
     val activity = context as? Activity
     val isTv = isSystemInTvMode()
@@ -955,6 +958,19 @@ fun PlayerScreen(
             brokenSubtitles.add(track.url)
             return false
         }
+        // Preferred path: parse the file and draw it over the video. The video keeps playing;
+        // nothing is rebuilt. Falls back to the old sidecar path for formats we don't parse.
+        val cues = loadExternalSubtitleCues(context, resolvedConfig, track)
+        if (cues != null) {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+            resolvedConfig = resolvedConfig.copy(subtitles = (resolvedConfig.subtitles.orEmpty() + track).distinctBy { it.url })
+            externalCues = cues
+            activeSubtitle = track.url
+            return true
+        }
+        externalCues = null
         val position = player.currentPosition
         val playing = player.playWhenReady
         // Metadata can arrive in a separate StateFlow update from the first video link.
@@ -976,7 +992,8 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(subtitleDelayMs) {
-        if (activeSubtitle != null) {
+        // Overlay subtitles apply the offset live; only the fallback sidecar needs a rebuild.
+        if (activeSubtitle != null && externalCues == null) {
             val track = resolvedConfig.subtitles?.firstOrNull { it.url == activeSubtitle }
             if (track != null) {
                 withContext(Dispatchers.IO) {
@@ -1252,6 +1269,71 @@ fun PlayerScreen(
     val levelScope = rememberCoroutineScope()
     val levelAccent = remember { playerLevelAccent(com.apix.app.theme.AndroidThemeEngine.activeFor(context, "player.native")) }
 
+    // Real 2K/4K test while it plays: a device that drops many frames at that size is
+    // locked for that tier (stored on the device) and steps down at once, without stopping.
+    LaunchedEffect(player) {
+        val judge = com.apix.app.player.VideoQualityPolicy.PlaybackJudge(context)
+        while (true) {
+            delay(2000)
+            val counters = runCatching { player.videoDecoderCounters }.getOrNull() ?: continue
+            counters.ensureUpdated()
+            val h = player.videoFormat?.height ?: 0
+            val smooth = player.isPlaying && player.playbackState == Player.STATE_READY
+            val lockedTier = judge.sample(h, counters.renderedOutputBufferCount.toLong(), counters.droppedBufferCount.toLong(), 2000L, smooth)
+                ?: continue
+            val cap = com.apix.app.player.VideoQualityPolicy.deviceCapSize(context)
+            trackSelector.setParameters(
+                trackSelector.buildUponParameters()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                    .setMaxVideoSize(cap.first, cap.second)
+                    .build()
+            )
+            // Separate links per quality (movies): move to the best quality this device plays.
+            val qualities = resolvedConfig.videoQualities.orEmpty()
+            val current = qualities.firstOrNull { it.url == currentServerUrl }
+            if (current != null && com.apix.app.player.VideoQualityPolicy.isLocked(context, current.quality, current.name)) {
+                val q = com.apix.app.player.VideoQualityPolicy.pickAuto(context, qualities)
+                if (q != null && q.url != current.url) {
+                    val hMap = q.headers ?: emptyMap()
+                    val cfg = resolvedConfig.copy(
+                        url = q.url,
+                        headers = com.apix.app.data.PlayerHeaders(
+                            userAgent = hMap["User-Agent"] ?: resolvedConfig.headers?.userAgent,
+                            referer = hMap["Referer"] ?: resolvedConfig.headers?.referer,
+                            cookie = hMap["Cookie"] ?: resolvedConfig.headers?.cookie,
+                            origin = hMap["Origin"] ?: resolvedConfig.headers?.origin,
+                        ),
+                        customHeaders = resolvedConfig.customHeaders.orEmpty() + hMap,
+                        drm = q.drm ?: resolvedConfig.drm,
+                        useLocalProxy = false
+                    )
+                    resolvedConfig = cfg
+                    currentServerUrl = q.url
+                    val savePos = player.currentPosition
+                    player.setMediaSource(buildMediaSourceWithDrm(context, cfg, cfg.url), savePos)
+                    player.prepare()
+                    player.playWhenReady = true
+                }
+            }
+            android.widget.Toast.makeText(
+                context,
+                "جهازك لا يدعم دقة ${lockedTier.label} — تم التحويل لأعلى دقة يدعمها جهازك",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    // Themed controls: once they hide, nothing focusable is left, so remote keys never reached
+    // this screen and the controls could not come back. This invisible target holds focus
+    // while the controls are hidden, so the first key reveals them again.
+    val themeKeyCatcher = remember { FocusRequester() }
+    LaunchedEffect(showControls, playerThemeActive) {
+        if (playerThemeActive && !showControls) {
+            delay(60)
+            runCatching { themeKeyCatcher.requestFocus() }
+        }
+    }
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(
             modifier = modifier
@@ -1292,6 +1374,9 @@ fun PlayerScreen(
                     indication = null
                 ) { showControls = !showControls }
         ) {
+            if (playerThemeActive) {
+                Box(Modifier.size(1.dp).focusRequester(themeKeyCatcher).focusable())
+            }
             Box(Modifier.fillMaxSize().zIndex(50f)) { PlayerLevelIndicator(levelState, levelAccent) }
             AndroidView(
                 factory = { ctx ->
@@ -1313,6 +1398,16 @@ fun PlayerScreen(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+
+            externalCues?.let { lines ->
+                com.apix.app.player.subtitles.ExternalSubtitleLayer(
+                    player = player,
+                    lines = lines,
+                    delayMs = subtitleDelayMs,
+                    appearance = subtitleAppearance,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
 
             // Colour layer only; disabled for everyone when the control panel hides the button.
             if (showHdrButton && hdrOn) {
@@ -1651,6 +1746,7 @@ fun PlayerScreen(
                     onSelect = { track ->
                         subtitleChosen = true
                         showSubtitleDialog = false
+                        if (track == null || track.url.startsWith("embedded:")) externalCues = null
                         if (track == null) {
                             activeSubtitle = null
                             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -1688,7 +1784,6 @@ fun PlayerScreen(
             if (showTrackDialog) {
                 val movieQualities = resolvedConfig.videoQualities.orEmpty()
                 if (movieQualities.isNotEmpty()) {
-                    val device4K = remember { com.apix.app.player.VideoQualityPolicy.supports4K(context) }
                     // Frames per quality (read from each HLS manifest), never internet speed.
                     val fpsByUrl = remember(movieQualities) { mutableStateMapOf<String, Float>() }
                     LaunchedEffect(movieQualities) {
@@ -1707,14 +1802,18 @@ fun PlayerScreen(
                         val fps = fpsByUrl[q.url] ?: if (q.url == currentServerUrl) playingFps else null
                         com.apix.app.player.VideoQualityPolicy.formatFps(fps)
                     }
-                    val warnings = listOf(false) + movieQualities.map { q ->
-                        !device4K && com.apix.app.player.VideoQualityPolicy.is4K(q.quality, q.name)
+                    val lockedRows = listOf(false) + movieQualities.map { q ->
+                        com.apix.app.player.VideoQualityPolicy.isLocked(context, q.quality, q.name)
+                    }
+                    val noteRows = listOf<String?>(null) + movieQualities.map { q ->
+                        com.apix.app.player.VideoQualityPolicy.tierNote(context, q.quality, q.name)
                     }
                     OkVideoQualityDialog(
                         qualities = okMapped,
                         selectedIndex = if (movieAutoQuality) 0 else currentIdx + 1,
                         details = details,
-                        warnings = warnings,
+                        locked = lockedRows,
+                        notes = noteRows,
                         onSelect = { pickedIdx ->
                             showTrackDialog = false
                             movieAutoQuality = pickedIdx == 0
@@ -2295,7 +2394,6 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
     val tabs = listOf("الجودة", "الصوت")
 
     val dialogContext = LocalContext.current
-    val device4K = remember { com.apix.app.player.VideoQualityPolicy.supports4K(dialogContext) }
     val videoTracks = remember(player.currentTracks) {
         val autoTrack = TrackInfo(com.apix.app.player.VideoQualityPolicy.autoLabel(dialogContext), -1, -1, true)
         val qualityTracks = mutableListOf<Triple<TrackInfo, Int, Int>>()
@@ -2412,9 +2510,15 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
                         val itemInteraction = remember { MutableInteractionSource() }
                         val itemFocused by itemInteraction.collectIsFocusedAsState()
                         val isItemSelected = index == currentSelected
+                        // 2K/4K rows: real device verdict; unsupported ones are locked.
+                        val tierNote = if (selectedTab == 0 && track.groupIndex >= 0)
+                            com.apix.app.player.VideoQualityPolicy.tierNote(dialogContext, track.height, track.label) else null
+                        val rowLocked = selectedTab == 0 && track.groupIndex >= 0 &&
+                            com.apix.app.player.VideoQualityPolicy.isLocked(dialogContext, track.height, track.label)
                         Row(modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 2.dp)
+                            .alpha(if (rowLocked) 0.55f else 1f)
                             .clip(SkinDlg.rowShape)
                             .background(
                                 when {
@@ -2426,6 +2530,10 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
                             )
                             .then(if (isTv && itemFocused) Modifier.border(1.5.dp, SkinDlg.text, SkinDlg.rowShape) else Modifier)
                             .clickable(interactionSource = itemInteraction, indication = null) {
+                                if (rowLocked) {
+                                    android.widget.Toast.makeText(dialogContext, com.apix.app.player.VideoQualityPolicy.LOCKED_NOTE, android.widget.Toast.LENGTH_SHORT).show()
+                                    return@clickable
+                                }
                                 try {
                                     if (selectedTab == 0) {
                                         selectedVideoIndex = index
@@ -2440,11 +2548,12 @@ fun TrackSelectionDialog(player: ExoPlayer, trackSelector: DefaultTrackSelector,
                             .padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(text = track.label, color = if (isItemSelected || (isTv && itemFocused)) Gold else SkinDlg.text, fontSize = 13.sp, fontWeight = if (isItemSelected) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (selectedTab == 0 && !device4K && track.groupIndex >= 0 && com.apix.app.player.VideoQualityPolicy.is4K(track.height, track.label)) {
-                                    Text(text = com.apix.app.player.VideoQualityPolicy.WARNING_4K, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                if (tierNote != null) {
+                                    Text(text = tierNote, color = if (rowLocked) Gold else SkinDlg.subText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
-                            if (isItemSelected) { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Gold, modifier = Modifier.size(18.dp)) }
+                            if (rowLocked) { Icon(Icons.Default.Lock, contentDescription = com.apix.app.player.VideoQualityPolicy.LOCKED_NOTE, tint = Gold, modifier = Modifier.size(18.dp)) }
+                            else if (isItemSelected) { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Gold, modifier = Modifier.size(18.dp)) }
                         }
                     }
                 }
@@ -2469,10 +2578,10 @@ data class TrackInfo(val label: String, val groupIndex: Int, val trackIndex: Int
 private fun applyVideoTrackSafe(trackSelector: DefaultTrackSelector, track: TrackInfo, player: ExoPlayer) {
     try {
         if (track.groupIndex == -1) {
-            val fourK = com.apix.app.player.VideoQualityPolicy.lastKnown4K
+            val cap = com.apix.app.player.VideoQualityPolicy.cachedCapSize()
             trackSelector.setParameters(
                 trackSelector.buildUponParameters()
-                    .setMaxVideoSize(if (fourK) 3840 else 1920, if (fourK) 2160 else 1080)
+                    .setMaxVideoSize(cap.first, cap.second)
                     .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                     .build()
             )
@@ -2584,7 +2693,8 @@ private fun buildOptimalTrackSelector(context: Context): DefaultTrackSelector {
     // Preserve the adaptive-track behavior from the previously working player.
     // 120 is a maximum selection constraint, not a request to render at 120 fps.
     // Auto never climbs to 4K on devices without a 4K hardware decoder (manual 4K stays possible).
-    val autoMax = if (com.apix.app.player.VideoQualityPolicy.supports4K(context)) Pair(3840, 2160) else Pair(1920, 1080)
+    // Real per-device check (decoder performance data + dropped-frame verdicts), stored once.
+    val autoMax = com.apix.app.player.VideoQualityPolicy.deviceCapSize(context)
     val params = DefaultTrackSelector.Parameters.Builder(context)
         .setMaxVideoSize(autoMax.first, autoMax.second)
         .setMaxVideoFrameRate(120)
@@ -2900,8 +3010,13 @@ fun OkVideoQualityDialog(
     onDismiss: () -> Unit,
     details: List<String?> = emptyList(),
     warnings: List<Boolean> = emptyList(),
+    /** Rows above what this device can play: lock icon, note, not selectable. */
+    locked: List<Boolean> = emptyList(),
+    /** Note under a row (e.g. "جهازك يدعم هذه الدقة"); overrides the 4K warning text. */
+    notes: List<String?> = emptyList(),
 ) {
     val isTv = isSystemInTvMode()
+    val okContext = LocalContext.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -2933,7 +3048,12 @@ fun OkVideoQualityDialog(
                                         else -> Color.Transparent }
                                 )
                                 .then(if (isTv && isFocused) Modifier.border(2.dp, SkinDlg.focusBorder, SkinDlg.rowShape) else Modifier)
-                                .clickable(interactionSource = interactionSource, indication = null) { onSelect(idx) }
+                                .alpha(if (locked.getOrNull(idx) == true) 0.55f else 1f)
+                                .clickable(interactionSource = interactionSource, indication = null) {
+                                    if (locked.getOrNull(idx) == true) {
+                                        android.widget.Toast.makeText(okContext, com.apix.app.player.VideoQualityPolicy.LOCKED_NOTE, android.widget.Toast.LENGTH_SHORT).show()
+                                    } else onSelect(idx)
+                                }
                                 .focusable(interactionSource = interactionSource)
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2950,11 +3070,15 @@ fun OkVideoQualityDialog(
                                         Text(fps, color = SkinDlg.subText, fontSize = 12.sp)
                                     }
                                 }
-                                if (warnings.getOrNull(idx) == true) {
+                                val note = notes.getOrNull(idx)
+                                if (note != null) {
+                                    Text(note, color = if (locked.getOrNull(idx) == true) Gold else SkinDlg.subText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                } else if (warnings.getOrNull(idx) == true) {
                                     Text(com.apix.app.player.VideoQualityPolicy.WARNING_4K, color = Gold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
-                            if (isSelected) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
+                            if (locked.getOrNull(idx) == true) Icon(Icons.Default.Lock, com.apix.app.player.VideoQualityPolicy.LOCKED_NOTE, tint = Gold, modifier = Modifier.size(18.dp))
+                            else if (isSelected) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -3173,6 +3297,36 @@ private fun buildVodLoadControl(context: android.content.Context): androidx.medi
         .build()
 }
 
+
+/**
+ * Reads an external SRT/VTT subtitle (http, file or content URI, with its own headers),
+ * converts it to UTF-8 and parses it into timed lines. Null when it can't be read or parsed.
+ */
+@OptIn(UnstableApi::class)
+private suspend fun loadExternalSubtitleCues(
+    context: Context,
+    config: PlayerConfig,
+    track: SubtitleTrack,
+): List<com.apix.app.player.subtitles.ExternalSubtitleCues.Line>? = withContext(Dispatchers.IO) {
+    runCatching {
+        val upstream = androidx.media3.datasource.DefaultDataSource.Factory(
+            context, buildDataSourceFactory(config, track.headers.orEmpty())
+        )
+        val ds = com.apix.app.player.subtitles.Utf8SubtitleDataSource.Factory(upstream, track.language).createDataSource()
+        val out = java.io.ByteArrayOutputStream()
+        try {
+            ds.open(androidx.media3.datasource.DataSpec(android.net.Uri.parse(track.url)))
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val n = ds.read(buf, 0, buf.size)
+                if (n == C.RESULT_END_OF_INPUT) break
+                out.write(buf, 0, n)
+            }
+        } finally { runCatching { ds.close() } }
+        com.apix.app.player.subtitles.ExternalSubtitleCues.parse(out.toString("UTF-8"))
+    }.onFailure { Log.w("PlayerScreen", "Overlay subtitle load failed, using sidecar", it) }
+        .getOrNull()?.takeIf { it.isNotEmpty() }
+}
 
 /** Downloads a subtitle once (with its own headers) to see whether its text survived. */
 private object SubtitleProbe {

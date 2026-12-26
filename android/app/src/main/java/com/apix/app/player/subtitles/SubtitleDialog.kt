@@ -71,6 +71,7 @@ fun SubtitleDialog(
 ) {
     var tab by remember { mutableStateOf(0) }
     var selectedLanguage by remember { mutableStateOf<String?>(null) }
+    var settingsPage by remember { mutableStateOf<SubtitleSettingsPage?>(null) }
     val initialFocus = remember { FocusRequester() }
     val listStateLevel1 = rememberLazyListState()
     val listStateLevel2 = rememberLazyListState()
@@ -99,7 +100,9 @@ fun SubtitleDialog(
 
     Dialog(
         onDismissRequest = {
-            if (selectedLanguage != null) {
+            if (settingsPage != null) {
+                settingsPage = null
+            } else if (selectedLanguage != null) {
                 selectedLanguage = null
             } else {
                 onDismiss()
@@ -127,15 +130,15 @@ fun SubtitleDialog(
                 .border((ApixSkin.dialog?.borderWidth ?: 1f).dp, SubtitleDialogColors.border, SkinDlg.panelShape)
         ) {
             // Top Bar: Replaced with Back Bar in Level 2, or standard tabs in Level 1 & Customize
-            if (tab == 0 && selectedLanguage != null) {
-                val langName = languageDisplayName(selectedLanguage!!)
+            if ((tab == 0 && selectedLanguage != null) || (tab == 1 && settingsPage != null)) {
+                val langName = if (tab == 1) settingsPage!!.title else languageDisplayName(selectedLanguage!!)
                 val interaction = remember { MutableInteractionSource() }
                 val focused by interaction.collectIsFocusedAsState()
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .background(SubtitleDialogColors.header)
-                        .clickable(interactionSource = interaction, indication = null) { selectedLanguage = null }
+                        .clickable(interactionSource = interaction, indication = null) { if (tab == 1) settingsPage = null else selectedLanguage = null }
                         .focusable(interactionSource = interaction)
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -172,6 +175,7 @@ fun SubtitleDialog(
                                 .clickable(interactionSource = interaction, indication = null) {
                                     tab = index
                                     if (index == 1) selectedLanguage = null
+                                    settingsPage = null
                                 }
                                 .focusable(interactionSource = interaction)
                                 .padding(vertical = 12.dp),
@@ -202,81 +206,23 @@ fun SubtitleDialog(
             // Animated In-Place Content Body
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (tab == 1) {
-                    // Customization Tab
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(8.dp)
-                    ) {
-                        item { Text("لون الترجمة", color = Gold, modifier = Modifier.padding(10.dp)) }
-                        itemsIndexed(
-                            listOf(
-                                "أبيض" to android.graphics.Color.WHITE,
-                                "أصفر" to android.graphics.Color.YELLOW,
-                                "أخضر" to android.graphics.Color.GREEN,
-                                "أزرق فاتح" to android.graphics.Color.CYAN
-                            )
-                        ) { _, option ->
-                            ChoiceRow(option.first, appearance.color == option.second) {
-                                onAppearance(appearance.copy(color = option.second))
-                            }
-                        }
-                        item {
-                            ChoiceRow("خلفية خلف الكتابة", appearance.background) {
-                                onAppearance(appearance.copy(background = !appearance.background))
-                            }
-                        }
-                        item { Text("سواد الخلفية: ${appearance.opacity}%", color = Gold, modifier = Modifier.padding(10.dp)) }
-                        item {
-                            Row {
-                                ChoiceRow("−", false, Modifier.weight(1f)) {
-                                    onAppearance(appearance.copy(opacity = (appearance.opacity - 10).coerceAtLeast(0)))
-                                }
-                                ChoiceRow("+", false, Modifier.weight(1f)) {
-                                    onAppearance(appearance.copy(opacity = (appearance.opacity + 10).coerceAtMost(100)))
-                                }
-                            }
-                        }
-                        item { Text("حجم الترجمة: ${appearance.size}%", color = Gold, modifier = Modifier.padding(10.dp)) }
-                        item {
-                            Row {
-                                ChoiceRow("−", false, Modifier.weight(1f)) {
-                                    onAppearance(appearance.copy(size = (appearance.size - 10).coerceAtLeast(50)))
-                                }
-                                ChoiceRow("+", false, Modifier.weight(1f)) {
-                                    onAppearance(appearance.copy(size = (appearance.size + 10).coerceAtMost(200)))
-                                }
-                            }
-                        }
-                        item { Text("موضع الترجمة: ${appearance.position}%", color = Gold, modifier = Modifier.padding(10.dp)) }
-                        item {
-                            Row {
-                                ChoiceRow("رفع ↑", false, Modifier.weight(1f)) {
-                                    onAppearance(appearance.copy(position = (appearance.position + 2).coerceAtMost(45)))
-                                }
-                                ChoiceRow("خفض ↓", false, Modifier.weight(1f)) {
-                                    onAppearance(appearance.copy(position = (appearance.position - 2).coerceAtLeast(0)))
-                                }
-                            }
-                        }
-                        item { Text("تأخير الترجمة: ${subtitleDelayMs}ms", color = Gold, modifier = Modifier.padding(10.dp)) }
-                        item {
-                            Row {
-                                ChoiceRow("−1 ث", false, Modifier.weight(1f)) {
-                                    onSubtitleDelayChange((subtitleDelayMs - 1000).coerceAtLeast(-10000))
-                                }
-                                ChoiceRow("−0.25 ث", false, Modifier.weight(1f)) {
-                                    onSubtitleDelayChange((subtitleDelayMs - 250).coerceAtLeast(-10000))
-                                }
-                                ChoiceRow("+0.25 ث", false, Modifier.weight(1f)) {
-                                    onSubtitleDelayChange((subtitleDelayMs + 250).coerceAtMost(10000))
-                                }
-                                ChoiceRow("+1 ث", false, Modifier.weight(1f)) {
-                                    onSubtitleDelayChange((subtitleDelayMs + 1000).coerceAtMost(10000))
-                                }
-                            }
-                        }
-                        item { ChoiceRow("إعادة ضبط التأخير", subtitleDelayMs == 0) { onSubtitleDelayChange(0) } }
-                        item { ChoiceRow("استعادة الافتراضي", false) { onAppearance(SubtitleAppearance()) } }
+                    // Customization: main list → each setting opens its own page.
+                    val page = settingsPage
+                    if (page == null) {
+                        SubtitleSettingsMenu(
+                            appearance = appearance,
+                            delayMs = subtitleDelayMs,
+                            onOpen = { settingsPage = it },
+                            onReset = { onAppearance(SubtitleAppearance()); onSubtitleDelayChange(0) },
+                        )
+                    } else {
+                        SubtitleSettingsPageContent(
+                            page = page,
+                            appearance = appearance,
+                            onAppearance = onAppearance,
+                            delayMs = subtitleDelayMs,
+                            onDelayChange = onSubtitleDelayChange,
+                        )
                     }
                 } else {
                     AnimatedContent(

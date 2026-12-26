@@ -49,6 +49,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -213,6 +214,9 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
         }
     }
     var currentResizeMode by remember { mutableIntStateOf(initialResizeMode) }
+    val hybridMaxH = remember { com.apix.app.player.VideoQualityPolicy.deviceCapHeight(context) }
+    // Themed controls: keeps remote focus while the controls are hidden so a key brings them back.
+    val themeKeyCatcher = remember { FocusRequester() }
     val canChangeResize = !config.lockAspectRatio
 
     // Theme engine: the same player.native screen the native player uses also draws this
@@ -223,6 +227,13 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
     val themeDrawsBuffering = remember(playerThemePkg) { playerThemePkg?.let { com.apix.app.theme.ThemeBindingsScan.usesPath(it, "player.native", "player.isBuffering") } == true }
     // A theme sheet (more / speed / aspect…) keeps the controls up while it is open.
     var themeSurfaceOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showControls, playerThemeActive) {
+        if (playerThemeActive && !showControls) {
+            delay(60)
+            runCatching { themeKeyCatcher.requestFocus() }
+        }
+    }
 
     LaunchedEffect(showControls, controlsResetKey, themeSurfaceOpen) {
         if (showControls) {
@@ -381,6 +392,12 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
                                 key == KeyEvent.KEYCODE_ENTER
 
                         if (isDpadKey) {
+                            if (!showControls && playerThemeActive) {
+                                // Reveal only; the themed overlay then focuses its main control.
+                                showControls = true
+                                controlsResetKey = System.currentTimeMillis()
+                                return@onPreviewKeyEvent true
+                            }
                             if (!showControls) showControls = true
                             controlsResetKey = System.currentTimeMillis()
                         }
@@ -389,6 +406,9 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
                 }
         ) {
             
+            if (playerThemeActive) {
+                Box(Modifier.size(1.dp).focusRequester(themeKeyCatcher).focusable())
+            }
             // 1. المتصفح المخفي
             AndroidView(
                 factory = { context ->
@@ -438,7 +458,13 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
                             }
                         }, "AndroidHybrid")
 
-                        webViewClient = WebViewClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                super.onPageFinished(view, url)
+                                // Auto never climbs above what this device really plays (2K/4K check).
+                                view?.evaluateJavascript("if(window.setMaxH) window.setMaxH($hybridMaxH);", null)
+                            }
+                        }
                         webChromeClient = WebChromeClient()
                         // URL is loaded via LaunchedEffect
                     }
@@ -755,9 +781,18 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
                                         val itemInteraction = remember { MutableInteractionSource() }
                                         val itemFocused by itemInteraction.collectIsFocusedAsState()
                                         val isItemSelected = selectedQuality == h
-                                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(when { isTv && itemFocused -> Color.White.copy(0.1f); isItemSelected -> Color(0xFF2A2A2A); itemFocused -> Color(0xFF1E1E1E); else -> Color.Transparent }).then(if (isTv && itemFocused) Modifier.border(1.5.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier).clickable(interactionSource = itemInteraction, indication = null) { selectedQuality = h; webViewRef?.evaluateJavascript("window.setQ($h);", null) }.focusable(interactionSource = itemInteraction).padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("${h}p", color = if (isItemSelected || (isTv && itemFocused)) Gold else Color.White, fontSize = 13.sp, fontWeight = if (isItemSelected) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
-                                            if (isItemSelected) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
+                                        val hLocked = com.apix.app.player.VideoQualityPolicy.isLocked(context, h)
+                                        val hNote = com.apix.app.player.VideoQualityPolicy.tierNote(context, h)
+                                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).alpha(if (hLocked) 0.55f else 1f).clip(RoundedCornerShape(8.dp)).background(when { isTv && itemFocused -> Color.White.copy(0.1f); isItemSelected -> Color(0xFF2A2A2A); itemFocused -> Color(0xFF1E1E1E); else -> Color.Transparent }).then(if (isTv && itemFocused) Modifier.border(1.5.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier).clickable(interactionSource = itemInteraction, indication = null) {
+                                            if (hLocked) android.widget.Toast.makeText(context, com.apix.app.player.VideoQualityPolicy.LOCKED_NOTE, android.widget.Toast.LENGTH_SHORT).show()
+                                            else { selectedQuality = h; webViewRef?.evaluateJavascript("window.setQ($h);", null) }
+                                        }.focusable(interactionSource = itemInteraction).padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text("${h}p", color = if (isItemSelected || (isTv && itemFocused)) Gold else Color.White, fontSize = 13.sp, fontWeight = if (isItemSelected) FontWeight.Bold else FontWeight.Normal)
+                                                if (hNote != null) Text(hNote, color = if (hLocked) Gold else Color(0xFF9E9E9E), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                            if (hLocked) Icon(Icons.Default.Lock, com.apix.app.player.VideoQualityPolicy.LOCKED_NOTE, tint = Gold, modifier = Modifier.size(18.dp))
+                                            else if (isItemSelected) Icon(Icons.Default.CheckCircle, null, tint = Gold, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 } else { // الصوت

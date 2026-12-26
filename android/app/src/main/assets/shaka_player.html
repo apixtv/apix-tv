@@ -159,6 +159,7 @@
             }
         }
         player.configure({ drm: drmConfig });
+        if (maxAutoH > 0) player.configure({abr:{restrictions:{maxHeight:maxAutoH}}});
 
         player.addEventListener('error', (e) => {
             if(window.AndroidHybrid) window.AndroidHybrid.error(e.detail?.message || "خطأ في تشغيل البث");
@@ -185,6 +186,13 @@
     window.pauseVid = () => video.pause();
     window.seekVid = (sec) => { video.currentTime += sec; sendState(); };
     window.seekTo = (sec) => { video.currentTime = sec; sendState(); };
+    // Highest height this device really plays (from the app's 2K/4K check). Auto never goes
+    // above it; tracks stay listed so the app can show them locked.
+    let maxAutoH = 0;
+    window.setMaxH = (h) => {
+        maxAutoH = parseInt(h, 10) || 0;
+        try { if (player && maxAutoH > 0) player.configure({abr:{restrictions:{maxHeight:maxAutoH}}}); } catch(e) {}
+    };
     window.setQ = (h) => {
         if(h == -1) player.configure({abr:{enabled:true}});
         else { player.configure({abr:{enabled:false}}); player.selectVariantTrack(player.getVariantTracks().find(t=>t.height==h), true); }

@@ -14,110 +14,213 @@ import java.util.concurrent.TimeUnit
 /**
  * Device + network aware "تلقائي" quality rules.
  *
- *  - [supports4K] checks once whether this device has a hardware video decoder that can
- *    play 3840x2160. Devices without one never get 4K picked automatically (Auto stops at
- *    1080p), but the user can still pick 4K by hand; the quality list then shows a warning.
+ *  - Each high tier (4K = 2160p, 2K = 1440p) gets a real capability verdict for THIS device,
+ *    checked once and stored on the device ([supportsTier]):
+ *      1. the hardware decoders' own performance data (Android 10+ performance points, or the
+ *         measured "achievable frame rates" on older Android) must reach 24 fps at that size;
+ *      2. while a 2K/4K picture plays, the player measures dropped frames ([PlaybackJudge]):
+ *         a device that drops many frames is marked "unsupported" for that tier for good,
+ *         a device that plays it smoothly for 20 s is marked "confirmed".
+ *    A tier that is not supported is locked: Auto never reaches it and the quality lists show
+ *    a lock with "جهازك لا يدعم هذه الدقة".
  *  - [autoCapHeight] combines that limit with a rough estimate of the current connection.
  *  - [probeFrameRate] reads the HLS manifest of a quality and reports its FPS only.
  */
 object VideoQualityPolicy {
     private const val TAG = "VideoQualityPolicy"
 
-    @Volatile private var cached4K: Boolean? = null
-    private const val PREFS = "apix_video_caps"
-    private const val KEY_4K = "hw4k_v2"
-    private const val KEY_4K_CONFIRMED = "hw4k_played"
-
-    /** Last computed value; true until the first check so nothing is capped by mistake. */
-    val lastKnown4K: Boolean get() = cached4K ?: true
-
-    /**
-     * Real 4K check, in this order (any yes = supported):
-     *  1. this device already played a 2160p picture in our player (remembered);
-     *  2. Media3's own decoder table (the same check the player uses to accept a track)
-     *     has a hardware decoder for H.264/HEVC/VP9/AV1 that handles 3840x2160;
-     *  3. the platform codec list reports such a hardware decoder;
-     *  4. the device outputs a 4K display mode (4K TV boxes and TVs).
-     * The old check returned "no" on low-RAM devices and on decoders that only accepted
-     * 23.976/30 fps, which showed the warning on devices that play 4K fine.
-     */
-    fun supports4K(context: Context): Boolean {
-        cached4K?.let { return it }
-        val app = context.applicationContext
-        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_4K_CONFIRMED, false)) { cached4K = true; return true }
-        val result = runCatching { detect4K(app) }.getOrElse {
-            Log.w(TAG, "4K capability check failed", it)
-            true
-        }
-        cached4K = result
-        runCatching { prefs.edit().putBoolean(KEY_4K, result).apply() }
-        Log.i(TAG, "Device 4K hardware decode: $result")
-        return result
+    enum class Tier(val width: Int, val height: Int, val key: String, val label: String) {
+        UHD(3840, 2160, "uhd", "4K"),
+        QHD(2560, 1440, "qhd", "2K"),
     }
 
-    /** Called by the player once a 2160p picture is actually being rendered. */
-    fun confirm4KPlayback(context: Context) {
-        if (cached4K == true && confirmedOnce) return
-        confirmedOnce = true
-        cached4K = true
+    /** Where a stored verdict came from. "played*" verdicts override the decoder check. */
+    private enum class Source { PROBE, PLAYED_OK, PLAYED_DROPS }
+
+    private const val PREFS = "apix_video_caps_v3"
+    private val verdicts = ConcurrentHashMap<Tier, Boolean>()
+
+    /** Last known 4K verdict without touching the disk; true only once checked and supported. */
+    val lastKnown4K: Boolean get() = verdicts[Tier.UHD] ?: false
+
+    fun supports4K(context: Context): Boolean = supportsTier(context, Tier.UHD)
+    fun supports2K(context: Context): Boolean = supportsTier(context, Tier.QHD)
+
+    /** Real check for one tier; computed once per device, then read from storage. */
+    fun supportsTier(context: Context, tier: Tier): Boolean {
+        verdicts[tier]?.let { return it }
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = prefs.getString("${tier.key}_src", null)
+        // A decoder-check verdict is redone after a system update; a verdict from real
+        // playback (smooth or dropping frames) is kept.
+        val sameSystem = prefs.getString("fingerprint", null) == Build.FINGERPRINT
+        if (stored != null && prefs.contains(tier.key) && (sameSystem || stored != Source.PROBE.name)) {
+            val v = prefs.getBoolean(tier.key, false)
+            verdicts[tier] = v
+            return v
+        }
+        val result = runCatching { decoderHandles(tier) }.getOrElse {
+            Log.w(TAG, "${tier.label} capability check failed", it); false
+        }
+        // A decoder that really handles 4K also handles 2K (some vendors list only 4K data).
+        val final = if (tier == Tier.QHD && !result) runCatching { decoderHandles(Tier.UHD) }.getOrDefault(false) else result
+        store(context, tier, final, Source.PROBE)
+        Log.i(TAG, "Device ${tier.label} decode check: $final (model=${Build.MODEL})")
+        return final
+    }
+
+    private fun store(context: Context, tier: Tier, supported: Boolean, source: Source) {
+        verdicts[tier] = supported
         runCatching {
-            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putBoolean(KEY_4K_CONFIRMED, true).putBoolean(KEY_4K, true).apply()
+            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(tier.key, supported).putString("${tier.key}_src", source.name)
+                .putString("fingerprint", Build.FINGERPRINT).apply()
+        }
+        if (supported && tier == Tier.UHD && source == Source.PLAYED_OK) {
+            verdicts[Tier.QHD] = true
+            runCatching {
+                context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putBoolean(Tier.QHD.key, true).putString("${Tier.QHD.key}_src", source.name).apply()
+            }
+        }
+        if (!supported && tier == Tier.QHD) {
+            verdicts[Tier.UHD] = false
+            runCatching {
+                context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putBoolean(Tier.UHD.key, false).putString("${Tier.UHD.key}_src", source.name).apply()
+            }
         }
     }
-    @Volatile private var confirmedOnce = false
 
-    private fun detect4K(context: Context): Boolean =
-        media3Hardware4K() || platformHardware4K() || display4K(context)
+    /** Kept for callers that used to confirm 4K from the picture size alone (now a no-op). */
+    @Suppress("UNUSED_PARAMETER")
+    fun confirm4KPlayback(context: Context) = Unit
 
     private val MIMES = listOf("video/hevc", "video/avc", "video/x-vnd.on2.vp9", "video/av01")
 
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private fun media3Hardware4K(): Boolean = MIMES.any { mime ->
-        val infos = runCatching {
-            androidx.media3.exoplayer.mediacodec.MediaCodecUtil.getDecoderInfos(mime, false, false)
-        }.getOrDefault(emptyList())
-        infos.any { info ->
-            !info.softwareOnly && (info.hardwareAccelerated || Build.VERSION.SDK_INT < 29) &&
-                fourKFrameRates.any { fps ->
-                    runCatching { info.isVideoSizeAndRateSupportedV21(3840, 2160, fps) }.getOrDefault(false)
-                }
-        }
-    }
-
-    private val fourKFrameRates = doubleArrayOf(23.976, 24.0, 25.0, 30.0)
-
-    private fun platformHardware4K(): Boolean {
+    /**
+     * True when at least one hardware decoder says it can decode [tier] at >= 24 fps, using the
+     * device's own performance data, not only "the size is accepted".
+     */
+    private fun decoderHandles(tier: Tier): Boolean {
         val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
         for (info in list.codecInfos) {
             if (info.isEncoder) continue
             val name = info.name.lowercase(Locale.ROOT)
             val software = name.startsWith("omx.google.") || name.startsWith("c2.android.") ||
-                name.contains("ffmpeg") || (Build.VERSION.SDK_INT >= 29 && info.isSoftwareOnly)
+                name.contains("ffmpeg") || name.contains(".sw.") ||
+                (Build.VERSION.SDK_INT >= 29 && (info.isSoftwareOnly || !info.isHardwareAccelerated))
             if (software) continue
             for (type in info.supportedTypes) {
                 if (type.lowercase(Locale.ROOT) !in MIMES) continue
                 val video = runCatching { info.getCapabilitiesForType(type).videoCapabilities }.getOrNull() ?: continue
-                val sizeOk = runCatching { video.isSizeSupported(3840, 2160) }.getOrDefault(false) ||
-                    runCatching { video.isSizeSupported(2160, 3840) }.getOrDefault(false)
-                if (!sizeOk) continue
-                val rates = runCatching { video.getSupportedFrameRatesFor(3840, 2160) }.getOrNull()
-                if (rates == null || rates.upper >= 23.0) return true
+                if (decoderReaches(video, tier.width, tier.height)) {
+                    Log.i(TAG, "${tier.label} ok: decoder=${info.name} type=$type")
+                    return true
+                }
             }
         }
         return false
     }
 
-    private fun display4K(context: Context): Boolean = runCatching {
-        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
-        dm.displays.any { d ->
-            d.supportedModes.any { m -> maxOf(m.physicalWidth, m.physicalHeight) >= 3840 }
+    private fun decoderReaches(video: android.media.MediaCodecInfo.VideoCapabilities, w: Int, h: Int): Boolean {
+        val sizeOk = runCatching { video.isSizeSupported(w, h) }.getOrDefault(false)
+        if (!sizeOk) return false
+        // Android 10+: the vendor's guaranteed performance points.
+        if (Build.VERSION.SDK_INT >= 29) {
+            val points = runCatching { video.supportedPerformancePoints }.getOrNull()
+            if (!points.isNullOrEmpty()) {
+                val need = android.media.MediaCodecInfo.VideoCapabilities.PerformancePoint(w, h, 24)
+                return points.any { it.covers(need) }
+            }
         }
-    }.getOrDefault(false)
+        // Android 6+: frame rates measured on this device model (null when the vendor gave none).
+        val measured = runCatching { video.getAchievableFrameRatesFor(w, h) }.getOrNull()
+        if (measured != null) return measured.upper >= 23.5
+        // No performance data at all: the decoder must at least accept the size at 24 fps.
+        return runCatching { video.areSizeAndRateSupported(w, h, 24.0) }.getOrDefault(false)
+    }
+
+    /** Tier a picture/quality belongs to, or null for 1080p and below. */
+    fun tierOf(height: Int, label: String = ""): Tier? = when {
+        height >= 2000 || label.contains("4K", true) || label.contains("2160") || label.contains("UHD", true) -> Tier.UHD
+        height >= 1300 || label.contains("2K", true) || label.contains("1440") || label.contains("QHD", true) -> Tier.QHD
+        else -> null
+    }
+
+    /** True when this quality is above what the device can play (shown locked, never auto-picked). */
+    fun isLocked(context: Context, height: Int, label: String = ""): Boolean =
+        tierOf(height, label)?.let { !supportsTier(context, it) } ?: false
+
+    /** Short note shown under a 2K/4K row: locked or supported on this device. */
+    fun tierNote(context: Context, height: Int, label: String = ""): String? {
+        val tier = tierOf(height, label) ?: return null
+        return if (supportsTier(context, tier)) SUPPORTED_NOTE else LOCKED_NOTE
+    }
+
+    const val LOCKED_NOTE = "جهازك لا يدعم هذه الدقة"
+    const val SUPPORTED_NOTE = "جهازك يدعم هذه الدقة"
 
     /** Highest height Auto may reach on this device. */
-    fun deviceCapHeight(context: Context): Int = if (supports4K(context)) 2160 else 1080
+    fun deviceCapHeight(context: Context): Int = when {
+        supportsTier(context, Tier.UHD) -> 2160
+        supportsTier(context, Tier.QHD) -> 1440
+        else -> 1080
+    }
+
+    /** Width that goes with [deviceCapHeight] (for the track selector's max video size). */
+    fun deviceCapSize(context: Context): Pair<Int, Int> = when (deviceCapHeight(context)) {
+        2160 -> 3840 to 2160
+        1440 -> 2560 to 1440
+        else -> 1920 to 1080
+    }
+
+    /** Max size from the verdicts already computed this session (no disk / codec access). */
+    fun cachedCapSize(): Pair<Int, Int> = when {
+        verdicts[Tier.UHD] == true -> 3840 to 2160
+        verdicts[Tier.QHD] == true -> 2560 to 1440
+        else -> 1920 to 1080
+    }
+
+    /**
+     * Live verdict from real playback. Feed it the decoder counters every ~2 s while a 2K/4K
+     * picture plays; it returns the tier that was just found unsupported (once), so the player
+     * can step down at once.
+     */
+    class PlaybackJudge(private val context: Context) {
+        private var tier: Tier? = null
+        private var startRendered = -1L
+        private var startDropped = 0L
+        private var watchedMs = 0L
+
+        fun reset() { tier = null; startRendered = -1L; startDropped = 0L; watchedMs = 0L }
+
+        /** @return the tier to lock now, or null. */
+        fun sample(height: Int, rendered: Long, dropped: Long, stepMs: Long, smoothPlaying: Boolean): Tier? {
+            val t = VideoQualityPolicy.tierOf(height)
+            if (t != tier) { reset(); tier = t }
+            if (t == null || !smoothPlaying) return null
+            if (startRendered < 0 || rendered < startRendered || dropped < startDropped) {
+                startRendered = rendered; startDropped = dropped; watchedMs = 0L; return null
+            }
+            watchedMs += stepMs
+            val r = rendered - startRendered
+            val d = dropped - startDropped
+            val total = r + d
+            if (watchedMs >= 8_000L && d >= 40 && total > 0 && d.toDouble() / total >= 0.15) {
+                Log.w(TAG, "${t.label} dropped $d of $total frames in ${watchedMs}ms → locked on this device")
+                VideoQualityPolicy.store(context, t, false, Source.PLAYED_DROPS)
+                reset()
+                return t
+            }
+            if (watchedMs >= 20_000L && total > 0 && d.toDouble() / total < 0.03) {
+                VideoQualityPolicy.store(context, t, true, Source.PLAYED_OK)
+                // keep watching: a later heavy scene can still lock it
+                startRendered = rendered; startDropped = dropped; watchedMs = 0L
+            }
+            return null
+        }
+    }
 
     /** Rough cap from the connection's estimated downstream bandwidth. */
     fun networkCapHeight(context: Context): Int {
@@ -148,7 +251,8 @@ object VideoQualityPolicy {
         qualities.firstOrNull { it.quality <= 0 }?.let { return it }
         val cap = if (context != null) autoCapHeight(context) else 2160
         val explicit = qualities.filter { it.quality > 0 }.sortedByDescending { it.quality }
-        return explicit.firstOrNull { it.quality <= cap } ?: explicit.lastOrNull() ?: qualities.first()
+        val allowed = if (context != null) explicit.filter { !isLocked(context, it.quality, it.name) } else explicit
+        return allowed.firstOrNull { it.quality <= cap } ?: allowed.lastOrNull() ?: explicit.lastOrNull() ?: qualities.first()
     }
 
     /** Index into [qualities] that Auto would play. */
@@ -157,15 +261,14 @@ object VideoQualityPolicy {
         return qualities.indexOf(pick).coerceAtLeast(0)
     }
 
-    fun is4K(height: Int, label: String = ""): Boolean =
-        height >= 2000 || label.contains("4K", ignoreCase = true) || label.contains("2160")
+    fun is4K(height: Int, label: String = ""): Boolean = tierOf(height, label) == Tier.UHD
 
     /** Just "تلقائي": the cap (1080p / 4K) still applies, it is simply not spelled out. */
     @Suppress("UNUSED_PARAMETER")
     fun autoLabel(context: Context): String = "تلقائي"
 
-    /** Arabic only: a Latin "4K" inside RTL text was reordered and came out scrambled. */
-    const val WARNING_4K = "جهازك لا يدعم فور كي ستواجه تقطعات في المشاهدة"
+    /** Kept for old callers; the lists now show [LOCKED_NOTE] with a lock instead. */
+    const val WARNING_4K = LOCKED_NOTE
 
     // ------------------------------------------------------------------ FPS probe
 
