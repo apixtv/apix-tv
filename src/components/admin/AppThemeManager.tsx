@@ -5,7 +5,7 @@ import { inspectTheme } from '@/lib/themeZip';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { CheckCircle2, Loader2, Palette, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Download, Loader2, Palette, Pencil, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 
 /**
@@ -109,6 +109,36 @@ const AppThemeManager: React.FC = () => {
     finally { setBusy(null); }
   };
 
+  /** Renames the theme as it appears in the panel and in the app's «الثيمات» list (the ZIP is unchanged). */
+  const rename = async (t: ServerTheme) => {
+    const next = window.prompt('الاسم الجديد للثيم', t.name)?.trim();
+    if (!next || next === t.name) return;
+    if (next.length > 60) { toast.error('الاسم طويل جداً (60 حرفاً كحد أقصى)'); return; }
+    setBusy(t.themeId);
+    try {
+      const themes = config.themes.map((x) => (x.themeId === t.themeId ? { ...x, name: next } : x));
+      await save({ ...config, themes }, `تمت إعادة التسمية إلى "${next}"`);
+    } catch (e: any) { toast.error(`فشل الحفظ: ${e?.message ?? 'خطأ'}`); }
+    finally { setBusy(null); }
+  };
+
+  /** Downloads the uploaded ZIP again, byte for byte, so it can be kept or re-uploaded. */
+  const download = async (t: ServerTheme) => {
+    setBusy(`dl:${t.themeId}`);
+    const fileName = `${t.themeId}-${t.version}.zip`.replace(/[^\w.-]+/g, '_');
+    try {
+      const { data, error } = await supabase.storage.from(BUCKET).download(t.storagePath);
+      const blob = !error && data ? data : await fetch(t.url).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.blob(); });
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = href; a.download = fileName; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 5000);
+      toast.success(`تم تنزيل ${fileName}`);
+    } catch (e: any) {
+      toast.error(`تعذر تنزيل الثيم: ${e?.message ?? 'الملف غير موجود على السيرفر'}`);
+    } finally { setBusy(null); }
+  };
+
   const Row = ({ id, title, subtitle, preview, theme }: { id: string; title: string; subtitle: string; preview?: string; theme?: ServerTheme }) => {
     const active = config.active === id;
     return (
@@ -126,6 +156,16 @@ const AppThemeManager: React.FC = () => {
             {busy === id ? <Loader2 className="w-4 h-4 animate-spin" /> : id === CLASSIC ? <RotateCcw className="w-4 h-4 ml-1" /> : null}
             {id === CLASSIC ? 'استعادة' : 'تطبيق'}
           </Button>
+          {theme && (
+            <div className="flex gap-1">
+              <Button size="sm" variant="ghost" title="إعادة التسمية" aria-label="إعادة التسمية" disabled={busy !== null} onClick={() => rename(theme)}>
+                <Pencil className="w-4 h-4" />
+              </Button>
+              <Button size="sm" variant="ghost" title="تنزيل ملف الثيم ZIP" aria-label="تنزيل ملف الثيم" disabled={busy !== null} onClick={() => download(theme)}>
+                {busy === `dl:${theme.themeId}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              </Button>
+            </div>
+          )}
           {theme && (
             <Button size="sm" variant="ghost" className="text-destructive" disabled={busy !== null} onClick={() => remove(theme)}>
               <Trash2 className="w-4 h-4" />
