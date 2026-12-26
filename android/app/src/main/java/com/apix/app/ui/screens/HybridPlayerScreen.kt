@@ -215,8 +215,21 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
     var currentResizeMode by remember { mutableIntStateOf(initialResizeMode) }
     val canChangeResize = !config.lockAspectRatio
 
-    LaunchedEffect(showControls, controlsResetKey) {
-        if (showControls) { delay(4000); showControls = false }
+    // Theme engine: the same player.native screen the native player uses also draws this
+    // player's control layer. Read through the engine's state so a theme switched while the
+    // player is open applies at once; null (no theme / no player.native) → classic controls.
+    val playerThemePkg = com.apix.app.theme.AndroidThemeEngine.run { active; activeFor(context, "player.native") }
+    val playerThemeActive = playerThemePkg != null
+    val themeDrawsBuffering = remember(playerThemePkg) { playerThemePkg?.let { com.apix.app.theme.ThemeBindingsScan.usesPath(it, "player.native", "player.isBuffering") } == true }
+    // A theme sheet (more / speed / aspect…) keeps the controls up while it is open.
+    var themeSurfaceOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showControls, controlsResetKey, themeSurfaceOpen) {
+        if (showControls) {
+            if (themeSurfaceOpen) return@LaunchedEffect
+            delay(if (playerThemeActive) (com.apix.app.theme.ApixSkin.playerAutoHideMs ?: 4000L) else 4000L)
+            showControls = false
+        }
     }
 
     LaunchedEffect(showControls) {
@@ -470,7 +483,12 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
             }
 
             // علامة التحميل
-            if (isBuffering && currentPosition < 1000L && errorMessage == null) {
+            val ringHiddenByTheme = playerThemeActive && when (com.apix.app.theme.ApixSkin.playerBufferingMode) {
+                "hidden" -> true
+                "native" -> false
+                else -> themeDrawsBuffering && showControls
+            }
+            if (isBuffering && currentPosition < 1000L && errorMessage == null && !ringHiddenByTheme) {
                 CircularProgressIndicator(color = MediumRed, strokeWidth = 3.dp, modifier = Modifier.size(44.dp).align(Alignment.Center))
             }
 
@@ -542,6 +560,86 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
                 )
             }
 
+            // ===== طبقة التحكم من الثيم (player.native) =====
+            // Same WebView, dialogs and fallback logic; the theme only draws the controls and
+            // calls back through the semantic actions below (mapped to the page's JS API).
+            val playerTheme = playerThemePkg
+            if (playerTheme != null) {
+                var themeSpeed by remember { mutableStateOf(1f) }
+                val js: (String) -> Unit = { code -> webViewRef?.evaluateJavascript(code, null) }
+                val bridge = com.apix.app.theme.PlayerThemeBridge(
+                    data = { path ->
+                        when (path) {
+                            "player.title" -> resolvedConfig.title
+                            "player.isPlaying" -> isPlaying
+                            "player.isBuffering" -> isBuffering
+                            "player.playIcon" -> if (isPlaying) "pause" else "play"
+                            "player.playIconIos" -> if (isPlaying) "iosPause" else "iosPlay"
+                            "player.position" -> currentPosition
+                            "player.duration" -> duration
+                            "player.buffered" -> bufferedPosition
+                            "player.positionText" -> formatHybridTime(currentPosition)
+                            "player.durationText" -> formatHybridTime(duration)
+                            "player.remainingText" -> if (duration > 0) "-" + formatHybridTime((duration - currentPosition).coerceAtLeast(0)) else ""
+                            "player.progress" -> if (duration > 0) (currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
+                            "player.isLive" -> duration <= 0L
+                            "player.hasError" -> errorMessage != null
+                            "player.errorMessage" -> errorMessage
+                            "player.resizeMode" -> when (currentResizeMode) { 1 -> "fill"; 2 -> "zoom"; else -> "fit" }
+                            "player.hdrOn" -> false
+                            "player.speed" -> themeSpeed
+                            "player.hasEpisodes" -> false
+                            "player.hasNextEpisode" -> false
+                            else -> null
+                        }
+                    },
+                    available = { id ->
+                        when (id) {
+                            "player.back", "player.playPause", "player.seekBy", "player.seekTo", "player.openTrackSelection", "player.setSpeed" -> true
+                            "player.openAudioSource" -> !resolvedConfig.audioSources.isNullOrEmpty()
+                            "player.openPrimaryServers" -> !resolvedConfig.servers.isNullOrEmpty()
+                            "player.openFallbackServers" -> !resolvedConfig.fallbackServers.isNullOrEmpty()
+                            "player.cycleResizeMode", "player.setResizeMode" -> canChangeResize
+                            "player.enterPictureInPicture" -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null
+                            "player.showErrorDetails" -> errorMessage != null
+                            // Subtitles, episodes, channels, HDR, lock, retry: not offered by the web player → hidden.
+                            else -> false
+                        }
+                    },
+                    invoke = { id, args ->
+                        when (id) {
+                            "player.back" -> onBack()
+                            "player.playPause" -> js(if (isPlaying) "window.pauseVid();" else "window.playVid();")
+                            "player.seekBy" -> (args["ms"] as? Number)?.toLong()?.let { d ->
+                                val target = (currentPosition + d).coerceAtLeast(0L).let { if (duration > 0) it.coerceAtMost(duration) else it }
+                                js("window.seekTo(${target / 1000f});")
+                            }
+                            "player.seekTo" -> (args["ms"] as? Number)?.toLong()?.let { js("window.seekTo(${it.coerceAtLeast(0L) / 1000f});") }
+                            "player.openTrackSelection" -> showTrackDialog = true
+                            "player.openAudioSource" -> showAudioSourceDialog = true
+                            "player.openPrimaryServers" -> showServerDialog = true
+                            "player.openFallbackServers" -> showFallbackServerDialog = true
+                            "player.cycleResizeMode" -> { currentResizeMode = (currentResizeMode + 1) % 3; js("window.setFit($currentResizeMode);") }
+                            "player.setResizeMode" -> {
+                                currentResizeMode = when (args["mode"]) { "fill" -> 1; "zoom" -> 2; else -> 0 }
+                                js("window.setFit($currentResizeMode);")
+                            }
+                            "player.setSpeed" -> (args["speed"] as? Number)?.toFloat()?.coerceIn(0.25f, 3f)?.let { sp ->
+                                themeSpeed = sp
+                                js("(function(){var v=document.getElementById('video')||document.querySelector('video');if(v)v.playbackRate=$sp;var a=document.getElementById('audio2');if(a)a.playbackRate=$sp;})();")
+                            }
+                            "player.enterPictureInPicture" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
+                                try { activity.enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) } catch (_: Exception) {}
+                            }
+                            "player.showErrorDetails" -> showErrorDialog = true
+                        }
+                    },
+                    onInteraction = { controlsResetKey = System.currentTimeMillis() },
+                )
+                AnimatedVisibility(visible = showControls, enter = fadeIn(), exit = fadeOut()) {
+                    com.apix.app.theme.ThemedPlayerOverlay(playerTheme, bridge, onSurfacesOpen = { themeSurfaceOpen = it })
+                }
+            } else {
             // ===== تصميم المشغل الأصلي (Compose) =====
             AnimatedVisibility(visible = showControls, enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize()) {
@@ -616,6 +714,8 @@ fun HybridPlayerScreen(config: PlayerConfig, onBack: () -> Unit, onSwitchEngine:
                     }
                 }
             }
+
+            } // classic controls
 
             // ===== النوافذ المنبثقة (Dialogs) المطابقة 100% =====
             
